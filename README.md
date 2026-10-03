@@ -43,3 +43,18 @@ Con el servidor corriendo, `npm run smoke` prueba todas las reglas de negocio (4
 - Completar el aviso de privacidad (`src/Privacy.tsx`) con razón social, domicilio y correo.
 - Probar el escáner en el iPad real: la cámara solo abre en HTTPS, así que eso se prueba ya publicado.
 - Agregar los correos de recepción en `/admin`.
+
+## Publicación automática (GitHub Actions)
+
+Cada `push` a `main` corre `.github/workflows/deploy.yml`:
+
+1. **Prueba** una copia local: typecheck, build y los 59 checks de `npm run smoke`.
+2. **Solo si todo pasa:** aplica las migraciones pendientes a la base de producción y publica el Worker.
+
+Los pull requests solo corren las pruebas. También se puede lanzar a mano desde la pestaña Actions (Run workflow).
+
+**Configuración (una vez):**
+- Variable del repo `CLOUDFLARE_ACCOUNT_ID` (no es secreta).
+- Secreto `CLOUDFLARE_API_TOKEN`: token de Cloudflare con la plantilla **Edit Cloudflare Workers** más el permiso **Account → D1 → Edit**. Se carga con `gh secret set CLOUDFLARE_API_TOKEN --repo Josue-Pineda/slou-loyalty`.
+
+**Regla de migraciones:** el flujo migra la base y luego publica el código. Una migración que solo **agrega** tablas o columnas es segura así. Una que agrega una **restricción** (un índice único, un CHECK) que el código en vivo no sabe manejar va en un push **posterior** al del código que la maneja; si no, el Worker viejo devuelve errores mientras se publica el nuevo.
