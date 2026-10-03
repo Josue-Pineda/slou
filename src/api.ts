@@ -1,0 +1,149 @@
+export type Role = "customer" | "staff" | "admin";
+
+export interface User {
+  id: string;
+  publicId: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  name: string | null;
+  photoUrl: string | null;
+  role: Role;
+}
+
+export interface Card {
+  balance: number;
+  rewardsAvailable: number;
+  progress: number;
+  stampsPerReward: number;
+}
+
+export interface Member {
+  id: string;
+  publicId: string;
+  name: string | null;
+  email: string;
+  phoneLast4: string | null;
+  photoUrl: string | null;
+  card: Card;
+}
+
+export interface Config {
+  studioName: string;
+  googleClientId: string | null;
+  devLogin: boolean;
+  stampsPerReward: number;
+  turnstileSiteKey: string | null;
+}
+
+export type Category = "smoothie" | "merch" | "other";
+
+export interface Product {
+  id: string;
+  name: string;
+  category: Category;
+  priceCents: number;
+  earnsStamp: boolean;
+  trackStock: boolean;
+  active: boolean;
+  sort: number;
+  stock: number | null;
+}
+
+export interface SaleItem {
+  name: string;
+  qty: number;
+  category: Category;
+  unitPriceCents: number;
+  isReward: boolean;
+}
+
+export interface Sale {
+  id: string;
+  customerId: string | null;
+  customerName: string | null;
+  staffName: string;
+  paymentMethod: "card" | "cash" | "free";
+  totalCents: number;
+  createdAt: string;
+  voidedAt: string | null;
+  voidReason: string | null;
+  items: SaleItem[];
+}
+
+export interface History {
+  totalSmoothies: number;
+  visits: { id: string; createdAt: string; items: { name: string; qty: number; isReward: boolean }[] }[];
+}
+
+export const CATEGORY_LABEL: Record<Category, string> = { smoothie: "Smoothies", merch: "Ropa y artículos", other: "Otros" };
+export const PAYMENT_LABEL = { card: "Tarjeta", cash: "Efectivo", free: "Gratis" } as const;
+
+const moneyFmt = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 2, minimumFractionDigits: 0 });
+export const mxn = (cents: number) => moneyFmt.format(cents / 100);
+
+export const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
+export const dateOf = (iso: string) => new Date(iso).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
+export const itemsSummary = (items: { name: string; qty: number; isReward?: boolean }[]) =>
+  items.map((i) => `${i.qty > 1 ? `${i.qty}× ` : ""}${i.name}${i.isReward ? " (gratis)" : ""}`).join(", ");
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, public body: unknown) {
+    super(code);
+  }
+}
+
+export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method: init.method ?? "GET",
+    credentials: "same-origin",
+    headers: init.body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? "error", data);
+  return data as T;
+}
+
+export const ERROR_TEXT: Record<string, string> = {
+  member_not_found: "No encontramos esa tarjeta.",
+  not_enough_stamps: "Todavía no completa sus sellos.",
+  cannot_stamp_self: "No puedes sellar tu propia tarjeta. Pídele a otra compañera que registre la venta.",
+  cannot_redeem_self: "No puedes canjear en tu propia tarjeta.",
+  negative_balance: "El ajuste dejaría el saldo en negativo.",
+  note_required: "Escribe el motivo del ajuste.",
+  forbidden: "No tienes permiso para esto.",
+  invalid_email: "Revisa el correo.",
+  invalid_phone: "El teléfono debe tener 10 dígitos.",
+  invalid_name: "Escribe tu nombre y apellido.",
+  privacy_required: "Acepta el aviso de privacidad para continuar.",
+  phone_taken: "Ya hay una tarjeta con este teléfono. Pide en recepción que te la recuperen.",
+  email_taken: "Ya hay una tarjeta con este correo. Pide en recepción que te la recuperen.",
+  not_staff: "Esta cuenta de Google no tiene acceso a recepción.",
+  invalid_token: "Este código ya se usó o venció. Pide uno nuevo en recepción.",
+  invalid_birthday: "Revisa la fecha de tu cumpleaños.",
+  bot_check_failed: "No pudimos confirmar que no eres un robot. Intenta de nuevo.",
+  payment_required: "Elige cómo pagó: tarjeta o efectivo.",
+  empty_sale: "Agrega al menos un producto.",
+  invalid_items: "Revisa las cantidades del ticket.",
+  invalid_product: "Uno de los productos ya no está disponible. Recarga la página.",
+  reward_needs_customer: "Para dar el smoothie gratis, primero agrega a la clienta.",
+  reward_must_be_smoothie: "El premio es un smoothie.",
+  void_needs_admin: "Solo puedes cancelar tus ventas de los últimos 30 minutos. Para otras, pide a administración.",
+  already_voided: "Esta venta ya estaba cancelada.",
+  stamps_already_used: "La clienta ya canjeó esos sellos. Pide a administración un ajuste.",
+  invalid_price: "Revisa el precio.",
+  invalid_product_name: "Escribe el nombre del producto.",
+  stock_not_tracked: "Este producto no lleva inventario.",
+  invalid_qty: "Revisa la cantidad.",
+};
+
+export const errorText = (e: unknown) => {
+  const code = e instanceof ApiError ? e.code : (e as { code?: string } | null)?.code;
+  if (code) return ERROR_TEXT[code] ?? `Error (${code})`;
+  return "Sin conexión. Intenta de nuevo.";
+};
+
+// A card sitting on an unredeemed reward shows full, not empty: 8 stamps read as 8/8, not 0/8.
+export const shownStamps = (card: Card) =>
+  card.progress === 0 && card.rewardsAvailable > 0 ? card.stampsPerReward : card.progress;

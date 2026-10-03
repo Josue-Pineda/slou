@@ -1,0 +1,5 @@
+# Copy to .dev.vars for local development. Never commit .dev.vars.
+# Enables the email-only login on localhost so the app can be tested before
+# the Google OAuth client exists. Ignored on any host other than localhost.
+DEV_LOGIN=true
+ADMIN_EMAILS=admin@slou.test

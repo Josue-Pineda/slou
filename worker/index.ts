@@ -1,0 +1,292 @@
+import { Hono, type Context } from "hono";
+import type { AppEnv } from "./env";
+import { endSession, requireRole, sameOrigin, SESSION_DAYS, startSession, verifyGoogleCredential } from "./auth";
+import { balanceOf, now, randomToken, roleFor, sha256, toSessionUser, upsertGoogleUser, USER_COLUMNS, customerById, customerByPublicId, type UserRow } from "./db";
+import { cleanName, normalizeEmail, normalizePhone } from "./validate";
+import { memberView } from "./members";
+import { registerProductRoutes } from "./products";
+import { customerHistory, registerSaleRoutes } from "./sales";
+import { registerDashboardRoutes } from "./dashboard";
+import { cardState, isEventId, MAX_ADJUST, STAMPS_PER_REWARD } from "./rules";
+
+const app = new Hono<AppEnv>().basePath("/api");
+
+app.use("*", sameOrigin);
+
+const isLocalhost = (url: string) => ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
+const devLoginEnabled = (c: { env: AppEnv["Bindings"]; req: { url: string } }) =>
+  c.env.DEV_LOGIN === "true" && isLocalhost(c.req.url);
+
+export const REFERRAL_SOURCES = ["instagram", "recomendacion", "clase", "pasaba", "otro"];
+
+// Accepts "MM-DD" (no year: we only need the month for a birthday treat).
+function normalizeBirthday(v: unknown): string | null {
+  if (typeof v !== "string" || !/^\d{2}-\d{2}$/.test(v)) return null;
+  const [m, d] = v.split("-").map(Number);
+  const maxDay = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+  return maxDay && d >= 1 && d <= maxDay ? v : null;
+}
+
+async function turnstileOk(secret: string, token: unknown, ip?: string) {
+  if (typeof token !== "string" || !token) return false;
+  const form = new FormData();
+  form.append("secret", secret);
+  form.append("response", token);
+  if (ip) form.append("remoteip", ip);
+  const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: form });
+  const data = await res.json<{ success?: boolean }>().catch(() => ({ success: false }));
+  return data.success === true;
+}
+
+// ---------- public ----------
+
+app.get("/config", (c) =>
+  c.json({
+    studioName: c.env.STUDIO_NAME,
+    googleClientId: c.env.GOOGLE_CLIENT_ID || null,
+    devLogin: devLoginEnabled(c),
+    stampsPerReward: STAMPS_PER_REWARD,
+    turnstileSiteKey: c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? c.env.TURNSTILE_SITE_KEY : null,
+  }),
+);
+
+// Google is the door for staff and admins only. Customers register with the form.
+async function staffLogin(c: Context<AppEnv>, profile: Parameters<typeof upsertGoogleUser>[1]) {
+  if ((await roleFor(c.env, profile.email)) === "customer") return c.json({ error: "not_staff" }, 403);
+  const row = await upsertGoogleUser(c.env, profile);
+  await startSession(c, row.id, SESSION_DAYS.staff);
+  return c.json({ user: await toSessionUser(c.env, row) });
+}
+
+app.post("/auth/google", async (c) => {
+  if (!c.env.GOOGLE_CLIENT_ID) return c.json({ error: "google_not_configured" }, 503);
+  const { credential } = await c.req.json<{ credential?: string }>();
+  if (!credential) return c.json({ error: "missing_credential" }, 400);
+  let profile;
+  try {
+    profile = await verifyGoogleCredential(credential, c.env.GOOGLE_CLIENT_ID);
+  } catch {
+    return c.json({ error: "invalid_credential" }, 401);
+  }
+  return staffLogin(c, profile);
+});
+
+// Local-only stand-in for the Google button, with the same staff-only rule.
+app.post("/auth/dev", async (c) => {
+  if (!devLoginEnabled(c)) return c.json({ error: "not_found" }, 404);
+  const { email } = await c.req.json<{ email?: string }>();
+  const normalized = normalizeEmail(email);
+  if (!normalized) return c.json({ error: "invalid_email" }, 400);
+  return staffLogin(c, { sub: `dev:${normalized}`, email: normalized, firstName: normalized.split("@")[0], lastName: null, picture: null });
+});
+
+// Customer sign-up, like the studio's current wallet form. No verification:
+// the only thing a card can do is collect stamps at the counter, in person.
+app.post("/register", async (c) => {
+  const body = await c.req.json<{
+    firstName?: string; lastName?: string; phone?: string; email?: string; privacyAccepted?: boolean; marketingOptIn?: boolean;
+    birthday?: string | null; favoriteProductId?: string | null; referralSource?: string | null; turnstileToken?: string;
+  }>();
+  if (c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET && !(await turnstileOk(c.env.TURNSTILE_SECRET, body.turnstileToken, c.req.header("CF-Connecting-IP")))) {
+    return c.json({ error: "bot_check_failed" }, 400);
+  }
+  const firstName = cleanName(body.firstName);
+  const lastName = cleanName(body.lastName);
+  const phone = normalizePhone(body.phone);
+  const email = normalizeEmail(body.email);
+  if (!firstName || !lastName) return c.json({ error: "invalid_name" }, 400);
+  if (!phone) return c.json({ error: "invalid_phone" }, 400);
+  if (!email) return c.json({ error: "invalid_email" }, 400);
+  if (body.privacyAccepted !== true) return c.json({ error: "privacy_required" }, 400);
+  const birthday = body.birthday ? normalizeBirthday(body.birthday) : null;
+  if (body.birthday && !birthday) return c.json({ error: "invalid_birthday" }, 400);
+  const referral = REFERRAL_SOURCES.includes(body.referralSource as string) ? body.referralSource! : null;
+  const favorite = body.favoriteProductId
+    ? (await c.env.DB.prepare("SELECT id FROM products WHERE id = ? AND category = 'smoothie' AND active = 1").bind(body.favoriteProductId).first<{ id: string }>())?.id ?? null
+    : null;
+
+  // A phone or email that already has a card never logs into it from here;
+  // otherwise anyone who knows a customer's number could take her card.
+  const taken = await c.env.DB.prepare(
+    `SELECT phone = ? AS samePhone FROM users
+     WHERE phone IS NOT NULL AND deleted_at IS NULL AND (phone = ? OR email = ?) LIMIT 1`,
+  )
+    .bind(phone, phone, email)
+    .first<{ samePhone: number }>();
+  if (taken) return c.json({ error: taken.samePhone ? "phone_taken" : "email_taken" }, 409);
+  // DO NOTHING without a target covers both unique indexes if two sign-ups race.
+  const row = await c.env.DB.prepare(
+    `INSERT INTO users (id, public_id, phone, email, first_name, last_name, marketing_opt_in, privacy_accepted_at,
+                        birthday, favorite_product_id, referral_source, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT DO NOTHING
+     RETURNING ${USER_COLUMNS}`,
+  )
+    .bind(crypto.randomUUID(), randomToken(16), phone, email, firstName, lastName, body.marketingOptIn === true ? 1 : 0, now(),
+          birthday, favorite, referral, now())
+    .first<UserRow>();
+  if (!row) return c.json({ error: "phone_taken" }, 409);
+  await startSession(c, row.id, SESSION_DAYS.customer);
+  return c.json({ user: await toSessionUser(c.env, row) });
+});
+
+// Reopens a card on a new phone with the one-time code reception showed.
+app.post("/recover", async (c) => {
+  const { token } = await c.req.json<{ token?: string }>();
+  if (!token) return c.json({ error: "invalid_token" }, 400);
+  const hash = await sha256(token);
+  const claimed = await c.env.DB.prepare(
+    `UPDATE recovery_tokens SET used_at = ?
+     WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
+     RETURNING user_id`,
+  )
+    .bind(now(), hash, now())
+    .first<{ user_id: string }>();
+  if (!claimed) return c.json({ error: "invalid_token" }, 410);
+  const member = await customerById(c.env, claimed.user_id);
+  if (!member) return c.json({ error: "invalid_token" }, 410);
+  // The old phone is presumed lost: its session stops working.
+  await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(member.id).run();
+  await startSession(c, member.id, SESSION_DAYS.customer);
+  return c.json({ user: await toSessionUser(c.env, member) });
+});
+
+app.post("/auth/logout", async (c) => {
+  await endSession(c);
+  return c.json({ ok: true });
+});
+
+// ---------- customer ----------
+
+app.get("/me", requireRole("customer"), async (c) => {
+  const user = c.get("user");
+  const history = user.role === "customer" ? await customerHistory(c.env, user.id) : null;
+  return c.json({ user, card: cardState(await balanceOf(c.env, user.id)), history });
+});
+
+app.delete("/me", requireRole("customer"), async (c) => {
+  const user = c.get("user");
+  // Personal data goes; anonymous ledger rows stay so the studio's history still adds up.
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE users SET email = '', first_name = NULL, last_name = NULL, phone = NULL, photo_url = NULL,
+         google_sub = NULL, marketing_opt_in = 0, birthday = NULL, favorite_product_id = NULL, referral_source = NULL, public_id = ?, deleted_at = ? WHERE id = ?`,
+    ).bind(randomToken(16), now(), user.id),
+    c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
+  ]);
+  await endSession(c);
+  return c.json({ ok: true });
+});
+
+// ---------- staff ----------
+
+app.get("/staff/member/:publicId", requireRole("staff"), async (c) => {
+  const member = await customerByPublicId(c.env, c.req.param("publicId"));
+  if (!member) return c.json({ error: "member_not_found" }, 404);
+  return c.json({ member: await memberView(c.env, member) });
+});
+
+app.get("/staff/search", requireRole("staff"), async (c) => {
+  const q = (c.req.query("q") ?? "").trim().toLowerCase().replace(/[%_]/g, "");
+  if (q.length < 2) return c.json({ members: [] });
+  const like = `%${q}%`;
+  const digits = q.replace(/\D/g, "");
+  const { results } = await c.env.DB.prepare(
+    `SELECT ${USER_COLUMNS} FROM users
+     WHERE phone IS NOT NULL AND deleted_at IS NULL AND (
+       LOWER(first_name || ' ' || COALESCE(last_name, '')) LIKE ? OR email LIKE ?
+       OR (? <> '' AND phone LIKE ?)
+     )
+     ORDER BY first_name, last_name LIMIT 10`,
+  )
+    .bind(like, like, digits.length >= 4 ? digits : "", `%${digits}%`)
+    .all<UserRow>();
+  return c.json({ members: await Promise.all(results.map((m) => memberView(c.env, m))) });
+});
+
+const RECOVERY_MINUTES = 10;
+
+app.post("/staff/recovery", requireRole("staff"), async (c) => {
+  const { publicId } = await c.req.json<{ publicId?: string }>();
+  const member = publicId ? await customerByPublicId(c.env, publicId) : null;
+  if (!member) return c.json({ error: "member_not_found" }, 404);
+  const token = randomToken();
+  const expires = new Date(Date.now() + RECOVERY_MINUTES * 60_000).toISOString();
+  await c.env.DB.prepare("INSERT INTO recovery_tokens (token_hash, user_id, created_by, expires_at) VALUES (?, ?, ?, ?)")
+    .bind(await sha256(token), member.id, c.get("user").id, expires)
+    .run();
+  // The token travels in the URL fragment, which browsers never send to the server or its logs.
+  return c.json({ url: `${new URL(c.req.url).origin}/recuperar#${token}`, expiresAt: expires });
+});
+
+// ---------- admin ----------
+
+app.get("/admin/members/:id/events", requireRole("admin"), async (c) => {
+  const member = await customerById(c.env, c.req.param("id"));
+  if (!member) return c.json({ error: "member_not_found" }, 404);
+  const { results } = await c.env.DB.prepare(
+    `SELECT e.id, e.qty, e.kind, e.note, e.created_at AS createdAt,
+            COALESCE(s.first_name, s.email) AS staffName
+     FROM stamp_events e JOIN users s ON s.id = e.staff_id
+     WHERE e.user_id = ? ORDER BY e.created_at DESC LIMIT 200`,
+  )
+    .bind(member.id)
+    .all();
+  return c.json({ member: await memberView(c.env, member), events: results });
+});
+
+app.post("/admin/adjust", requireRole("admin"), async (c) => {
+  const admin = c.get("user");
+  const { eventId, userId, qty, note } = await c.req.json<{ eventId?: string; userId?: string; qty?: number; note?: string }>();
+  if (!isEventId(eventId)) return c.json({ error: "invalid_event_id" }, 400);
+  if (!Number.isInteger(qty) || qty === 0 || Math.abs(qty!) > MAX_ADJUST) return c.json({ error: "invalid_qty" }, 400);
+  if (!note?.trim()) return c.json({ error: "note_required" }, 400);
+  const member = userId ? await customerById(c.env, userId) : null;
+  if (!member) return c.json({ error: "member_not_found" }, 404);
+
+  // An adjustment may never leave a negative balance.
+  const result = await c.env.DB.prepare(
+    `INSERT OR IGNORE INTO stamp_events (id, user_id, qty, kind, staff_id, note, created_at)
+     SELECT ?, ?, ?, 'adjust', ?, ?, ?
+     WHERE (SELECT COALESCE(SUM(qty), 0) FROM stamp_events WHERE user_id = ?) + ? >= 0`,
+  )
+    .bind(eventId, member.id, qty, admin.id, note.trim(), now(), member.id, qty)
+    .run();
+  if (result.meta.changes === 0) {
+    const existing = await c.env.DB.prepare("SELECT 1 FROM stamp_events WHERE id = ?").bind(eventId).first();
+    if (!existing) return c.json({ error: "negative_balance" }, 409);
+  }
+  return c.json({ member: await memberView(c.env, member) });
+});
+
+app.get("/admin/staff", requireRole("admin"), async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT email, created_at AS createdAt FROM staff_emails ORDER BY email").all();
+  return c.json({ staff: results });
+});
+
+app.post("/admin/staff", requireRole("admin"), async (c) => {
+  const { email } = await c.req.json<{ email?: string }>();
+  const normalized = email?.trim().toLowerCase();
+  if (!normalized || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalized)) return c.json({ error: "invalid_email" }, 400);
+  await c.env.DB.prepare("INSERT OR IGNORE INTO staff_emails (email, added_by, created_at) VALUES (?, ?, ?)")
+    .bind(normalized, c.get("user").id, now())
+    .run();
+  return c.json({ ok: true });
+});
+
+app.delete("/admin/staff/:email", requireRole("admin"), async (c) => {
+  await c.env.DB.prepare("DELETE FROM staff_emails WHERE email = ?").bind(c.req.param("email").toLowerCase()).run();
+  return c.json({ ok: true });
+});
+
+registerProductRoutes(app);
+registerSaleRoutes(app);
+registerDashboardRoutes(app);
+
+app.notFound((c) => c.json({ error: "not_found" }, 404));
+app.onError((err, c) => {
+  console.error(err);
+  return c.json({ error: "server_error" }, 500);
+});
+
+export default app;

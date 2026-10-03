@@ -1,0 +1,147 @@
+import { useEffect, useState } from "react";
+import { api, dateOf, errorText, type User } from "./api";
+import { Empty, Loading, Modal, staffNav, useDebounced, useToast, WorkBar } from "./ui";
+
+interface Row {
+  id: string; name: string; email: string; phone: string; createdAt: string; marketingOptIn: boolean; birthday: string | null;
+  referralSource: string | null; favorite: string | null; balance: number; rewardsAvailable: number; smoothies: number; lastVisit: string | null;
+}
+interface Event { id: string; qty: number; kind: string; note: string | null; createdAt: string; staffName: string }
+
+const FILTERS = [
+  { key: "all", label: "Todas" },
+  { key: "optin", label: "Aceptan promociones" },
+  { key: "reward", label: "Con premio pendiente" },
+  { key: "inactive", label: "Sin venir 30+ días" },
+  { key: "birthday", label: "Cumplen este mes" },
+];
+const REFERRAL: Record<string, string> = { instagram: "Instagram", recomendacion: "Recomendación", clase: "Toma clase en Slou", pasaba: "Pasaba por aquí", otro: "Otro" };
+const KIND: Record<string, string> = { stamp: "Sellos", redeem: "Canje", adjust: "Ajuste" };
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const bday = (b: string | null) => (b ? `${Number(b.slice(3))} ${MONTHS[Number(b.slice(0, 2)) - 1]}` : "—");
+
+export default function Customers({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const toast = useToast();
+  const [filter, setFilter] = useState("all");
+  const [q, setQ] = useState("");
+  const query = useDebounced(q.trim());
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ row: Row; events: Event[] } | null>(null);
+  const [adj, setAdj] = useState({ qty: "", note: "" });
+
+  const load = () => {
+    setError(null);
+    api<{ customers: Row[] }>(`/admin/customers?filter=${filter}&q=${encodeURIComponent(query)}`)
+      .then((r) => setRows(r.customers))
+      .catch((e) => setError(errorText(e)));
+  };
+  useEffect(load, [filter, query]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openRow = async (row: Row) => {
+    try {
+      const r = await api<{ events: Event[] }>(`/admin/members/${row.id}/events`);
+      setOpen({ row, events: r.events });
+      setAdj({ qty: "", note: "" });
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  };
+
+  const adjust = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!open) return;
+    try {
+      await api("/admin/adjust", { method: "POST", body: { eventId: crypto.randomUUID(), userId: open.row.id, qty: Number(adj.qty), note: adj.note } });
+      toast("Ajuste registrado");
+      const r = await api<{ events: Event[]; member: { card: { balance: number } } }>(`/admin/members/${open.row.id}/events`);
+      setOpen({ row: { ...open.row, balance: r.member.card.balance }, events: r.events });
+      setAdj({ qty: "", note: "" });
+      load();
+    } catch (err) {
+      toast(errorText(err), "error");
+    }
+  };
+
+  return (
+    <main className="work">
+      <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
+      <div className="page-head">
+        <h1>Clientas {rows ? <span className="muted count">{rows.length}</span> : null}</h1>
+        <div className="head-actions">
+          <a className="button small" href="/api/admin/customers.csv?filter=optin">Exportar promociones (CSV)</a>
+          <a className="button small ghost" href="/api/admin/customers.csv">Exportar todas</a>
+        </div>
+      </div>
+      <div className="filters">
+        <input type="search" placeholder="Buscar por nombre, teléfono o correo" aria-label="Buscar clienta" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="chips" role="radiogroup" aria-label="Filtro">
+          {FILTERS.map((f) => (
+            <button key={f.key} role="radio" aria-checked={filter === f.key} className={filter === f.key ? "chip on" : "chip"} onClick={() => setFilter(f.key)}>{f.label}</button>
+          ))}
+        </div>
+      </div>
+      {error ? <p className="error">{error}</p> : null}
+      {!rows && !error ? <Loading /> : null}
+      {rows && rows.length === 0 ? (
+        <Empty title={query ? `No encontramos a nadie con “${query}”` : "No hay clientas en este filtro"}>
+          {query ? "Prueba con el teléfono o el correo." : filter === "all" ? "Las clientas aparecen aquí cuando se registran desde el QR del mostrador." : "Prueba con otro filtro."}
+        </Empty>
+      ) : null}
+      {rows && rows.length > 0 ? (
+        <div className="table-wrap">
+          <table className="data">
+            <thead>
+              <tr><th>Clienta</th><th>Teléfono</th><th className="num">Sellos</th><th className="num">Smoothies</th><th>Última visita</th><th>Cumpleaños</th><th>Promos</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} onClick={() => openRow(r)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && openRow(r)}>
+                  <td><strong>{r.name}</strong><span className="muted block">{r.email}</span></td>
+                  <td className="mono">{r.phone}</td>
+                  <td className="num">{r.balance}{r.rewardsAvailable ? <span className="chip reward">Premio</span> : null}</td>
+                  <td className="num">{r.smoothies}</td>
+                  <td>{r.lastVisit ? dateOf(r.lastVisit) : <span className="muted">Nunca</span>}</td>
+                  <td>{bday(r.birthday)}</td>
+                  <td>{r.marketingOptIn ? "Sí" : <span className="muted">No</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {open ? (
+        <Modal title={open.row.name} onClose={() => setOpen(null)}>
+          <dl className="facts">
+            <div><dt>Sellos</dt><dd>{open.row.balance}</dd></div>
+            <div><dt>Smoothies</dt><dd>{open.row.smoothies}</dd></div>
+            <div><dt>Favorito</dt><dd>{open.row.favorite ?? "—"}</dd></div>
+            <div><dt>Cómo nos conoció</dt><dd>{open.row.referralSource ? REFERRAL[open.row.referralSource] ?? open.row.referralSource : "—"}</dd></div>
+            <div><dt>Registro</dt><dd>{dateOf(open.row.createdAt)}</dd></div>
+            <div><dt>Contacto</dt><dd className="mono">{open.row.phone}</dd></div>
+          </dl>
+          <h3 className="tag">Movimientos de sellos</h3>
+          {open.events.length === 0 ? <p className="muted">Todavía no tiene movimientos.</p> : (
+            <div className="table-wrap">
+              <table className="data compact">
+                <thead><tr><th>Fecha</th><th>Tipo</th><th className="num">Cant.</th><th>Quién</th><th>Nota</th></tr></thead>
+                <tbody>
+                  {open.events.map((e) => (
+                    <tr key={e.id}><td>{new Date(e.createdAt).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td>{KIND[e.kind] ?? e.kind}</td><td className="num">{e.qty > 0 ? `+${e.qty}` : e.qty}</td><td>{e.staffName}</td><td>{e.note ?? ""}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <form onSubmit={adjust} className="adjust">
+            <input type="number" placeholder="±n" aria-label="Cantidad del ajuste" value={adj.qty} onChange={(e) => setAdj({ ...adj, qty: e.target.value })} required />
+            <input placeholder="Motivo (obligatorio)" aria-label="Motivo del ajuste" value={adj.note} onChange={(e) => setAdj({ ...adj, note: e.target.value })} required />
+            <button type="submit" className="primary">Ajustar sellos</button>
+          </form>
+          <p className="muted hint">Usa ajustes solo para corregir errores; cada venta ya suma sus sellos sola.</p>
+        </Modal>
+      ) : null}
+    </main>
+  );
+}

@@ -1,0 +1,65 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, ApiError, type Card as CardData, type Config, type History, type User } from "./api";
+import StaffLogin from "./StaffLogin";
+import Register from "./Register";
+import Recover from "./Recover";
+import CardPage from "./Card";
+import Staff from "./Staff";
+import Today from "./Today";
+import Dashboard from "./Dashboard";
+import Customers from "./Customers";
+import Products from "./Products";
+import Team from "./Team";
+import { ToastProvider } from "./ui";
+import Privacy from "./Privacy";
+import StaffHome from "./StaffHome";
+
+export default function App() {
+  const path = window.location.pathname;
+  const [config, setConfig] = useState<Config | null>(null);
+  const [me, setMe] = useState<{ user: User; card: CardData; history: History | null } | null | undefined>(undefined);
+
+  const refresh = useCallback(async () => {
+    try {
+      setMe(await api<{ user: User; card: CardData; history: History | null }>("/me"));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) setMe(null);
+      else throw e;
+    }
+  }, []);
+
+  useEffect(() => {
+    api<Config>("/config").then(setConfig);
+    refresh();
+  }, [refresh]);
+
+  if (path === "/privacidad") return <Privacy />;
+  if (path === "/recuperar") return <Recover />;
+  if (!config || me === undefined) return <main className="center muted">Cargando…</main>;
+
+  const staffArea = path.startsWith("/staff") || path.startsWith("/admin");
+  if (!me) return staffArea ? <StaffLogin config={config} onLogin={refresh} /> : <Register config={config} onRegistered={refresh} />;
+
+  const logout = async () => {
+    await api("/auth/logout", { method: "POST" });
+    setMe(null);
+  };
+
+  const role = me.user.role;
+  const work = (el: React.ReactNode) => <ToastProvider>{el}</ToastProvider>;
+  const props = { user: me.user, onLogout: logout };
+  if (role !== "customer") {
+    if (path === "/staff/hoy") return work(<Today {...props} />);
+    if (path.startsWith("/staff")) return work(<Staff {...props} />);
+  }
+  if (role === "admin") {
+    if (path === "/admin/clientas") return work(<Customers {...props} />);
+    if (path === "/admin/productos") return work(<Products {...props} />);
+    if (path === "/admin/equipo") return work(<Team {...props} />);
+    if (path.startsWith("/admin")) return work(<Dashboard {...props} />);
+  }
+  if (staffArea)
+    return <StaffLogin config={config} onLogin={refresh} onLogout={logout} notice="Esta sesión es de una tarjeta de clienta, no de recepción." />;
+  if (me.user.role !== "customer") return <StaffHome config={config} user={me.user} onLogout={logout} />;
+  return <CardPage config={config} user={me.user} card={me.card} history={me.history} onRefresh={refresh} onLogout={logout} />;
+}

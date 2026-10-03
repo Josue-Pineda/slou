@@ -1,0 +1,212 @@
+// End-to-end check of the business rules against a running local server.
+// Usage: npm run dev (in another terminal), then npm run smoke [baseUrl]
+const BASE = process.argv[2] ?? "http://localhost:5173";
+const run = Date.now().toString(36);
+let failures = 0;
+
+function client() {
+  let cookie = "";
+  return async (method, path, body, headers = {}) => {
+    const res = await fetch(`${BASE}/api${path}`, {
+      method,
+      headers: {
+        Origin: BASE,
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(cookie ? { Cookie: cookie } : {}),
+        ...headers,
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const set = res.headers.get("set-cookie");
+    if (set) cookie = set.split(";")[0];
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { json = text; }
+    return { status: res.status, body: json, headers: res.headers };
+  };
+}
+
+function check(name, cond, detail) {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${name}${cond ? "" : `  → ${JSON.stringify(detail)?.slice(0, 600)}`}`);
+  if (!cond) failures++;
+}
+
+const id = () => crypto.randomUUID();
+const staffLogin = async (c, email) => c("POST", "/auth/dev", { email });
+const phoneSeed = String(Date.now()).slice(-7);
+const phone = (n) => `55${phoneSeed}${n}`;
+const register = (c, overrides = {}) =>
+  c("POST", "/register", {
+    firstName: "Ana", lastName: "López", phone: phone(1), email: `ana-${run}@slou.test`,
+    privacyAccepted: true, marketingOptIn: false, ...overrides,
+  });
+
+const admin = client(), staff = client(), ana = client(), anon = client(), thief = client(), newPhone = client();
+const staffEmail = `recepcion-${run}@slou.test`;
+
+const cfg = await anon("GET", "/config");
+check("config exposes dev login on localhost", cfg.body?.devLogin === true && cfg.body.stampsPerReward === 8, cfg.body);
+
+const adminRes = await staffLogin(admin, "admin@slou.test");
+check("ADMIN_EMAILS grants admin", adminRes.body?.user?.role === "admin", adminRes.body);
+
+// ---------- catalog ----------
+const mk = async (body) => (await admin("POST", "/admin/products", body)).body?.product;
+const verde = await mk({ name: `Verde ${run}`, category: "smoothie", priceCents: 8500 });
+const mango = await mk({ name: `Mango ${run}`, category: "smoothie", priceCents: 9000 });
+const playera = await mk({ name: `Playera ${run} M`, category: "merch", priceCents: 45000, initialStock: 5 });
+check("smoothie earns stamps, no stock", verde?.earnsStamp === true && verde.trackStock === false, verde);
+check("merch tracks stock with initial count", playera?.earnsStamp === false && playera.trackStock === true && playera.stock === 5, playera);
+const badPrice = await admin("POST", "/admin/products", { name: "x", category: "smoothie", priceCents: -1 });
+check("negative price rejected", badPrice.status === 400, badPrice);
+const custProducts = await anon("GET", "/staff/products");
+check("product list needs staff", custProducts.status === 401, custProducts);
+
+// ---------- registration ----------
+const menu = await anon("GET", "/menu");
+check("public menu lists smoothies only", menu.body?.smoothies?.some((s) => s.id === verde.id) && !menu.body.smoothies.some((s) => s.id === playera.id), menu.body);
+const noPrivacy = await register(anon, { privacyAccepted: false });
+check("registration requires privacy consent", noPrivacy.status === 400 && noPrivacy.body?.error === "privacy_required", noPrivacy);
+const badPhone = await register(anon, { phone: "55 1234" });
+check("short phone rejected", badPhone.status === 400 && badPhone.body?.error === "invalid_phone", badPhone);
+const badBday = await register(anon, { birthday: "02-30" });
+check("impossible birthday rejected", badBday.status === 400 && badBday.body?.error === "invalid_birthday", badBday);
+
+const reg = await register(ana, { phone: `+52 1 ${phone(1)}`, birthday: "03-14", favoriteProductId: mango.id, referralSource: "instagram" });
+const anaUser = reg.body?.user;
+check("registration creates a customer card", reg.status === 200 && anaUser?.role === "customer", reg);
+const dup = await register(thief, { phone: phone(1), email: `otra-${run}@slou.test` });
+check("same phone cannot take the card", dup.status === 409 && dup.body?.error === "phone_taken", dup);
+const dupEmail = await register(thief, { phone: phone(3), email: `ANA-${run}@slou.test` });
+check("same email (any case) cannot open a second card", dupEmail.status === 409 && dupEmail.body?.error === "email_taken", dupEmail);
+check("failed duplicates get no session", (await thief("GET", "/me")).status === 401);
+
+// ---------- staff ----------
+check("Google login refused for non-staff email", (await staffLogin(staff, staffEmail)).body?.error === "not_staff");
+await admin("POST", "/admin/staff", { email: staffEmail.toUpperCase() });
+const staffRes = await staffLogin(staff, staffEmail);
+check("admin can authorize staff", staffRes.body?.user?.role === "staff", staffRes.body);
+const staffCard = client();
+const staffCardReg = await register(staffCard, { firstName: "Recepción", phone: phone(2), email: staffEmail });
+check("form sign-up with a staff email stays customer", staffCardReg.body?.user?.role === "customer", staffCardReg.body);
+
+const lookup = await staff("GET", `/staff/member/${anaUser.publicId}`);
+check("staff sees only the last 4 phone digits", lookup.body?.member?.phoneLast4 === phone(1).slice(-4) && !JSON.stringify(lookup.body).includes(phone(1)), lookup.body);
+
+// ---------- sales ----------
+const sell = (c, body) => c("POST", "/staff/sales", { saleId: id(), ...body });
+const custSale = await sell(ana, { items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" });
+check("customer cannot record sales", custSale.status === 403, custSale);
+const noPay = await sell(staff, { items: [{ productId: verde.id, qty: 1 }] });
+check("paid sale needs a payment method", noPay.status === 400 && noPay.body?.error === "payment_required", noPay);
+const empty = await sell(staff, { items: [], paymentMethod: "cash" });
+check("empty sale rejected", empty.status === 400, empty);
+
+const walkIn = await sell(staff, { items: [{ productId: verde.id, qty: 2 }], paymentMethod: "cash" });
+check("walk-in sale (no card) recorded, no stamps", walkIn.status === 200 && walkIn.body?.sale?.totalCents === 17000 && walkIn.body.stampsAdded === 0 && !walkIn.body.member, walkIn.body);
+
+const saleId = id();
+const s1 = await staff("POST", "/staff/sales", {
+  saleId, customerPublicId: anaUser.publicId, paymentMethod: "card",
+  items: [{ productId: verde.id, qty: 2 }, { productId: mango.id, qty: 1 }, { productId: playera.id, qty: 1 }, { productId: verde.id, qty: 1 }],
+});
+check("mixed sale: 4 smoothies + 1 shirt → 4 stamps, total right", s1.body?.stampsAdded === 4 && s1.body.member?.card?.balance === 4 && s1.body.sale.totalCents === 3 * 8500 + 9000 + 45000, s1.body);
+const s1b = await staff("POST", "/staff/sales", { saleId, customerPublicId: anaUser.publicId, paymentMethod: "card", items: [{ productId: verde.id, qty: 3 }] });
+check("retried sale is not recorded twice", s1b.body?.duplicate === true && s1b.body.member?.card?.balance === 4, s1b.body);
+const prods1 = await staff("GET", "/staff/products");
+check("shirt stock went 5 → 4", prods1.body?.products?.find((p) => p.id === playera.id)?.stock === 4, prods1.body);
+
+const early = await sell(staff, { customerPublicId: anaUser.publicId, rewardProductId: mango.id, items: [] });
+check("reward refused with 4 stamps", early.status === 409 && early.body?.error === "not_enough_stamps", early);
+
+const s2 = await sell(staff, { customerPublicId: anaUser.publicId, items: [{ productId: mango.id, qty: 5 }], paymentMethod: "cash" });
+check("5 more smoothies → 9 stamps, 1 reward", s2.body?.member?.card?.balance === 9 && s2.body.member.card.rewardsAvailable === 1, s2.body);
+
+const rewardSale = await sell(staff, { customerPublicId: anaUser.publicId, rewardProductId: mango.id, items: [] });
+check("free smoothie: total 0, payment 'free', 1 stamp left", rewardSale.body?.sale?.totalCents === 0 && rewardSale.body.sale.paymentMethod === "free" && rewardSale.body.member.card.balance === 1, rewardSale.body);
+check("reward line is marked and earns no stamp", rewardSale.body?.sale?.items?.[0]?.isReward === true && rewardSale.body.stampsAdded === 0, rewardSale.body);
+const noCustReward = await sell(staff, { rewardProductId: mango.id, items: [] });
+check("reward needs a customer", noCustReward.status === 400, noCustReward);
+const merchReward = await sell(staff, { customerPublicId: anaUser.publicId, rewardProductId: playera.id, items: [] });
+check("reward must be a smoothie", merchReward.status === 400 || merchReward.status === 409, merchReward);
+
+const selfStamp = await sell(staff, { customerPublicId: staffCardReg.body.user.publicId, items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" });
+check("staff cannot stamp her own card", selfStamp.status === 403 && selfStamp.body?.error === "cannot_stamp_self", selfStamp);
+const selfMerch = await sell(staff, { customerPublicId: staffCardReg.body.user.publicId, items: [{ productId: playera.id, qty: 1 }], paymentMethod: "card" });
+check("staff can buy merch on her own card", selfMerch.status === 200, selfMerch);
+
+// ---------- void ----------
+const toVoid = await sell(staff, { customerPublicId: anaUser.publicId, items: [{ productId: verde.id, qty: 2 }, { productId: playera.id, qty: 1 }], paymentMethod: "cash" });
+check("sale before void → 3 stamps", toVoid.body?.member?.card?.balance === 3, toVoid.body);
+const noReason = await staff("POST", `/staff/sales/${toVoid.body.sale.id}/void`, { reason: " " });
+check("void needs a reason", noReason.status === 400, noReason);
+const voided = await staff("POST", `/staff/sales/${toVoid.body.sale.id}/void`, { reason: "Se cobró dos veces" });
+const anaAfterVoid = await staff("GET", `/staff/member/${anaUser.publicId}`);
+const prods2 = await staff("GET", "/staff/products");
+check("void reverses stamps", voided.body?.sale?.voidedAt && anaAfterVoid.body?.member?.card?.balance === 1, { voided: voided.body, ana: anaAfterVoid.body });
+check("void puts the shirt back (stock 3)", prods2.body?.products?.find((p) => p.id === playera.id)?.stock === 2 + 1, prods2.body?.products?.find((p) => p.id === playera.id));
+const again = await staff("POST", `/staff/sales/${toVoid.body.sale.id}/void`, { reason: "x" });
+check("cannot void twice", again.status === 409, again);
+const otherStaff = client();
+const other = `otra-recepcion-${run}@slou.test`;
+await admin("POST", "/admin/staff", { email: other });
+await staffLogin(otherStaff, other);
+const foreignVoid = await otherStaff("POST", `/staff/sales/${walkIn.body.sale.id}/void`, { reason: "x" });
+check("staff cannot void someone else's sale", foreignVoid.status === 403 && foreignVoid.body?.error === "void_needs_admin", foreignVoid);
+const usedVoid = await admin("POST", `/staff/sales/${s2.body.sale.id}/void`, { reason: "prueba" });
+check("void blocked when those stamps were already redeemed", usedVoid.status === 409 && usedVoid.body?.error === "stamps_already_used", usedVoid);
+
+// ---------- day close ----------
+const day = await staff("GET", "/staff/sales");
+const mine = (day.body?.sales ?? []).filter((s) => [walkIn, s1, s2, rewardSale, toVoid, selfMerch].some((x) => x.body?.sale?.id === s.id));
+check("today lists the test sales, voided one flagged", mine.length === 6 && mine.some((s) => s.voidedAt), mine.map((s) => [s.totalCents, s.voidedAt]));
+check("day close sums cash and card", day.body?.totals?.cashCents >= 17000 + 45000 && day.body.totals.cardCents >= 3 * 8500 + 9000 + 45000 * 2, day.body?.totals);
+const otherDay = await staff("GET", "/staff/sales?date=2020-01-01");
+check("reception sees only today", otherDay.status === 403, otherDay);
+
+// ---------- stock admin ----------
+const restock = await admin("POST", `/admin/products/${playera.id}/stock`, { movementId: id(), qty: 10, kind: "restock" });
+check("restock adds units", restock.body?.product?.stock === 13, restock.body);
+const adjNoNote = await admin("POST", `/admin/products/${playera.id}/stock`, { movementId: id(), qty: -1, kind: "adjust" });
+check("stock adjustment needs a note", adjNoNote.status === 400, adjNoNote);
+const off = await admin("PATCH", `/admin/products/${mango.id}`, { active: false });
+const offSale = await sell(staff, { items: [{ productId: mango.id, qty: 1 }], paymentMethod: "cash" });
+check("inactive product cannot be sold", off.body?.product?.active === false && offSale.status === 400, offSale);
+await admin("PATCH", `/admin/products/${mango.id}`, { active: true });
+
+// ---------- customer card ----------
+const me = await ana("GET", "/me");
+check("card shows visits and lifetime smoothies", me.body?.history?.totalSmoothies === 4 + 5 + 1 && me.body.history.visits.length === 3, me.body?.history);
+
+// ---------- dashboard ----------
+const dash = await admin("GET", "/admin/dashboard?days=7");
+check("dashboard answers with every block", dash.status === 200 && dash.body?.byDay?.length === 7 && Array.isArray(dash.body.byProduct) && dash.body.signupsByWeek?.length >= 12, dash.body && Object.keys(dash.body));
+check("dashboard counts smoothies sold (rewards apart)", dash.body?.kpis?.smoothies >= 2 + 4 + 5 && dash.body.kpis.rewardsRedeemed >= 1, dash.body?.kpis);
+check("staff cannot open the dashboard", (await staff("GET", "/admin/dashboard")).status === 403);
+const list = await admin("GET", `/admin/customers?q=ana-${run}`);
+const row = list.body?.customers?.[0];
+check("customer table row has profile and activity", list.body?.customers?.length === 1 && row.favorite === mango.name && row.birthday === "03-14" && row.smoothies === 10 && row.lastVisit, row);
+const csv = await admin("GET", "/admin/customers.csv");
+check("CSV export has header and the customer", typeof csv.body === "string" && csv.body.includes("Nombre,Apellido") && csv.body.includes(`ana-${run}@slou.test`) && /attachment/.test(csv.headers.get("content-disposition") ?? ""), String(csv.body).slice(0, 200));
+
+// ---------- recovery & account ----------
+const rec = await staff("POST", "/staff/recovery", { publicId: anaUser.publicId });
+const token = rec.body?.url?.split("#")[1];
+const used = await newPhone("POST", "/recover", { token });
+check("recovery opens the card on a new phone", used.status === 200 && used.body?.user?.id === anaUser.id, used);
+check("old phone session is closed", (await ana("GET", "/me")).status === 401);
+check("recovery code works only once", (await thief("POST", "/recover", { token })).status === 410);
+
+const evil = await staff("POST", "/staff/sales", { saleId: id(), items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" }, { Origin: "https://evil.example" });
+check("cross-origin POST blocked", evil.status === 403 && evil.body?.error === "bad_origin", evil);
+
+await admin("DELETE", `/admin/staff/${encodeURIComponent(staffEmail)}`);
+const revoked = await sell(staff, { items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" });
+check("removed staff loses access immediately", revoked.status === 403, revoked);
+
+const del = await newPhone("DELETE", "/me");
+check("deleted account: session gone, QR dead", del.status === 200 && (await newPhone("GET", "/me")).status === 401 && (await admin("GET", `/staff/member/${anaUser.publicId}`)).status === 404);
+check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
+
+console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
+process.exit(failures ? 1 : 0);

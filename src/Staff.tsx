@@ -1,0 +1,284 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import QRCode from "qrcode";
+import { api, CATEGORY_LABEL, errorText, mxn, PAYMENT_LABEL, type Category, type Member, type Product, type Sale, type User } from "./api";
+import Scanner from "./Scanner";
+import { Empty, Loading, MemberSearch, Modal, staffNav, useToast, WorkBar } from "./ui";
+
+type Pay = "card" | "cash";
+const CATS: Category[] = ["smoothie", "merch", "other"];
+
+export default function Staff({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const toast = useToast();
+  const [products, setProducts] = useState<Product[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [cart, setCart] = useState<Map<string, number>>(new Map());
+  const [member, setMember] = useState<Member | null>(null);
+  const [reward, setReward] = useState<string | null>(null); // product id of the free smoothie
+  const [pay, setPay] = useState<Pay | null>(null);
+  const [received, setReceived] = useState("");
+  // One id per ticket: a retry after a dropped connection can never record it twice.
+  const [saleId, setSaleId] = useState(() => crypto.randomUUID());
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<{ sale: Sale; member: Member | null; stamps: number } | null>(null);
+  const [picker, setPicker] = useState<"scan" | "search" | null>(null);
+  const [recovery, setRecovery] = useState<{ svg: string; expiresAt: string } | null>(null);
+
+  const loadProducts = useCallback(() => {
+    api<{ products: Product[] }>("/staff/products")
+      .then((r) => setProducts(r.products))
+      .catch((e) => setLoadError(errorText(e)));
+  }, []);
+  useEffect(loadProducts, [loadProducts]);
+
+  const byId = useMemo(() => new Map((products ?? []).map((p) => [p.id, p])), [products]);
+  const lines = [...cart].map(([id, qty]) => ({ product: byId.get(id)!, qty })).filter((l) => l.product);
+  const total = lines.reduce((n, l) => n + l.product.priceCents * l.qty, 0);
+  const stampsToEarn = member ? lines.reduce((n, l) => n + (l.product.earnsStamp ? l.qty : 0), 0) : 0;
+  const smoothies = (products ?? []).filter((p) => p.category === "smoothie");
+  const needsPayment = total > 0;
+  const canCharge = (lines.length > 0 || reward) && (!needsPayment || pay) && !busy;
+  const receivedCents = Math.round(Number(received.replace(",", ".")) * 100);
+  const change = pay === "cash" && received && receivedCents >= total ? receivedCents - total : null;
+
+  const add = (id: string, d = 1) =>
+    setCart((c) => {
+      const next = new Map(c);
+      const q = (next.get(id) ?? 0) + d;
+      if (q <= 0) next.delete(id);
+      else next.set(id, Math.min(q, 50));
+      return next;
+    });
+
+  const onScan = useCallback(
+    async (publicId: string) => {
+      setPicker(null);
+      try {
+        const { member } = await api<{ member: Member }>(`/staff/member/${encodeURIComponent(publicId)}`);
+        setMember(member);
+        toast(`Tarjeta de ${member.name ?? "la clienta"} agregada`);
+      } catch (e) {
+        toast(errorText(e), "error");
+      }
+    },
+    [toast],
+  );
+
+  const reset = () => {
+    setCart(new Map());
+    setMember(null);
+    setReward(null);
+    setPay(null);
+    setReceived("");
+    setRecovery(null);
+    setDone(null);
+    setSaleId(crypto.randomUUID());
+  };
+
+  const charge = async () => {
+    setBusy(true);
+    try {
+      const res = await api<{ sale: Sale; member: Member | null; stampsAdded: number }>("/staff/sales", {
+        method: "POST",
+        body: {
+          saleId,
+          customerPublicId: member?.publicId ?? null,
+          items: lines.map((l) => ({ productId: l.product.id, qty: l.qty })),
+          rewardProductId: reward,
+          paymentMethod: needsPayment ? pay : undefined,
+        },
+      });
+      setDone({ sale: res.sale, member: res.member, stamps: res.stampsAdded });
+      loadProducts(); // refresh stock badges
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const showRecovery = async () => {
+    if (!member) return;
+    try {
+      const { url, expiresAt } = await api<{ url: string; expiresAt: string }>("/staff/recovery", { method: "POST", body: { publicId: member.publicId } });
+      setRecovery({ svg: await QRCode.toString(url, { type: "svg", margin: 0 }), expiresAt });
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  };
+
+  const bar = <WorkBar title={user.role === "admin" ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />;
+
+  if (done) {
+    const m = done.member;
+    return (
+      <main className="work">
+        {bar}
+        <section className="panel done">
+          <p className="tag">Venta registrada</p>
+          <p className="done-total">{mxn(done.sale.totalCents)}</p>
+          <p className="muted">{PAYMENT_LABEL[done.sale.paymentMethod]} · {done.sale.items.map((i) => `${i.qty}× ${i.name}${i.isReward ? " (gratis)" : ""}`).join(", ")}</p>
+          {m ? (
+            <p className="done-stamps">
+              {done.stamps > 0 ? `+${done.stamps} ${done.stamps === 1 ? "sello" : "sellos"} para ${m.name?.split(" ")[0]} · ` : ""}
+              lleva {m.card.progress === 0 && m.card.rewardsAvailable > 0 ? m.card.stampsPerReward : m.card.progress} de {m.card.stampsPerReward}
+              {m.card.rewardsAvailable > 0 ? ` · tiene ${m.card.rewardsAvailable} smoothie${m.card.rewardsAvailable > 1 ? "s" : ""} gratis` : ""}
+            </p>
+          ) : (
+            <p className="muted">Venta sin tarjeta: no se sumaron sellos.</p>
+          )}
+          <button className="primary big" onClick={reset} autoFocus>Nueva venta</button>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="work">
+      {bar}
+      <div className="pos">
+        <section className="menu-col" aria-label="Productos">
+          {loadError ? <p className="error">{loadError}</p> : null}
+          {!products && !loadError ? <Loading text="Cargando menú…" /> : null}
+          {products && products.length === 0 ? (
+            <Empty title="Todavía no hay productos">
+              {user.role === "admin" ? <>Agrégalos en <a href="/admin/productos">Productos</a>: smoothies con su precio y la ropa con su inventario.</> : "Pide a administración que agregue el menú."}
+            </Empty>
+          ) : null}
+          {CATS.map((cat) => {
+            const items = (products ?? []).filter((p) => p.category === cat);
+            if (!items.length) return null;
+            return (
+              <div key={cat} className="menu-group">
+                <h2 className="tag">{CATEGORY_LABEL[cat]}</h2>
+                <div className="tiles">
+                  {items.map((p) => {
+                    const q = cart.get(p.id) ?? 0;
+                    const out = p.trackStock && (p.stock ?? 0) <= 0;
+                    return (
+                      <button key={p.id} className={`tile${q ? " in" : ""}${out ? " out" : ""}`} onClick={() => add(p.id)}>
+                        {q ? <span className="tile-qty">{q}</span> : null}
+                        <span className="tile-name">{p.name}</span>
+                        <span className="tile-price">{mxn(p.priceCents)}</span>
+                        {p.trackStock ? <span className="tile-stock">{out ? "Sin existencias" : `Quedan ${p.stock}`}</span> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </section>
+
+        <aside className="ticket" aria-label="Ticket">
+          <div className="ticket-block">
+            <p className="tag">Clienta</p>
+            {member ? (
+              <div className="who-row">
+                <span className="avatar sm">{(member.name ?? member.email)[0]?.toUpperCase()}</span>
+                <div className="who-main">
+                  <strong>{member.name}</strong>
+                  <span className="muted">Tel. ···{member.phoneLast4} · {member.card.progress === 0 && member.card.rewardsAvailable > 0 ? member.card.stampsPerReward : member.card.progress}/{member.card.stampsPerReward} sellos</span>
+                </div>
+                <button className="link" onClick={() => { setMember(null); setReward(null); setRecovery(null); }}>Quitar</button>
+              </div>
+            ) : (
+              <>
+                <div className="two">
+                  <button onClick={() => setPicker("scan")}>Escanear tarjeta</button>
+                  <button onClick={() => setPicker("search")}>Buscar</button>
+                </div>
+                <p className="muted hint">Sin clienta, la venta se registra igual, sin sellos.</p>
+              </>
+            )}
+            {member && member.card.rewardsAvailable > 0 ? (
+              <div className="reward-box">
+                <p><strong>Tiene {member.card.rewardsAvailable} smoothie{member.card.rewardsAvailable > 1 ? "s" : ""} gratis.</strong> {reward ? "Se aplica en esta venta:" : "¿Lo usa ahora? Elige cuál:"}</p>
+                <div className="chips">
+                  {smoothies.map((s) => (
+                    <button key={s.id} className={reward === s.id ? "chip on" : "chip"} onClick={() => setReward(reward === s.id ? null : s.id)}>{s.name}</button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {member ? (
+              recovery ? (
+                <div className="recovery">
+                  <p className="tag">Recuperar tarjeta en otro celular</p>
+                  <div className="qr" dangerouslySetInnerHTML={{ __html: recovery.svg }} />
+                  <p className="muted">Que lo escanee con la cámara de su celular nuevo. Sirve una vez y vence a las {new Date(recovery.expiresAt).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}; su sesión anterior se cierra.</p>
+                  <button className="link" onClick={() => setRecovery(null)}>Ocultar</button>
+                </div>
+              ) : (
+                <button className="link small" onClick={showRecovery}>¿Cambió de celular? Recuperar su tarjeta</button>
+              )
+            ) : null}
+          </div>
+
+          <div className="ticket-block grow">
+            <p className="tag">Ticket</p>
+            {lines.length === 0 && !reward ? <p className="muted">Toca un producto para agregarlo.</p> : null}
+            <ul className="lines">
+              {lines.map((l) => (
+                <li key={l.product.id}>
+                  <span className="line-name">{l.product.name}</span>
+                  <span className="stepper">
+                    <button aria-label={`Quitar un ${l.product.name}`} onClick={() => add(l.product.id, -1)}>−</button>
+                    <span>{l.qty}</span>
+                    <button aria-label={`Agregar un ${l.product.name}`} onClick={() => add(l.product.id, 1)}>+</button>
+                  </span>
+                  <span className="line-total">{mxn(l.product.priceCents * l.qty)}</span>
+                </li>
+              ))}
+              {reward ? (
+                <li className="line-reward">
+                  <span className="line-name">{byId.get(reward)?.name} · premio</span>
+                  <span />
+                  <span className="line-total">Gratis</span>
+                </li>
+              ) : null}
+            </ul>
+          </div>
+
+          <div className="ticket-block">
+            <div className="total-row">
+              <span>Total</span>
+              <strong>{mxn(total)}</strong>
+            </div>
+            {member ? <p className="muted hint">{stampsToEarn > 0 ? `Suma ${stampsToEarn} ${stampsToEarn === 1 ? "sello" : "sellos"}` : "Esta venta no suma sellos"}{reward ? " · usa 8 sellos del premio" : ""}</p> : null}
+            {needsPayment ? (
+              <>
+                <div className="two seg" role="radiogroup" aria-label="Forma de pago">
+                  <button role="radio" aria-checked={pay === "card"} className={pay === "card" ? "on" : ""} onClick={() => setPay("card")}>Tarjeta (terminal)</button>
+                  <button role="radio" aria-checked={pay === "cash"} className={pay === "cash" ? "on" : ""} onClick={() => setPay("cash")}>Efectivo</button>
+                </div>
+                {pay === "cash" ? (
+                  <label className="cash">
+                    <span className="tag">Recibido</span>
+                    <input inputMode="decimal" placeholder="Opcional, para calcular el cambio" value={received} onChange={(e) => setReceived(e.target.value)} />
+                    {change !== null ? <span className="change">Cambio: <strong>{mxn(change)}</strong></span> : null}
+                  </label>
+                ) : null}
+              </>
+            ) : null}
+            <button className="primary big" disabled={!canCharge} onClick={charge}>
+              {busy ? "Registrando…" : needsPayment ? `Cobrar ${mxn(total)}` : reward ? "Entregar smoothie gratis" : "Cobrar"}
+            </button>
+            {lines.length || reward || member ? <button className="link" onClick={reset}>Vaciar ticket</button> : null}
+          </div>
+        </aside>
+      </div>
+
+      {picker === "scan" ? (
+        <Modal title="Escanear tarjeta" onClose={() => setPicker(null)}>
+          <Scanner onCard={onScan} />
+          <button className="link" onClick={() => setPicker("search")}>No trae el celular: buscar por nombre</button>
+        </Modal>
+      ) : null}
+      {picker === "search" ? (
+        <Modal title="Buscar clienta" onClose={() => setPicker(null)}>
+          <MemberSearch autoFocus onPick={(m) => { setPicker(null); setMember(m); toast(`Tarjeta de ${m.name ?? "la clienta"} agregada`); }} />
+        </Modal>
+      ) : null}
+    </main>
+  );
+}

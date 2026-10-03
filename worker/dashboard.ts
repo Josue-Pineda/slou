@@ -1,0 +1,194 @@
+import type { Hono } from "hono";
+import type { AppEnv } from "./env";
+import { requireRole } from "./auth";
+import { STAMPS_PER_REWARD } from "./rules";
+import { localToday, tz } from "./util";
+
+const PERIODS = [7, 30, 90] as const;
+
+function daysBack(today: string, n: number): string[] {
+  const end = Date.parse(`${today}T00:00:00Z`);
+  return Array.from({ length: n }, (_, i) => new Date(end - (n - 1 - i) * 86_400_000).toISOString().slice(0, 10));
+}
+
+// Monday of the week, as the SQL below computes it.
+const weekStart = (day: string) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  const back = (d.getUTCDay() + 6) % 7;
+  return new Date(d.getTime() - back * 86_400_000).toISOString().slice(0, 10);
+};
+
+const csvCell = (v: unknown) => {
+  let s = v === null || v === undefined ? "" : String(v);
+  if (/^[=+\-@]/.test(s)) s = `'${s}`; // keep spreadsheets from running a cell as a formula
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+interface CustomerRow {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  email: string;
+  phone: string;
+  created_at: string;
+  marketing_opt_in: number;
+  birthday: string | null;
+  referral_source: string | null;
+  favorite: string | null;
+  balance: number;
+  smoothies: number;
+  last_visit: string | null;
+}
+
+const CUSTOMER_FILTERS: Record<string, string> = {
+  all: "",
+  optin: "AND u.marketing_opt_in = 1",
+  reward: `AND COALESCE(st.balance, 0) >= ${STAMPS_PER_REWARD}`,
+  inactive: "AND (lv.last_visit IS NULL OR lv.last_visit < datetime('now', '-30 days'))",
+  birthday: "AND u.birthday IS NOT NULL AND substr(u.birthday, 1, 2) = strftime('%m', 'now', ?)",
+};
+
+const CUSTOMER_SQL = (filter: string) => `
+  SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.created_at, u.marketing_opt_in,
+         u.birthday, u.referral_source, fp.name AS favorite,
+         COALESCE(st.balance, 0) AS balance, COALESCE(sm.n, 0) AS smoothies, lv.last_visit
+  FROM users u
+  LEFT JOIN products fp ON fp.id = u.favorite_product_id
+  LEFT JOIN (SELECT user_id, SUM(qty) AS balance FROM stamp_events GROUP BY user_id) st ON st.user_id = u.id
+  LEFT JOIN (SELECT s.customer_id, SUM(i.qty) AS n FROM sales s JOIN sale_items i ON i.sale_id = s.id
+             WHERE s.voided_at IS NULL AND i.category = 'smoothie' GROUP BY s.customer_id) sm ON sm.customer_id = u.id
+  LEFT JOIN (SELECT customer_id, MAX(created_at) AS last_visit FROM sales WHERE voided_at IS NULL GROUP BY customer_id) lv ON lv.customer_id = u.id
+  WHERE u.phone IS NOT NULL AND u.deleted_at IS NULL ${CUSTOMER_FILTERS[filter] ?? ""}
+    AND (? = '' OR LOWER(u.first_name || ' ' || COALESCE(u.last_name, '')) LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)
+  ORDER BY u.created_at DESC
+  LIMIT 1000`;
+
+export function registerDashboardRoutes(app: Hono<AppEnv>) {
+  app.get("/admin/dashboard", requireRole("admin"), async (c) => {
+    const days = PERIODS.find((p) => String(p) === c.req.query("days")) ?? 30;
+    const off = tz(c.env);
+    const today = localToday(c.env);
+    const range = daysBack(today, days);
+    const from = range[0];
+    const db = c.env.DB;
+    const live = `s.voided_at IS NULL AND date(s.created_at, '${off}') >= '${from}'`;
+
+    const [kpi, items, byDay, byProduct, byHour, signups, pending, lowStock, customers] = await db.batch([
+      db.prepare(`SELECT COUNT(*) AS sales, COALESCE(SUM(total_cents), 0) AS revenue,
+                         COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_cents END), 0) AS cash,
+                         COALESCE(SUM(CASE WHEN payment_method = 'card' THEN total_cents END), 0) AS card,
+                         COALESCE(SUM(CASE WHEN customer_id IS NOT NULL THEN 1 END), 0) AS withCard
+                  FROM sales s WHERE ${live}`),
+      db.prepare(`SELECT COALESCE(SUM(CASE WHEN i.category = 'smoothie' AND i.is_reward = 0 THEN i.qty END), 0) AS smoothies,
+                         COALESCE(SUM(CASE WHEN i.is_reward = 1 THEN i.qty END), 0) AS rewards,
+                         COALESCE(SUM(CASE WHEN i.category <> 'smoothie' THEN i.qty END), 0) AS merch
+                  FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE ${live}`),
+      db.prepare(`SELECT date(s.created_at, '${off}') AS day,
+                         COALESCE(SUM(CASE WHEN i.category = 'smoothie' THEN i.qty END), 0) AS smoothies,
+                         COALESCE(SUM(CASE WHEN i.category <> 'smoothie' THEN i.qty END), 0) AS merch
+                  FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE ${live} GROUP BY day`),
+      db.prepare(`SELECT i.name, i.category, SUM(i.qty) AS qty, SUM(i.qty * i.unit_price_cents) AS revenue,
+                         SUM(CASE WHEN i.is_reward = 1 THEN i.qty ELSE 0 END) AS rewards
+                  FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE ${live}
+                  GROUP BY i.product_id ORDER BY qty DESC LIMIT 15`),
+      db.prepare(`SELECT CAST(strftime('%H', s.created_at, '${off}') AS INTEGER) AS hour, SUM(i.qty) AS qty
+                  FROM sale_items i JOIN sales s ON s.id = i.sale_id
+                  WHERE ${live} AND i.category = 'smoothie' GROUP BY hour`),
+      db.prepare(`SELECT date(created_at, '${off}', '-6 days', 'weekday 1') AS week, COUNT(*) AS n
+                  FROM users WHERE phone IS NOT NULL AND deleted_at IS NULL
+                    AND date(created_at, '${off}') >= date('${today}', '-83 days') GROUP BY week`),
+      db.prepare(`SELECT COALESCE(SUM(b / ${STAMPS_PER_REWARD}), 0) AS rewards FROM
+                  (SELECT SUM(qty) AS b FROM stamp_events GROUP BY user_id)`),
+      db.prepare(`SELECT p.name, (SELECT COALESCE(SUM(m.qty), 0) FROM inventory_movements m WHERE m.product_id = p.id) AS stock
+                  FROM products p WHERE p.active = 1 AND p.track_stock = 1 AND stock <= 3 ORDER BY stock`),
+      db.prepare(`SELECT COUNT(*) AS total,
+                         COALESCE(SUM(CASE WHEN date(created_at, '${off}') >= '${from}' THEN 1 END), 0) AS fresh,
+                         COALESCE(SUM(marketing_opt_in), 0) AS optIn
+                  FROM users WHERE phone IS NOT NULL AND deleted_at IS NULL`),
+    ]);
+
+    type R = Record<string, number>;
+    const k = kpi.results[0] as R;
+    const it = items.results[0] as R;
+    const dayMap = new Map((byDay.results as { day: string; smoothies: number; merch: number }[]).map((d) => [d.day, d]));
+    const hourMap = new Map((byHour.results as { hour: number; qty: number }[]).map((h) => [h.hour, h.qty]));
+    const weekMap = new Map((signups.results as { week: string; n: number }[]).map((w) => [w.week, w.n]));
+    const weeks = [...new Set(daysBack(today, 84).map(weekStart))];
+    const cu = customers.results[0] as R;
+
+    return c.json({
+      days,
+      from,
+      to: today,
+      kpis: {
+        customers: cu.total,
+        newCustomers: cu.fresh,
+        optIn: cu.optIn,
+        sales: k.sales,
+        revenueCents: k.revenue,
+        cashCents: k.cash,
+        cardCents: k.card,
+        salesWithCardPct: k.sales ? Math.round((k.withCard / k.sales) * 100) : 0,
+        smoothies: it.smoothies,
+        rewardsRedeemed: it.rewards,
+        merch: it.merch,
+        rewardsPending: (pending.results[0] as R).rewards,
+      },
+      byDay: range.map((day) => ({ day, smoothies: dayMap.get(day)?.smoothies ?? 0, merch: dayMap.get(day)?.merch ?? 0 })),
+      byProduct: byProduct.results,
+      byHour: Array.from({ length: 24 }, (_, h) => ({ hour: h, qty: hourMap.get(h) ?? 0 })).filter((h, _i, all) => {
+        const used = all.filter((x) => x.qty > 0).map((x) => x.hour);
+        const lo = Math.min(7, ...used);
+        const hi = Math.max(21, ...used);
+        return h.hour >= lo && h.hour <= hi;
+      }),
+      signupsByWeek: weeks.map((week) => ({ week, n: weekMap.get(week) ?? 0 })),
+      lowStock: lowStock.results,
+    });
+  });
+
+  app.get("/admin/customers", requireRole("admin"), async (c) => {
+    const filter = c.req.query("filter") ?? "all";
+    const q = (c.req.query("q") ?? "").trim().toLowerCase().replace(/[%_]/g, "");
+    const like = `%${q}%`;
+    const digits = q.replace(/\D/g, "");
+    const binds = [...(filter === "birthday" ? [tz(c.env)] : []), q, like, like, digits.length >= 4 ? `%${digits}%` : "-"];
+    const { results } = await c.env.DB.prepare(CUSTOMER_SQL(filter)).bind(...binds).all<CustomerRow>();
+    return c.json({
+      customers: results.map((r) => ({
+        id: r.id,
+        name: [r.first_name, r.last_name].filter(Boolean).join(" "),
+        email: r.email,
+        phone: r.phone,
+        createdAt: r.created_at,
+        marketingOptIn: r.marketing_opt_in === 1,
+        birthday: r.birthday,
+        referralSource: r.referral_source,
+        favorite: r.favorite,
+        balance: r.balance,
+        rewardsAvailable: Math.floor(r.balance / STAMPS_PER_REWARD),
+        smoothies: r.smoothies,
+        lastVisit: r.last_visit,
+      })),
+    });
+  });
+
+  app.get("/admin/customers.csv", requireRole("admin"), async (c) => {
+    const filter = c.req.query("filter") === "optin" ? "optin" : "all";
+    const { results } = await c.env.DB.prepare(CUSTOMER_SQL(filter)).bind("", "%%", "%%", "-").all<CustomerRow>();
+    const header = ["Nombre", "Apellido", "Teléfono", "Correo", "Acepta promociones", "Cumpleaños", "Smoothie favorito", "Cómo nos conoció", "Sellos", "Smoothies comprados", "Última visita", "Registro"];
+    const lines = results.map((r) =>
+      [r.first_name, r.last_name, r.phone, r.email, r.marketing_opt_in ? "Sí" : "No", r.birthday, r.favorite, r.referral_source, r.balance, r.smoothies, r.last_visit?.slice(0, 10), r.created_at.slice(0, 10)]
+        .map(csvCell)
+        .join(","),
+    );
+    const body = "﻿" + [header.join(","), ...lines].join("\n"); // BOM so Excel reads the accents
+    return new Response(body, {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="slou-clientas-${filter}-${localToday(c.env)}.csv"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  });
+}

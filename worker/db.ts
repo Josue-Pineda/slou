@@ -1,0 +1,96 @@
+import type { Env, Role, SessionUser } from "./env";
+
+export const now = () => new Date().toISOString();
+
+export function randomToken(bytes = 32): string {
+  const buf = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...buf)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export async function sha256(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const adminEmails = (env: Env) =>
+  env.ADMIN_EMAILS.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+
+export async function roleFor(env: Env, email: string): Promise<Role> {
+  const normalized = email.toLowerCase();
+  if (!normalized) return "customer";
+  if (adminEmails(env).includes(normalized)) return "admin";
+  const staff = await env.DB.prepare("SELECT 1 FROM staff_emails WHERE email = ?").bind(normalized).first();
+  return staff ? "staff" : "customer";
+}
+
+export async function balanceOf(env: Env, userId: string): Promise<number> {
+  const row = await env.DB.prepare("SELECT COALESCE(SUM(qty), 0) AS balance FROM stamp_events WHERE user_id = ?")
+    .bind(userId)
+    .first<{ balance: number }>();
+  return row?.balance ?? 0;
+}
+
+export interface UserRow {
+  id: string;
+  public_id: string;
+  email: string;
+  first_name: string | null;
+  last_name: string | null;
+  phone: string | null;
+  photo_url: string | null;
+  google_sub: string | null;
+}
+
+export const USER_COLUMNS = "id, public_id, email, first_name, last_name, phone, photo_url, google_sub";
+
+export const fullName = (row: Pick<UserRow, "first_name" | "last_name">) =>
+  [row.first_name, row.last_name].filter(Boolean).join(" ") || null;
+
+export async function toSessionUser(env: Env, row: UserRow): Promise<SessionUser> {
+  // Only Google-authenticated accounts can hold a staff or admin role; a customer
+  // who registers with the form can never become staff by typing a staff email.
+  const role = row.google_sub ? await roleFor(env, row.email) : "customer";
+  return {
+    id: row.id,
+    publicId: row.public_id,
+    email: row.email,
+    firstName: row.first_name,
+    lastName: row.last_name,
+    name: fullName(row),
+    photoUrl: row.photo_url,
+    role,
+  };
+}
+
+export async function upsertGoogleUser(
+  env: Env,
+  profile: { sub: string; email: string; firstName: string | null; lastName: string | null; picture: string | null },
+): Promise<UserRow> {
+  const row = await env.DB.prepare(
+    `INSERT INTO users (id, public_id, google_sub, email, first_name, last_name, photo_url, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email, first_name = excluded.first_name,
+       last_name = excluded.last_name, photo_url = excluded.photo_url
+     RETURNING ${USER_COLUMNS}`,
+  )
+    .bind(crypto.randomUUID(), randomToken(16), profile.sub, profile.email.toLowerCase(), profile.firstName, profile.lastName, profile.picture, now())
+    .first<UserRow>();
+  if (!row) throw new Error("user upsert returned no row");
+  return row;
+}
+
+// Customers are the rows with a phone. Staff and admin Google accounts are
+// separate identities: they never show up in search and have no card to stamp.
+export async function customerByPublicId(env: Env, publicId: string): Promise<UserRow | null> {
+  return env.DB.prepare(
+    `SELECT ${USER_COLUMNS} FROM users WHERE public_id = ? AND phone IS NOT NULL AND deleted_at IS NULL`,
+  )
+    .bind(publicId)
+    .first<UserRow>();
+}
+
+export async function customerById(env: Env, id: string): Promise<UserRow | null> {
+  return env.DB.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ? AND phone IS NOT NULL AND deleted_at IS NULL`)
+    .bind(id)
+    .first<UserRow>();
+}

@@ -1,0 +1,37 @@
+{
+  "name": "slou-loyalty",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "db:migrate:local": "wrangler d1 migrations apply slou-loyalty --local",
+    "db:migrate:remote": "wrangler d1 migrations apply slou-loyalty --remote",
+    "smoke": "node scripts/smoke.mjs",
+    "deploy": "vite build && wrangler deploy"
+  },
+  "dependencies": {
+    "@fontsource/bagel-fat-one": "5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.0",
+    "hono": "4.13.10",
+    "jose": "6.2.12",
+    "qr-scanner": "1.4.2",
+    "qrcode": "1.5.4",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "1.62.0",
+    "@cloudflare/workers-types": "5.20260929.1",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.1",
+    "typescript": "7.0.2",
+    "vite": "8.3.1",
+    "wrangler": "4.143.0"
+  }
+}

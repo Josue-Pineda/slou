@@ -1,0 +1,45 @@
+# Slou — tarjeta de lealtad
+
+Cada 8 smoothies, uno gratis. Las clientas se registran con nombre, apellido, teléfono y correo, y muestran su QR; recepción lo escanea con el iPad y suma sellos. Recepción y admin entran con Google.
+
+- **App:** React (Vite), servida como Static Assets de Cloudflare.
+- **API:** Worker con Hono en `/api/*` (`worker/`).
+- **Base de datos:** Cloudflare D1 (SQLite), esquema en `migrations/`.
+- **Diseño y porqués:** ver `diseno.md` en el proyecto del Executive Assistant.
+
+## Correr local
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars
+npm run db:migrate:local
+npm run dev
+```
+
+Abre http://localhost:5173 para registrarte como clienta. En `/staff` hay un login solo con correo (`DEV_LOGIN`) que sustituye al botón de Google: `admin@slou.test` entra como admin, y cualquier otro correo tiene que darse de alta antes en `/admin`. Ese login no existe fuera de localhost.
+
+Con el servidor corriendo, `npm run smoke` prueba todas las reglas de negocio (49 checks).
+
+## Publicar en Cloudflare (primera vez)
+
+1. `npx wrangler login` → aprueba en el navegador.
+2. `npx wrangler d1 create slou-loyalty` → copia el `database_id` que imprime a `wrangler.jsonc`.
+3. `npm run db:migrate:remote`
+4. En `wrangler.jsonc`, pon tu Gmail en `ADMIN_EMAILS`.
+5. `npm run deploy` → imprime la URL `https://slou-loyalty.<tu-subdominio>.workers.dev`.
+
+## Login con Google (solo recepción y admin)
+
+1. En Google Cloud Console, crea un proyecto y un **OAuth client ID** tipo **Web application**.
+2. En **Authorized JavaScript origins** agrega:
+   - `https://slou-loyalty.<tu-subdominio>.workers.dev`
+   - `http://localhost` y `http://localhost:5173` (para probar Google en local)
+3. No hace falta redirect URI: el botón de Google usa popup.
+4. Publica la app en **Production** (en Testing solo entran 100 usuarios de prueba). Con los scopes básicos no pide revisión.
+5. Copia el Client ID a `GOOGLE_CLIENT_ID` en `wrangler.jsonc` y vuelve a correr `npm run deploy`.
+
+## Antes de abrirlo a clientas
+
+- Completar el aviso de privacidad (`src/Privacy.tsx`) con razón social, domicilio y correo.
+- Probar el escáner en el iPad real: la cámara solo abre en HTTPS, así que eso se prueba ya publicado.
+- Agregar los correos de recepción en `/admin`.

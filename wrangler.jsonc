@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "slou-loyalty",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-09-01",
+  "assets": {
+    // The React app is served as static assets (free, not counted against Worker requests).
+    // Only /api/* wakes the Worker.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "slou-loyalty",
+      "database_id": "9e27a00a-0f1e-481e-873e-4654ea9d3282",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "GOOGLE_CLIENT_ID": "15613811518-7rf3cljgjg0l7srq0f7vh1d1lq9euv7q.apps.googleusercontent.com",
+    "ADMIN_EMAILS": "jpinedabejar@gmail.com",
+    "STUDIO_NAME": "Slou"
+  },
+  "observability": { "enabled": true }
+}
