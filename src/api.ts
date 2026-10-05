@@ -42,7 +42,9 @@ export interface Product {
   id: string;
   name: string;
   category: Category;
+  group: string;
   priceCents: number;
+  costCents: number | null;
   earnsStamp: boolean;
   trackStock: boolean;
   active: boolean;
@@ -133,6 +135,9 @@ export const ERROR_TEXT: Record<string, string> = {
   already_voided: "Esta venta ya estaba cancelada.",
   stamps_already_used: "La clienta ya canjeó esos sellos. Pide a administración un ajuste.",
   invalid_price: "Revisa el precio.",
+  invalid_cost: "Revisa el costo.",
+  invalid_group: "El grupo puede tener hasta 40 caracteres.",
+  product_exists: "Ya hay un producto con ese nombre. Para tallas o colores, agrégalo al nombre: “Playera · M”.",
   invalid_product_name: "Escribe el nombre del producto.",
   stock_not_tracked: "Este producto no lleva inventario.",
   invalid_qty: "Revisa la cantidad.",
@@ -147,3 +152,6 @@ export const errorText = (e: unknown) => {
 // A card sitting on an unredeemed reward shows full, not empty: 8 stamps read as 8/8, not 0/8.
 export const shownStamps = (card: Card) =>
   card.progress === 0 && card.rewardsAvailable > 0 ? card.stampsPerReward : card.progress;
+
+export const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
+export const pesos = (s: string) => Math.round(Number(s.replace(/[$,\s]/g, "").replace(",", ".")) * 100);

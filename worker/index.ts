@@ -7,6 +7,7 @@ import { memberView } from "./members";
 import { registerProductRoutes } from "./products";
 import { customerHistory, registerSaleRoutes } from "./sales";
 import { registerDashboardRoutes } from "./dashboard";
+import { registerReportRoutes } from "./reports";
 import { cardState, isEventId, MAX_ADJUST, STAMPS_PER_REWARD } from "./rules";
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -282,6 +283,7 @@ app.delete("/admin/staff/:email", requireRole("admin"), async (c) => {
 registerProductRoutes(app);
 registerSaleRoutes(app);
 registerDashboardRoutes(app);
+registerReportRoutes(app);
 
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 app.onError((err, c) => {

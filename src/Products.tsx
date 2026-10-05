@@ -1,21 +1,28 @@
-import { useEffect, useState } from "react";
-import { api, CATEGORY_LABEL, errorText, mxn, type Category, type Product, type User } from "./api";
+import { useEffect, useMemo, useState } from "react";
+import { api, errorText, mxn, pesos, type Category, type Product, type User } from "./api";
 import { Empty, Loading, staffNav, useToast, WorkBar } from "./ui";
 
-const toCents = (s: string) => Math.round(Number(s.replace(",", ".")) * 100);
+type Kind = "smoothie" | "merch";
 
+// Catalog for reception and admin. Every change is recorded with who made it;
+// the history lives on each product's page.
 export default function Products({ user, onLogout }: { user: User; onLogout: () => void }) {
   const toast = useToast();
   const [products, setProducts] = useState<Product[] | null>(null);
+  const [groups, setGroups] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: "", category: "smoothie" as Category, price: "", stock: "" });
-  const [editing, setEditing] = useState<{ id: string; price: string } | null>(null);
-  const [stockFor, setStockFor] = useState<{ id: string; kind: "restock" | "adjust"; qty: string; note: string } | null>(null);
+  const [q, setQ] = useState("");
+  const [showHidden, setShowHidden] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState({ kind: "merch" as Kind, name: "", group: "", price: "", cost: "", stock: "" });
+  const [restockFor, setRestockFor] = useState<{ id: string; qty: string } | null>(null);
 
-  const load = () => api<{ products: Product[] }>("/admin/products").then((r) => setProducts(r.products)).catch((e) => setError(errorText(e)));
+  const load = () =>
+    api<{ products: Product[]; groups: string[] }>("/staff/catalog")
+      .then((r) => { setProducts(r.products); setGroups(r.groups); })
+      .catch((e) => setError(errorText(e)));
   useEffect(() => { load(); }, []);
 
-  const replace = (p: Product) => setProducts((ps) => (ps ?? []).map((x) => (x.id === p.id ? p : x)));
   const guard = async (fn: () => Promise<void>) => {
     try { await fn(); } catch (e) { toast(errorText(e), "error"); }
   };
@@ -23,112 +30,130 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
   const create = (e: React.FormEvent) => {
     e.preventDefault();
     guard(async () => {
-      const priceCents = toCents(form.price);
+      const priceCents = pesos(form.price);
+      const costCents = form.cost.trim() ? pesos(form.cost) : null;
       if (!Number.isFinite(priceCents) || priceCents < 0) throw Object.assign(new Error(), { code: "invalid_price" });
-      const { product } = await api<{ product: Product }>("/admin/products", {
+      if (costCents !== null && (!Number.isFinite(costCents) || costCents < 0)) throw Object.assign(new Error(), { code: "invalid_cost" });
+      const { product } = await api<{ product: Product }>("/staff/catalog", {
         method: "POST",
-        body: { name: form.name, category: form.category, priceCents, initialStock: form.category !== "smoothie" && form.stock ? Number(form.stock) : undefined },
+        body: {
+          name: form.name,
+          category: form.kind as Category,
+          group: form.kind === "merch" ? form.group || undefined : undefined,
+          priceCents,
+          costCents,
+          initialStock: form.kind === "merch" && form.stock ? Number(form.stock) : undefined,
+        },
       });
-      setProducts((ps) => [...(ps ?? []), product]);
-      setForm({ name: "", category: form.category, price: "", stock: "" });
-      toast(`${product.name} agregado`);
+      toast(`${product.name} ya está a la venta`);
+      setForm({ ...form, name: "", price: "", cost: "", stock: "" });
+      setAdding(false);
+      load();
     });
   };
 
-  const patch = (id: string, body: Record<string, unknown>, msg: string) =>
-    guard(async () => {
-      const { product } = await api<{ product: Product }>(`/admin/products/${id}`, { method: "PATCH", body });
-      replace(product);
-      toast(msg);
-    });
-
-  const saveStock = (e: React.FormEvent) => {
+  const restock = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!stockFor) return;
+    if (!restockFor) return;
     guard(async () => {
-      const qty = Number(stockFor.qty);
-      const { product } = await api<{ product: Product }>(`/admin/products/${stockFor.id}/stock`, {
+      const { product } = await api<{ product: Product }>(`/staff/catalog/${restockFor.id}/stock`, {
         method: "POST",
-        body: { movementId: crypto.randomUUID(), kind: stockFor.kind, qty: stockFor.kind === "restock" ? Math.abs(qty) : qty, note: stockFor.note },
+        body: { movementId: crypto.randomUUID(), kind: "restock", qty: Math.abs(Number(restockFor.qty)) },
       });
-      replace(product);
-      setStockFor(null);
-      toast(`Inventario de ${product.name}: ${product.stock}`);
+      toast(`Entrada registrada: ${product.name} ahora tiene ${product.stock}`);
+      setRestockFor(null);
+      load();
     });
   };
+
+  const visible = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return (products ?? []).filter((p) => (showHidden || p.active) && (!term || p.name.toLowerCase().includes(term) || p.group.toLowerCase().includes(term)));
+  }, [products, q, showHidden]);
+  const grouped = useMemo(() => {
+    const m = new Map<string, Product[]>();
+    for (const p of visible) m.set(p.group, [...(m.get(p.group) ?? []), p]);
+    return [...m].sort(([a], [b]) => (a === "Smoothies" ? -1 : b === "Smoothies" ? 1 : a.localeCompare(b, "es")));
+  }, [visible]);
+  const hiddenCount = (products ?? []).filter((p) => !p.active).length;
 
   return (
     <main className="work">
-      <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
-      <div className="page-head"><h1>Productos</h1></div>
+      <WorkBar title={user.role === "admin" ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />
+      <div className="page-head">
+        <h1>Productos {products ? <span className="muted count">{products.filter((p) => p.active).length}</span> : null}</h1>
+        <button className="primary" onClick={() => setAdding((v) => !v)}>{adding ? "Cerrar" : "Agregar producto"}</button>
+      </div>
 
-      <form className="panel product-form" onSubmit={create}>
-        <h2>Agregar producto</h2>
-        <div className="form-row">
-          <label><span className="tag">Nombre</span><input required value={form.name} placeholder={form.category === "smoothie" ? "Ej. Verde detox" : "Ej. Playera Slou · M"} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-          <label><span className="tag">Tipo</span>
-            <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as Category })}>
-              <option value="smoothie">Smoothie (da sello)</option>
-              <option value="merch">Ropa o artículo (con inventario)</option>
-              <option value="other">Otro</option>
-            </select>
-          </label>
-          <label><span className="tag">Precio (MXN)</span><input required inputMode="decimal" placeholder="85" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></label>
-          {form.category !== "smoothie" ? (
-            <label><span className="tag">Existencias</span><input inputMode="numeric" placeholder="0" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} /></label>
-          ) : null}
-        </div>
-        <p className="muted hint">Para tallas o colores, crea un producto por variante: “Playera Slou · M”, “Playera Slou · L”.</p>
-        <button type="submit" className="primary">Agregar</button>
-      </form>
+      {adding ? (
+        <form className="panel product-form" onSubmit={create}>
+          <div className="seg kind" role="radiogroup" aria-label="Tipo de producto">
+            <button type="button" role="radio" aria-checked={form.kind === "merch"} className={form.kind === "merch" ? "on" : ""} onClick={() => setForm({ ...form, kind: "merch" })}>Producto de tienda</button>
+            <button type="button" role="radio" aria-checked={form.kind === "smoothie"} className={form.kind === "smoothie" ? "on" : ""} onClick={() => setForm({ ...form, kind: "smoothie" })}>Smoothie</button>
+          </div>
+          <p className="muted hint">{form.kind === "merch" ? "Pinzas, calcetas, ropa, botellas… Llevan inventario y no suman sellos." : "Suma 1 sello por cada uno. No lleva inventario."}</p>
+          <div className="form-row">
+            <label><span className="tag">Nombre</span><input required autoFocus value={form.name} placeholder={form.kind === "merch" ? "Ej. Pinzas carey · par" : "Ej. Pumpkin Pulse"} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+            {form.kind === "merch" ? (
+              <label>
+                <span className="tag">Grupo</span>
+                <input list="groups" value={form.group} placeholder="Ej. Accesorios" onChange={(e) => setForm({ ...form, group: e.target.value })} />
+                <datalist id="groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
+              </label>
+            ) : null}
+            <label><span className="tag">Precio de venta</span><input required inputMode="decimal" placeholder="$" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></label>
+            <label><span className="tag">Costo <span className="muted">(opcional)</span></span><input inputMode="decimal" placeholder="Para ver el margen" value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} /></label>
+            {form.kind === "merch" ? (
+              <label><span className="tag">Piezas que tienes hoy</span><input inputMode="numeric" placeholder="0" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} /></label>
+            ) : null}
+          </div>
+          {form.kind === "merch" ? <p className="muted hint">Para tallas o colores, un producto por variante: “Calcetas antiderrapantes · M”, “… · L”.</p> : null}
+          <button type="submit" className="primary">Agregar a la venta</button>
+        </form>
+      ) : null}
+
+      <div className="filters">
+        <input type="search" placeholder="Buscar producto o grupo" aria-label="Buscar producto" value={q} onChange={(e) => setQ(e.target.value)} />
+        {hiddenCount ? (
+          <label className="toggle"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> Mostrar ocultos ({hiddenCount})</label>
+        ) : null}
+      </div>
 
       {error ? <p className="error">{error}</p> : null}
       {!products && !error ? <Loading /> : null}
-      {products && products.length === 0 ? <Empty title="Aún no hay productos">Agrega tus smoothies con su precio y la ropa con sus existencias.</Empty> : null}
-      {(["smoothie", "merch", "other"] as Category[]).map((cat) => {
-        const items = (products ?? []).filter((p) => p.category === cat);
-        if (!items.length) return null;
-        return (
-          <section key={cat} className="panel">
-            <h2>{CATEGORY_LABEL[cat]}</h2>
-            <ul className="product-list">
-              {items.map((p) => (
-                <li key={p.id} className={p.active ? "" : "inactive"}>
-                  <span className="product-name"><strong>{p.name}</strong>{!p.active ? <span className="chip">Oculto</span> : null}</span>
-                  {editing?.id === p.id ? (
-                    <form className="inline" onSubmit={(e) => { e.preventDefault(); patch(p.id, { priceCents: toCents(editing.price) }, "Precio actualizado"); setEditing(null); }}>
-                      <input autoFocus inputMode="decimal" aria-label="Precio nuevo" value={editing.price} onChange={(e) => setEditing({ id: p.id, price: e.target.value })} />
-                      <button type="submit">Guardar</button>
-                    </form>
-                  ) : (
-                    <button className="link" onClick={() => setEditing({ id: p.id, price: String(p.priceCents / 100) })}>{mxn(p.priceCents)}</button>
-                  )}
-                  {p.trackStock ? (
-                    <span className={`stock${(p.stock ?? 0) <= 3 ? " low" : ""}`}>{p.stock} en existencia</span>
-                  ) : <span className="muted">{p.earnsStamp ? "Da 1 sello" : "Sin inventario"}</span>}
-                  <span className="product-actions">
-                    {p.trackStock ? (
-                      <>
-                        <button className="link" onClick={() => setStockFor({ id: p.id, kind: "restock", qty: "", note: "" })}>Entrada</button>
-                        <button className="link" onClick={() => setStockFor({ id: p.id, kind: "adjust", qty: "", note: "" })}>Ajustar conteo</button>
-                      </>
-                    ) : null}
-                    <button className="link" onClick={() => patch(p.id, { active: !p.active }, p.active ? `${p.name} ya no aparece en ventas` : `${p.name} vuelve a ventas`)}>{p.active ? "Ocultar" : "Mostrar"}</button>
-                  </span>
-                  {stockFor?.id === p.id ? (
-                    <form className="stock-form" onSubmit={saveStock}>
-                      <input autoFocus required inputMode="numeric" aria-label="Cantidad" placeholder={stockFor.kind === "restock" ? "Piezas que llegaron" : "± diferencia, ej. -1"} value={stockFor.qty} onChange={(e) => setStockFor({ ...stockFor, qty: e.target.value })} />
-                      {stockFor.kind === "adjust" ? <input required placeholder="Motivo (ej. conteo físico)" aria-label="Motivo" value={stockFor.note} onChange={(e) => setStockFor({ ...stockFor, note: e.target.value })} /> : null}
-                      <button type="submit" className="primary">{stockFor.kind === "restock" ? "Registrar entrada" : "Ajustar"}</button>
-                      <button type="button" className="link" onClick={() => setStockFor(null)}>Cancelar</button>
-                    </form>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+      {products && products.length === 0 ? <Empty title="Aún no hay productos">Toca “Agregar producto” para dar de alta smoothies y artículos de tienda.</Empty> : null}
+      {products && products.length > 0 && visible.length === 0 ? <Empty title={`Nada coincide con “${q}”`}>Revisa cómo se escribe o busca por grupo.</Empty> : null}
+
+      {grouped.map(([group, items]) => (
+        <section key={group} className="panel">
+          <h2>{group} <span className="muted count">{items.length}</span></h2>
+          <ul className="product-list">
+            {items.map((p) => (
+              <li key={p.id} className={p.active ? "" : "inactive"}>
+                <a className="product-name" href={`/staff/productos/${p.id}`}>
+                  <strong>{p.name}</strong>
+                  {!p.active ? <span className="chip">Oculto</span> : null}
+                </a>
+                <span className="num">{mxn(p.priceCents)}{p.costCents != null ? <span className="muted block small">costo {mxn(p.costCents)}</span> : null}</span>
+                {p.trackStock ? (
+                  <span className={`stock${(p.stock ?? 0) <= 0 ? " out" : (p.stock ?? 0) <= 3 ? " low" : ""}`}>{(p.stock ?? 0) < 0 ? "Revisar conteo" : (p.stock ?? 0) === 0 ? "Agotado" : `${p.stock} ${p.stock === 1 ? "pza" : "pzas"}`}</span>
+                ) : <span className="muted small">{p.earnsStamp ? "Da 1 sello" : "Sin inventario"}</span>}
+                <span className="product-actions">
+                  {p.trackStock ? <button className="link" onClick={() => setRestockFor({ id: p.id, qty: "" })}>Entrada</button> : null}
+                  <a className="link" href={`/staff/productos/${p.id}`}>Ver detalle</a>
+                </span>
+                {restockFor?.id === p.id ? (
+                  <form className="stock-form" onSubmit={restock}>
+                    <input autoFocus required inputMode="numeric" aria-label="Piezas que llegaron" placeholder="Piezas que llegaron" value={restockFor.qty} onChange={(e) => setRestockFor({ ...restockFor, qty: e.target.value })} />
+                    <button type="submit" className="primary">Registrar entrada</button>
+                    <button type="button" className="link" onClick={() => setRestockFor(null)}>Cancelar</button>
+                  </form>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </main>
   );
 }

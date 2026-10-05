@@ -42,7 +42,9 @@ export const Loading = ({ text = "Cargando…" }: { text?: string }) => <p class
 export interface NavItem { href: string; label: string }
 
 export function WorkBar({ title, user, nav, onLogout }: { title: string; user: string; nav: NavItem[]; onLogout?: () => void }) {
-  const here = location.pathname.replace(/\/$/, "") || "/";
+  const raw = location.pathname.replace(/\/$/, "") || "/";
+  // A product page lights up the Products tab.
+  const here = raw.startsWith("/staff/productos/") ? "/staff/productos" : raw;
   return (
     <header className="workbar">
       <div className="workbar-top">
@@ -64,11 +66,13 @@ export function WorkBar({ title, user, nav, onLogout }: { title: string; user: s
 export const staffNav = (isAdmin: boolean): NavItem[] => [
   { href: "/staff", label: "Nueva venta" },
   { href: "/staff/hoy", label: "Ventas de hoy" },
+  { href: "/staff/productos", label: "Productos" },
+  { href: "/staff/inventario", label: "Inventario" },
+  { href: "/staff/reportes", label: "Reportes" },
   ...(isAdmin
     ? [
         { href: "/admin", label: "Dashboard" },
         { href: "/admin/clientas", label: "Clientas" },
-        { href: "/admin/productos", label: "Productos" },
         { href: "/admin/equipo", label: "Equipo" },
       ]
     : []),

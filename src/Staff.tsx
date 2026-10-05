@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
-import { api, CATEGORY_LABEL, errorText, mxn, PAYMENT_LABEL, type Category, type Member, type Product, type Sale, type User } from "./api";
+import { api, errorText, mxn, PAYMENT_LABEL, type Member, type Product, type Sale, type User } from "./api";
 import Scanner from "./Scanner";
 import { Empty, Loading, MemberSearch, Modal, staffNav, useToast, WorkBar } from "./ui";
 
 type Pay = "card" | "cash";
-const CATS: Category[] = ["smoothie", "merch", "other"];
 
 export default function Staff({ user, onLogout }: { user: User; onLogout: () => void }) {
   const toast = useToast();
@@ -22,6 +21,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
   const [done, setDone] = useState<{ sale: Sale; member: Member | null; stamps: number } | null>(null);
   const [picker, setPicker] = useState<"scan" | "search" | null>(null);
   const [recovery, setRecovery] = useState<{ svg: string; expiresAt: string } | null>(null);
+  const [find, setFind] = useState("");
 
   const loadProducts = useCallback(() => {
     api<{ products: Product[] }>("/staff/products")
@@ -35,6 +35,16 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
   const total = lines.reduce((n, l) => n + l.product.priceCents * l.qty, 0);
   const stampsToEarn = member ? lines.reduce((n, l) => n + (l.product.earnsStamp ? l.qty : 0), 0) : 0;
   const smoothies = (products ?? []).filter((p) => p.category === "smoothie");
+  // Smoothies first, then each shop group, so a growing catalog stays easy to scan.
+  const menuGroups = useMemo(() => {
+    const term = find.trim().toLowerCase();
+    const m = new Map<string, Product[]>();
+    for (const p of products ?? []) {
+      if (term && !p.name.toLowerCase().includes(term) && !p.group.toLowerCase().includes(term)) continue;
+      m.set(p.group, [...(m.get(p.group) ?? []), p]);
+    }
+    return [...m].sort(([a, x], [b, y]) => (x[0].category === "smoothie" ? -1 : y[0].category === "smoothie" ? 1 : a.localeCompare(b, "es")));
+  }, [products, find]);
   const needsPayment = total > 0;
   const canCharge = (lines.length > 0 || reward) && (!needsPayment || pay) && !busy;
   const receivedCents = Math.round(Number(received.replace(",", ".")) * 100);
@@ -141,15 +151,17 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
           {!products && !loadError ? <Loading text="Cargando menú…" /> : null}
           {products && products.length === 0 ? (
             <Empty title="Todavía no hay productos">
-              {user.role === "admin" ? <>Agrégalos en <a href="/admin/productos">Productos</a>: smoothies con su precio y la ropa con su inventario.</> : "Pide a administración que agregue el menú."}
+              Agrégalos en <a href="/staff/productos">Productos</a>: smoothies con su precio, y pinzas, calcetas o ropa con sus piezas.
             </Empty>
           ) : null}
-          {CATS.map((cat) => {
-            const items = (products ?? []).filter((p) => p.category === cat);
-            if (!items.length) return null;
+          {products && products.length > 8 ? (
+            <input type="search" className="menu-search" placeholder="Buscar producto" aria-label="Buscar producto" value={find} onChange={(e) => setFind(e.target.value)} />
+          ) : null}
+          {products && products.length > 0 && menuGroups.length === 0 ? <Empty title={`Nada coincide con “${find}”`}>Revisa cómo se escribe, o agrégalo en <a href="/staff/productos">Productos</a>.</Empty> : null}
+          {menuGroups.map(([group, items]) => {
             return (
-              <div key={cat} className="menu-group">
-                <h2 className="tag">{CATEGORY_LABEL[cat]}</h2>
+              <div key={group} className="menu-group">
+                <h2 className="tag">{group}</h2>
                 <div className="tiles">
                   {items.map((p) => {
                     const q = cart.get(p.id) ?? 0;
@@ -159,7 +171,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
                         {q ? <span className="tile-qty">{q}</span> : null}
                         <span className="tile-name">{p.name}</span>
                         <span className="tile-price">{mxn(p.priceCents)}</span>
-                        {p.trackStock ? <span className="tile-stock">{out ? "Sin existencias" : `Quedan ${p.stock}`}</span> : null}
+                        {p.trackStock ? <span className="tile-stock">{out ? "Sin existencias registradas" : `Quedan ${p.stock}`}</span> : null}
                       </button>
                     );
                   })}

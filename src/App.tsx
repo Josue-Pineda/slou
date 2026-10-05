@@ -9,6 +9,9 @@ import Today from "./Today";
 import Dashboard from "./Dashboard";
 import Customers from "./Customers";
 import Products from "./Products";
+import ProductDetail from "./ProductDetail";
+import Inventory from "./Inventory";
+import Reports from "./Reports";
 import Team from "./Team";
 import { ToastProvider } from "./ui";
 import Privacy from "./Privacy";
@@ -50,11 +53,14 @@ export default function App() {
   const props = { user: me.user, onLogout: logout };
   if (role !== "customer") {
     if (path === "/staff/hoy") return work(<Today {...props} />);
+    if (path === "/staff/productos" || path === "/admin/productos") return work(<Products {...props} />);
+    if (path.startsWith("/staff/productos/")) return work(<ProductDetail id={decodeURIComponent(path.split("/")[3])} {...props} />);
+    if (path === "/staff/inventario") return work(<Inventory {...props} />);
+    if (path === "/staff/reportes") return work(<Reports {...props} />);
     if (path.startsWith("/staff")) return work(<Staff {...props} />);
   }
   if (role === "admin") {
     if (path === "/admin/clientas") return work(<Customers {...props} />);
-    if (path === "/admin/productos") return work(<Products {...props} />);
     if (path === "/admin/equipo") return work(<Team {...props} />);
     if (path.startsWith("/admin")) return work(<Dashboard {...props} />);
   }

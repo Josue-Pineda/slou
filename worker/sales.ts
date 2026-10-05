@@ -125,8 +125,8 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
     for (const [id, q] of qtyById) {
       const p = byId.get(id)!;
       stmts.push(
-        db.prepare("INSERT INTO sale_items (id, sale_id, product_id, name, category, unit_price_cents, qty) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .bind(crypto.randomUUID(), b.saleId, id, p.name, p.category, p.price_cents, q),
+        db.prepare("INSERT INTO sale_items (id, sale_id, product_id, name, category, unit_price_cents, unit_cost_cents, qty) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .bind(crypto.randomUUID(), b.saleId, id, p.name, p.category, p.price_cents, p.cost_cents, q),
       );
       if (p.track_stock) {
         stmts.push(

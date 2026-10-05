@@ -51,13 +51,13 @@ const adminRes = await staffLogin(admin, "admin@slou.test");
 check("ADMIN_EMAILS grants admin", adminRes.body?.user?.role === "admin", adminRes.body);
 
 // ---------- catalog ----------
-const mk = async (body) => (await admin("POST", "/admin/products", body)).body?.product;
+const mk = async (body) => (await admin("POST", "/staff/catalog", body)).body?.product;
 const verde = await mk({ name: `Verde ${run}`, category: "smoothie", priceCents: 8500 });
 const mango = await mk({ name: `Mango ${run}`, category: "smoothie", priceCents: 9000 });
-const playera = await mk({ name: `Playera ${run} M`, category: "merch", priceCents: 45000, initialStock: 5 });
+const playera = await mk({ name: `Playera ${run} M`, category: "merch", group: "Ropa", priceCents: 45000, costCents: 20000, initialStock: 5 });
 check("smoothie earns stamps, no stock", verde?.earnsStamp === true && verde.trackStock === false, verde);
 check("merch tracks stock with initial count", playera?.earnsStamp === false && playera.trackStock === true && playera.stock === 5, playera);
-const badPrice = await admin("POST", "/admin/products", { name: "x", category: "smoothie", priceCents: -1 });
+const badPrice = await admin("POST", "/staff/catalog", { name: "x", category: "smoothie", priceCents: -1 });
 check("negative price rejected", badPrice.status === 400, badPrice);
 const custProducts = await anon("GET", "/staff/products");
 check("product list needs staff", custProducts.status === 401, custProducts);
@@ -165,14 +165,44 @@ const otherDay = await staff("GET", "/staff/sales?date=2020-01-01");
 check("reception sees only today", otherDay.status === 403, otherDay);
 
 // ---------- stock admin ----------
-const restock = await admin("POST", `/admin/products/${playera.id}/stock`, { movementId: id(), qty: 10, kind: "restock" });
+const restock = await admin("POST", `/staff/catalog/${playera.id}/stock`, { movementId: id(), qty: 10, kind: "restock" });
 check("restock adds units", restock.body?.product?.stock === 13, restock.body);
-const adjNoNote = await admin("POST", `/admin/products/${playera.id}/stock`, { movementId: id(), qty: -1, kind: "adjust" });
+const adjNoNote = await admin("POST", `/staff/catalog/${playera.id}/stock`, { movementId: id(), qty: -1, kind: "adjust" });
 check("stock adjustment needs a note", adjNoNote.status === 400, adjNoNote);
-const off = await admin("PATCH", `/admin/products/${mango.id}`, { active: false });
+const off = await admin("PATCH", `/staff/catalog/${mango.id}`, { active: false });
 const offSale = await sell(staff, { items: [{ productId: mango.id, qty: 1 }], paymentMethod: "cash" });
 check("inactive product cannot be sold", off.body?.product?.active === false && offSale.status === 400, offSale);
-await admin("PATCH", `/admin/products/${mango.id}`, { active: true });
+await admin("PATCH", `/staff/catalog/${mango.id}`, { active: true });
+
+// ---------- catalog managed by reception, with traceability ----------
+check("shop item carries its group and cost", playera.group === "Ropa" && playera.costCents === 20000, playera);
+const pinzas = await staff("POST", "/staff/catalog", { name: `Pinzas ${run}`, category: "merch", group: "Accesorios", priceCents: 12000, costCents: 5000, initialStock: 8 });
+check("reception can add a shop product", pinzas.status === 200 && pinzas.body?.product?.stock === 8 && pinzas.body.product.group === "Accesorios", pinzas.body);
+const dupName = await staff("POST", "/staff/catalog", { name: `PINZAS ${run}`, category: "merch", priceCents: 1 });
+check("duplicate product name rejected", dupName.status === 409 && dupName.body?.error === "product_exists", dupName);
+const custCatalog = await thief("GET", "/staff/catalog");
+check("customers cannot see the catalog", custCatalog.status === 401 || custCatalog.status === 403, custCatalog);
+const pid = pinzas.body.product.id;
+const repriced = await staff("PATCH", `/staff/catalog/${pid}`, { priceCents: 13000 });
+check("reception can change a price", repriced.body?.product?.priceCents === 13000, repriced.body);
+const pinzaSale = await sell(staff, { items: [{ productId: pid, qty: 3 }], paymentMethod: "cash" });
+check("selling pinzas: total at the new price, no stamps", pinzaSale.body?.sale?.totalCents === 39000 && pinzaSale.body.stampsAdded === 0, pinzaSale.body);
+await staff("POST", `/staff/catalog/${pid}/stock`, { movementId: id(), qty: -1, kind: "adjust", note: "Una rota" });
+const page = await staff("GET", `/staff/catalog/${pid}`);
+const moves = page.body?.movements ?? [];
+check("product page: stock ledger with running balance (8 → 5 → 4)",
+  page.body?.product?.stock === 4 && moves.length === 3 && moves[0].stockAfter === 4 && moves[0].kind === "adjust" && moves[1].kind === "sale" && moves[1].stockAfter === 5 && moves[2].stockAfter === 8,
+  moves.map((m) => [m.kind, m.qty, m.stockAfter, m.staffName]));
+check("product page: price change attributed", page.body?.changes?.some((ch) => ch.field === "price" && ch.oldValue === "12000" && ch.newValue === "13000" && ch.staffName), page.body?.changes);
+check("product page: units sold and days of stock", page.body?.stats?.units30 === 3 && page.body.stats.daysOfStock === 40 && page.body.byDay.length === 30, page.body?.stats);
+const inv = await staff("GET", "/staff/inventory");
+const invRow = inv.body?.items?.find((x) => x.id === pid);
+check("inventory lists the item with 30-day sales and status", invRow?.stock === 4 && invRow.sold30 === 3 && invRow.status === "ok" && inv.body.totals.valueAtCostCents >= 4 * 5000, invRow);
+const rep = await staff("GET", "/staff/reports?days=7&scope=shop");
+const repRow = rep.body?.byProduct?.find((x) => x.id === pid);
+check("reports: shop scope has the pinzas with margin from the cost at sale time", repRow?.units === 3 && repRow.revenueCents === 39000 && repRow.marginCents === 3 * (13000 - 5000), repRow);
+check("reports: shop scope excludes smoothies", !rep.body?.byProduct?.some((x) => x.category === "smoothie") && rep.body.byGroup.some((g) => g.group === "Accesorios"), rep.body?.byGroup);
+check("reports are for staff, not customers", (await thief("GET", "/staff/reports")).status >= 401);
 
 // ---------- customer card ----------
 const me = await ana("GET", "/me");

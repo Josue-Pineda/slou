@@ -54,7 +54,7 @@ export default function Dashboard({ user, onLogout }: { user: User; onLogout: ()
       {d && k ? (
         <>
           {d.lowStock.length ? (
-            <p className="alert">Poco inventario: {d.lowStock.map((p) => `${p.name} (${p.stock})`).join(", ")}. <a href="/admin/productos">Registrar entrada</a></p>
+            <p className="alert">Poco inventario: {d.lowStock.map((p) => `${p.name} (${p.stock})`).join(", ")}. <a href="/staff/inventario">Ver inventario</a></p>
           ) : null}
           <div className="kpis">
             <div className="kpi feature"><span className="tag">Smoothies vendidos</span><strong>{k.smoothies}</strong><span className="muted">{k.rewardsRedeemed} gratis entregados</span></div>
