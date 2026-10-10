@@ -19,7 +19,7 @@
   ],
   "vars": {
     "GOOGLE_CLIENT_ID": "15613811518-7rf3cljgjg0l7srq0f7vh1d1lq9euv7q.apps.googleusercontent.com",
-    "ADMIN_EMAILS": "jpinedabejar@gmail.com",
+    "ADMIN_EMAILS": "jpinedabejar@gmail.com,bmaylett@gmail.com,montsexia30@gmail.com,slou.studio1216@gmail.com",
     "STUDIO_NAME": "Slou"
   },
   "observability": { "enabled": true }
