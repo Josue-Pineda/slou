@@ -141,6 +141,8 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_product_name: "Escribe el nombre del producto.",
   stock_not_tracked: "Este producto no lleva inventario.",
   invalid_qty: "Revisa la cantidad.",
+  empty_import: "El archivo no tiene filas.",
+  import_too_large: "Máximo 1,000 clientas por archivo. Divídelo en partes.",
 };
 
 export const errorText = (e: unknown) => {

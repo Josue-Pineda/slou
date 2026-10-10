@@ -57,6 +57,7 @@ export default function App() {
     if (path.startsWith("/staff/productos/")) return work(<ProductDetail id={decodeURIComponent(path.split("/")[3])} {...props} />);
     if (path === "/staff/inventario") return work(<Inventory {...props} />);
     if (path === "/staff/reportes") return work(<Reports {...props} />);
+    if (path === "/staff/clientas") return work(<Customers {...props} />);
     if (path.startsWith("/staff")) return work(<Staff {...props} />);
   }
   if (role === "admin") {

@@ -8,6 +8,7 @@ import { registerProductRoutes } from "./products";
 import { customerHistory, registerSaleRoutes } from "./sales";
 import { registerDashboardRoutes } from "./dashboard";
 import { registerReportRoutes } from "./reports";
+import { registerCustomerRoutes } from "./customers";
 import { cardState, isEventId, MAX_ADJUST, STAMPS_PER_REWARD } from "./rules";
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -284,6 +285,7 @@ registerProductRoutes(app);
 registerSaleRoutes(app);
 registerDashboardRoutes(app);
 registerReportRoutes(app);
+registerCustomerRoutes(app);
 
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 app.onError((err, c) => {

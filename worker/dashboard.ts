@@ -24,7 +24,7 @@ const csvCell = (v: unknown) => {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-interface CustomerRow {
+export interface CustomerRow {
   id: string;
   first_name: string | null;
   last_name: string | null;
@@ -48,7 +48,7 @@ const CUSTOMER_FILTERS: Record<string, string> = {
   birthday: "AND u.birthday IS NOT NULL AND substr(u.birthday, 1, 2) = strftime('%m', 'now', ?)",
 };
 
-const CUSTOMER_SQL = (filter: string) => `
+export const CUSTOMER_SQL = (filter: string) => `
   SELECT u.id, u.first_name, u.last_name, u.email, u.phone, u.created_at, u.marketing_opt_in,
          u.birthday, u.referral_source, fp.name AS favorite,
          COALESCE(st.balance, 0) AS balance, COALESCE(sm.n, 0) AS smoothies, lv.last_visit
@@ -157,6 +157,8 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
     return c.json({
       customers: results.map((r) => ({
         id: r.id,
+        firstName: r.first_name,
+        lastName: r.last_name,
         name: [r.first_name, r.last_name].filter(Boolean).join(" "),
         email: r.email,
         phone: r.phone,

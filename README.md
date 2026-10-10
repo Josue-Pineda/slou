@@ -1,6 +1,6 @@
 # Slou — tarjeta de lealtad
 
-Cada 8 smoothies, uno gratis. Las clientas se registran con nombre, apellido, teléfono y correo, y muestran su QR; recepción lo escanea con el iPad y suma sellos. Recepción y admin entran con Google.
+Cada 8 smoothies, uno gratis. Las clientas se registran con nombre, apellido, teléfono y correo, y muestran su QR; recepción lo escanea con el iPad y suma sellos. Recepción y admin entran con Google. Recepción también da de alta y edita clientas en `/staff/clientas`; solo admin las borra o las importa desde un CSV (con vista previa antes de escribir). Cada cambio queda en `customer_changes`.
 
 - **App:** React (Vite), servida como Static Assets de Cloudflare.
 - **API:** Worker con Hono en `/api/*` (`worker/`).

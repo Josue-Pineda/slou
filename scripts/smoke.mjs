@@ -219,6 +219,44 @@ check("customer table row has profile and activity", list.body?.customers?.lengt
 const csv = await admin("GET", "/admin/customers.csv");
 check("CSV export has header and the customer", typeof csv.body === "string" && csv.body.includes("Nombre,Apellido") && csv.body.includes(`ana-${run}@slou.test`) && /attachment/.test(csv.headers.get("content-disposition") ?? ""), String(csv.body).slice(0, 200));
 
+// ---------- customer administration ----------
+const counter = { firstName: "Sofía", lastName: "Ruiz", phone: phone(5), email: `sofia-${run}@slou.test`, marketingOptIn: true };
+const created = await staff("POST", "/staff/customers", counter);
+const sofiaId = created.body?.customer?.id;
+check("reception registers a customer at the counter", created.status === 200 && sofiaId, created);
+const staffList = await staff("GET", `/staff/customers?q=sofia-${run}`);
+check("reception sees her in the list with full phone, no marketing profile", staffList.body?.customers?.[0]?.phone === phone(5) && !("birthday" in staffList.body.customers[0]), staffList.body);
+check("counter sign-up cannot reuse a phone", (await staff("POST", "/staff/customers", { ...counter, email: `otra-${run}@slou.test` })).body?.error === "phone_taken");
+const edited = await staff("PATCH", `/staff/customers/${sofiaId}`, { ...counter, email: `sofia.r-${run}@slou.test` });
+check("reception edits a customer; only changed fields count", edited.status === 200 && edited.body?.changed === 1, edited);
+check("edit cannot take another customer's phone", (await staff("PATCH", `/staff/customers/${sofiaId}`, { ...counter, phone: phone(1) })).body?.error === "phone_taken");
+const changes = await staff("GET", `/staff/customers/${sofiaId}/changes`);
+check("every change is traced with who and what", changes.body?.changes?.length === 2 && changes.body.changes[0].action === "update" && changes.body.changes[0].changes?.email?.[1] === `sofia.r-${run}@slou.test`, changes.body);
+check("reception cannot delete customers", (await staff("DELETE", `/admin/customers/${sofiaId}`)).status === 403);
+check("reception cannot import", (await staff("POST", "/admin/customers/import", { rows: [counter] })).status === 403);
+check("a customer cannot register others", (await ana("POST", "/staff/customers", counter)).status === 403);
+
+const csvRows = [
+  { line: 2, firstName: "Lucía", lastName: "Mora", phone: `+52 ${phone(6)}`, email: `lucia-${run}@slou.test` },
+  { line: 3, firstName: "Ana", lastName: "Copia", phone: phone(1), email: `copia-${run}@slou.test` },
+  { line: 4, firstName: "Mal", lastName: "Número", phone: "123", email: `mal-${run}@slou.test` },
+  { line: 5, firstName: "Lucía", lastName: "Otra vez", phone: phone(6), email: `lucia2-${run}@slou.test` },
+];
+const preview = await admin("POST", "/admin/customers/import", { rows: csvRows, commit: false });
+check("import preview sorts rows into new, duplicate and invalid", preview.body?.summary?.ok === 1 && preview.body.summary.duplicate === 2 && preview.body.summary.invalid === 1 && preview.body.imported === 0, preview.body);
+check("preview writes nothing", (await admin("GET", `/admin/customers?q=lucia-${run}`)).body?.customers?.length === 0);
+const commit = await admin("POST", "/admin/customers/import", { rows: csvRows, commit: true });
+check("import commit inserts only the new one", commit.body?.imported === 1, commit.body);
+const reimport = await admin("POST", "/admin/customers/import", { rows: csvRows, commit: true });
+check("importing the same file twice adds nobody", reimport.body?.imported === 0 && reimport.body.summary.duplicate === 3, reimport.body);
+const lucia = (await admin("GET", `/admin/customers?q=lucia-${run}`)).body?.customers?.[0];
+check("imported customer starts at 0 stamps", lucia?.phone === phone(6) && lucia.balance === 0, lucia);
+
+const sofiaPublic = (await staff("GET", `/staff/search?q=sofia.r-${run}`)).body?.members?.[0]?.publicId;
+const removed = await admin("DELETE", `/admin/customers/${sofiaId}`);
+check("admin deletes a customer: gone from list and QR dead", removed.status === 200 && (await staff("GET", `/staff/customers?q=sofia`)).body?.customers?.every((x) => x.id !== sofiaId) && (await staff("GET", `/staff/member/${sofiaPublic}`)).status === 404);
+check("a deleted customer's phone can register again", (await staff("POST", "/staff/customers", counter)).status === 200);
+
 // ---------- recovery & account ----------
 const rec = await staff("POST", "/staff/recovery", { publicId: anaUser.publicId });
 const token = rec.body?.url?.split("#")[1];
