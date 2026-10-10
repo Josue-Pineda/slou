@@ -219,6 +219,18 @@ check("customer table row has profile and activity", list.body?.customers?.lengt
 const csv = await admin("GET", "/admin/customers.csv");
 check("CSV export has header and the customer", typeof csv.body === "string" && csv.body.includes("Nombre,Apellido") && csv.body.includes(`ana-${run}@slou.test`) && /attachment/.test(csv.headers.get("content-disposition") ?? ""), String(csv.body).slice(0, 200));
 
+// ---------- fixing a product's type ----------
+const cocoa = await mk({ name: `Cocoa ${run}`, category: "merch", group: "Smoothies", priceCents: 12000, initialStock: 40 });
+const fixed = await staff("PATCH", `/staff/catalog/${cocoa.id}`, { category: "smoothie" });
+check("an unsold product can switch to smoothie: stamps on, stock off", fixed.status === 200 && fixed.body?.product?.earnsStamp === true && fixed.body.product.trackStock === false && fixed.body.product.category === "smoothie", fixed.body);
+const cocoaDetail = await staff("GET", `/staff/catalog/${cocoa.id}`);
+check("the type change is in the product history", cocoaDetail.body?.everSold === false && cocoaDetail.body.changes?.some((ch) => ch.field === "category" && ch.oldValue === "merch" && ch.newValue === "smoothie"), cocoaDetail.body?.changes);
+check("a missing type is rejected", (await staff("POST", "/staff/catalog", { name: `Sin tipo ${run}`, priceCents: 100 })).body?.error === "invalid_category");
+await sell(staff, { items: [{ productId: cocoa.id, qty: 1 }], paymentMethod: "cash" });
+const locked = await staff("PATCH", `/staff/catalog/${cocoa.id}`, { category: "merch" });
+check("once sold, the type is locked", locked.status === 409 && locked.body?.error === "kind_locked", locked.body);
+check("a locked product still takes other edits", (await staff("PATCH", `/staff/catalog/${cocoa.id}`, { priceCents: 12500 })).body?.product?.priceCents === 12500);
+
 // ---------- customer administration ----------
 const counter = { firstName: "Sofía", lastName: "Ruiz", phone: phone(5), email: `sofia-${run}@slou.test`, marketingOptIn: true };
 const created = await staff("POST", "/staff/customers", counter);

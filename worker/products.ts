@@ -117,9 +117,23 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
     const id = c.req.param("id");
     const cur = await loadProduct(c, id);
     if (!cur) return c.json({ error: "product_not_found" }, 404);
-    const b = await c.req.json<{ name?: string; group?: string | null; priceCents?: number; costCents?: number | null; active?: boolean; sort?: number }>();
+    const b = await c.req.json<{ name?: string; category?: string; group?: string | null; priceCents?: number; costCents?: number | null; active?: boolean; sort?: number }>();
 
     const next = { ...cur };
+    // The type decides stamps and stock, and every sale line copies it. So it can
+    // only be fixed while the product has never been sold (not even a voided sale).
+    const neverSold = "NOT EXISTS (SELECT 1 FROM sale_items WHERE product_id = ?)";
+    let kindChange = false;
+    if (b.category !== undefined && b.category !== cur.category) {
+      const category = CATEGORIES.find((k) => k === b.category);
+      if (!category) return c.json({ error: "invalid_category" }, 400);
+      if (await c.env.DB.prepare(`SELECT 1 WHERE NOT ${neverSold}`).bind(id).first()) return c.json({ error: "kind_locked" }, 409);
+      next.category = category;
+      next.earns_stamp = category === "smoothie" ? 1 : 0;
+      next.track_stock = category === "merch" ? 1 : 0;
+      if (category === "smoothie") next.group_name = null;
+      kindChange = true;
+    }
     if (b.name !== undefined) {
       const name = cleanText(b.name, 60);
       if (!name) return c.json({ error: "invalid_product_name" }, 400);
@@ -129,7 +143,7 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
       }
       next.name = name;
     }
-    if (b.group !== undefined && cur.category !== "smoothie") {
+    if (b.group !== undefined && next.category !== "smoothie") {
       const group = b.group ? cleanText(b.group, 40) : null;
       if (b.group && !group) return c.json({ error: "invalid_group" }, 400);
       next.group_name = group;
@@ -147,6 +161,7 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
 
     // One history row per field that actually changed.
     const fields: [string, unknown, unknown][] = [
+      ["category", cur.category, next.category],
       ["name", cur.name, next.name],
       ["group", cur.group_name, next.group_name],
       ["price", cur.price_cents, next.price_cents],
@@ -154,17 +169,24 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
       ["active", cur.active, next.active],
     ];
     const user = c.get("user");
+    // With a type change, every statement re-checks "never sold" so a sale that
+    // lands between the check above and this batch makes the whole edit a no-op.
+    const guard = kindChange ? neverSold : "1";
+    const guardBind = kindChange ? [id] : [];
     const stmts = [
-      c.env.DB.prepare("UPDATE products SET name = ?, group_name = ?, price_cents = ?, cost_cents = ?, active = ?, sort = ? WHERE id = ?")
-        .bind(next.name, next.group_name, next.price_cents, next.cost_cents, next.active, next.sort, id),
+      c.env.DB.prepare(
+        `UPDATE products SET name = ?, category = ?, group_name = ?, price_cents = ?, cost_cents = ?, earns_stamp = ?, track_stock = ?, active = ?, sort = ?
+         WHERE id = ? AND ${guard}`,
+      ).bind(next.name, next.category, next.group_name, next.price_cents, next.cost_cents, next.earns_stamp, next.track_stock, next.active, next.sort, id, ...guardBind),
       ...fields
         .filter(([, a, z]) => a !== z)
         .map(([field, a, z]) =>
-          c.env.DB.prepare("INSERT INTO product_changes (id, product_id, field, old_value, new_value, staff_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-            .bind(crypto.randomUUID(), id, field, a === null ? null : String(a), z === null ? null : String(z), user.id, now()),
+          c.env.DB.prepare(`INSERT INTO product_changes (id, product_id, field, old_value, new_value, staff_id, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`)
+            .bind(crypto.randomUUID(), id, field, a === null ? null : String(a), z === null ? null : String(z), user.id, now(), ...guardBind),
         ),
     ];
-    await c.env.DB.batch(stmts);
+    const [updated] = await c.env.DB.batch(stmts);
+    if (updated.meta.changes === 0) return c.json({ error: "kind_locked" }, 409);
     return c.json({ product: productView((await loadProduct(c, id))!) });
   });
 
@@ -197,7 +219,7 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
     const today = localToday(c.env);
     const db = c.env.DB;
     const live = "s.voided_at IS NULL AND i.product_id = ?";
-    const [stats, byDay, moves, changes] = await db.batch([
+    const [stats, byDay, moves, changes, sold] = await db.batch([
       db.prepare(`SELECT
           COALESCE(SUM(CASE WHEN date(s.created_at, '${off}') > date('${today}', '-7 days') THEN i.qty END), 0) AS units7,
           COALESCE(SUM(CASE WHEN date(s.created_at, '${off}') > date('${today}', '-30 days') THEN i.qty END), 0) AS units30,
@@ -218,6 +240,7 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
                          COALESCE(u.first_name, u.email) AS staffName
                   FROM product_changes pc JOIN users u ON u.id = pc.staff_id
                   WHERE pc.product_id = ? ORDER BY pc.created_at DESC LIMIT 100`).bind(id),
+      db.prepare("SELECT EXISTS (SELECT 1 FROM sale_items WHERE product_id = ?) AS any").bind(id),
     ]);
     const s = stats.results[0] as Record<string, number | string | null>;
     const perDay = (s.units30 as number) / 30;
@@ -225,6 +248,8 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
     const end = Date.parse(`${today}T00:00:00Z`);
     return c.json({
       product: productView(product),
+      // The type can still be fixed only while this is false.
+      everSold: (sold.results[0] as { any: number }).any === 1,
       stats: {
         units7: s.units7,
         units30: s.units30,

@@ -11,14 +11,17 @@ interface Detail {
   byDay: { day: string; units: number }[];
   movements: Movement[];
   changes: Change[];
+  everSold: boolean;
 }
 
 const MOVE: Record<Movement["kind"], string> = { restock: "Entrada", sale: "Venta", void: "Venta cancelada", adjust: "Ajuste de conteo" };
-const FIELD: Record<string, string> = { created: "Alta", name: "Nombre", group: "Grupo", price: "Precio", cost: "Costo", active: "Visible en ventas" };
+const KIND_LABEL: Record<string, string> = { smoothie: "Smoothie", merch: "Producto de tienda", other: "Otro" };
+const FIELD: Record<string, string> = { created: "Alta", category: "Tipo", name: "Nombre", group: "Grupo", price: "Precio", cost: "Costo", active: "Visible en ventas" };
 const fmtValue = (field: string, v: string | null) => {
   if (v === null) return "—";
   if (field === "price" || field === "cost") return mxn(Number(v));
   if (field === "active") return v === "1" ? "Sí" : "No";
+  if (field === "category") return KIND_LABEL[v] ?? v;
   return v;
 };
 const stamp = (iso: string) => `${dateOf(iso)} · ${timeOf(iso)}`;
@@ -27,7 +30,7 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
   const toast = useToast();
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [edit, setEdit] = useState<{ name: string; group: string; price: string; cost: string } | null>(null);
+  const [edit, setEdit] = useState<{ category: string; name: string; group: string; price: string; cost: string } | null>(null);
   const [stock, setStock] = useState<{ kind: "restock" | "adjust"; qty: string; note: string } | null>(null);
   const [tab, setTab] = useState<"moves" | "changes">("moves");
 
@@ -47,8 +50,9 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
       await api(`/staff/catalog/${id}`, {
         method: "PATCH",
         body: {
+          ...(edit.category !== d.product.category ? { category: edit.category } : {}),
           name: edit.name,
-          group: d.product.category === "smoothie" ? undefined : edit.group || null,
+          group: edit.category === "smoothie" ? undefined : edit.group || null,
           priceCents: pesos(edit.price),
           costCents: edit.cost.trim() ? pesos(edit.cost) : null,
         },
@@ -99,7 +103,7 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
               <h1>{p.name}</h1>
             </div>
             <div className="head-actions">
-              <button onClick={() => setEdit(edit ? null : { name: p.name, group: p.category === "smoothie" ? "" : p.group, price: String(p.priceCents / 100), cost: p.costCents != null ? String(p.costCents / 100) : "" })}>Editar</button>
+              <button onClick={() => setEdit(edit ? null : { category: p.category, name: p.name, group: p.category === "smoothie" ? "" : p.group, price: String(p.priceCents / 100), cost: p.costCents != null ? String(p.costCents / 100) : "" })}>Editar</button>
               {p.trackStock ? <button onClick={() => setStock({ kind: "restock", qty: "", note: "" })}>Registrar entrada</button> : null}
               {p.trackStock ? <button onClick={() => setStock({ kind: "adjust", qty: "", note: "" })}>Ajustar conteo</button> : null}
               <button className="link" onClick={toggle}>{p.active ? "Ocultar de ventas" : "Mostrar en ventas"}</button>
@@ -108,9 +112,21 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
 
           {edit ? (
             <form className="panel product-form" onSubmit={save}>
+              {d.everSold ? (
+                <p className="muted hint">Tipo: <strong>{KIND_LABEL[p.category]}</strong>. Ya tiene ventas, así que el tipo no se puede cambiar; si está mal, ocúltalo y créalo de nuevo.</p>
+              ) : (
+                <div className="seg kind" role="radiogroup" aria-label="Tipo de producto">
+                  {(["merch", "smoothie"] as const).map((k) => (
+                    <button key={k} type="button" role="radio" aria-checked={edit.category === k} className={edit.category === k ? "on" : ""} onClick={() => setEdit({ ...edit, category: k })}>{KIND_LABEL[k]}</button>
+                  ))}
+                </div>
+              )}
+              {edit.category !== p.category ? (
+                <p className="warn">{edit.category === "smoothie" ? "Pasará a sumar 1 sello por venta y dejará de llevar inventario." : "Dejará de sumar sellos y empezará a llevar inventario desde 0."}</p>
+              ) : null}
               <div className="form-row">
                 <label><span className="tag">Nombre</span><input required value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
-                {p.category !== "smoothie" ? <label><span className="tag">Grupo</span><input value={edit.group} onChange={(e) => setEdit({ ...edit, group: e.target.value })} /></label> : null}
+                {edit.category !== "smoothie" ? <label><span className="tag">Grupo</span><input value={edit.group} onChange={(e) => setEdit({ ...edit, group: e.target.value })} /></label> : null}
                 <label><span className="tag">Precio de venta</span><input required inputMode="decimal" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} /></label>
                 <label><span className="tag">Costo</span><input inputMode="decimal" placeholder="Opcional" value={edit.cost} onChange={(e) => setEdit({ ...edit, cost: e.target.value })} /></label>
               </div>

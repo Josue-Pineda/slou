@@ -14,7 +14,9 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
   const [q, setQ] = useState("");
   const [showHidden, setShowHidden] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ kind: "merch" as Kind, name: "", group: "", price: "", cost: "", stock: "" });
+  // No type preselected: it decides stamps and stock, so reception picks it on purpose.
+  const [form, setForm] = useState({ kind: null as Kind | null, name: "", group: "", price: "", cost: "", stock: "" });
+  const looksLikeSmoothie = form.kind === "merch" && /smoothie|licuado|batido/i.test(`${form.name} ${form.group}`);
   const [restockFor, setRestockFor] = useState<{ id: string; qty: string } | null>(null);
 
   const load = () =>
@@ -30,6 +32,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
   const create = (e: React.FormEvent) => {
     e.preventDefault();
     guard(async () => {
+      if (!form.kind) throw Object.assign(new Error(), { code: "kind_required" });
       const priceCents = pesos(form.price);
       const costCents = form.cost.trim() ? pesos(form.cost) : null;
       if (!Number.isFinite(priceCents) || priceCents < 0) throw Object.assign(new Error(), { code: "invalid_price" });
@@ -46,7 +49,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
         },
       });
       toast(`${product.name} ya está a la venta`);
-      setForm({ ...form, name: "", price: "", cost: "", stock: "" });
+      setForm({ ...form, kind: null, name: "", price: "", cost: "", stock: "" });
       setAdding(false);
       load();
     });
@@ -91,7 +94,10 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
             <button type="button" role="radio" aria-checked={form.kind === "merch"} className={form.kind === "merch" ? "on" : ""} onClick={() => setForm({ ...form, kind: "merch" })}>Producto de tienda</button>
             <button type="button" role="radio" aria-checked={form.kind === "smoothie"} className={form.kind === "smoothie" ? "on" : ""} onClick={() => setForm({ ...form, kind: "smoothie" })}>Smoothie</button>
           </div>
-          <p className="muted hint">{form.kind === "merch" ? "Pinzas, calcetas, ropa, botellas… Llevan inventario y no suman sellos." : "Suma 1 sello por cada uno. No lleva inventario."}</p>
+          <p className={form.kind ? "muted hint" : "hint strong"}>
+            {form.kind === "merch" ? "Pinzas, calcetas, ropa, botellas… Llevan inventario y no suman sellos." : form.kind === "smoothie" ? "Suma 1 sello por cada uno. No lleva inventario." : "Primero elige qué es: un smoothie suma sellos; un producto de tienda lleva inventario."}
+          </p>
+          {looksLikeSmoothie ? <p className="warn">¿Es un smoothie? Elige <strong>Smoothie</strong> para que sume sellos a la clienta.</p> : null}
           <div className="form-row">
             <label><span className="tag">Nombre</span><input required autoFocus value={form.name} placeholder={form.kind === "merch" ? "Ej. Pinzas carey · par" : "Ej. Pumpkin Pulse"} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             {form.kind === "merch" ? (
@@ -108,7 +114,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
             ) : null}
           </div>
           {form.kind === "merch" ? <p className="muted hint">Para tallas o colores, un producto por variante: “Calcetas antiderrapantes · M”, “… · L”.</p> : null}
-          <button type="submit" className="primary">Agregar a la venta</button>
+          <button type="submit" className="primary" disabled={!form.kind}>Agregar a la venta</button>
         </form>
       ) : null}
 
