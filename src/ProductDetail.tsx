@@ -16,7 +16,7 @@ interface Detail {
 }
 
 const MOVE: Record<Movement["kind"], string> = { restock: "Entrada", sale: "Venta", void: "Venta cancelada", adjust: "Ajuste de conteo" };
-const KIND_LABEL: Record<string, string> = { smoothie: "Smoothie", merch: "Producto de tienda", other: "Otro" };
+const KIND_LABEL: Record<string, string> = { smoothie: "Smoothie", merch: "Producto de tienda", other: "Bebida sin sello" };
 const FIELD: Record<string, string> = { created: "Alta", category: "Tipo", name: "Nombre", group: "Grupo", price: "Precio", cost: "Costo", active: "Visible en ventas" };
 const fmtValue = (field: string, v: string | null) => {
   if (v === null) return "—";
@@ -117,16 +117,16 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
                 <p className="muted hint">Tipo: <strong>{KIND_LABEL[p.category]}</strong>. Ya tiene ventas; si el tipo está mal, pide a administración que lo corrija.</p>
               ) : (
                 <div className="seg kind" role="radiogroup" aria-label="Tipo de producto">
-                  {(["merch", "smoothie"] as const).map((k) => (
+                  {(["merch", "smoothie", "other"] as const).map((k) => (
                     <button key={k} type="button" role="radio" aria-checked={edit.category === k} className={edit.category === k ? "on" : ""} onClick={() => setEdit({ ...edit, category: k })}>{KIND_LABEL[k]}</button>
                   ))}
                 </div>
               )}
               {edit.category !== p.category ? (
                 <div className="warn">
-                  <p>{edit.category === "smoothie" ? "Pasará a sumar 1 sello por venta y dejará de llevar inventario." : "Dejará de sumar sellos y empezará a llevar inventario desde 0."}</p>
+                  <p>{edit.category === "smoothie" ? "Pasará a sumar 1 sello por venta y no llevará inventario." : edit.category === "merch" ? "No sumará sellos y empezará a llevar inventario desde 0." : "No sumará sellos ni llevará inventario; solo se vende."}</p>
                   {d.everSold ? (
-                    <p>Las ventas que ya tiene cambian a {KIND_LABEL[edit.category]} y siguen ligadas a las clientas que lo compraron.{edit.category !== "smoothie" ? " Los sellos que ya se dieron se respetan." : ""}</p>
+                    <p>Las ventas que ya tiene cambian a {KIND_LABEL[edit.category]} y siguen ligadas a las clientas que lo compraron.{p.category === "smoothie" ? " Los sellos que ya se dieron se respetan." : ""}</p>
                   ) : null}
                   {d.everSold && edit.category === "smoothie" && d.soldToMembers.units > 0 ? (
                     <label className="check">

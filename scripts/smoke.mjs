@@ -263,6 +263,13 @@ check("switching back keeps stamps already given", back.status === 200 && back.b
 const reflip = await admin("PATCH", `/staff/catalog/${wrong.id}`, { category: "smoothie", grantStamps: true });
 check("flipping to smoothie again gives nothing twice", reflip.body?.stampsGranted === 0 && (await bea("GET", "/me")).body?.card?.balance === 2, reflip.body);
 
+// ---------- drinks that earn no stamp (coffee, matcha) ----------
+const coffee = await mk({ name: `Café ${run}`, category: "other", priceCents: 4500 });
+check("a no-stamp drink: no stamps, no stock, grouped as Bebidas", coffee.earnsStamp === false && coffee.trackStock === false && coffee.group === "Bebidas", coffee);
+const coffeeSale = await sell(staff, { customerPublicId: beaUser?.publicId, items: [{ productId: coffee.id, qty: 2 }], paymentMethod: "cash" });
+check("selling it to a card-holder adds no stamps", coffeeSale.status === 200 && coffeeSale.body?.stampsAdded === 0 && coffeeSale.body.sale?.totalCents === 9000 && coffeeSale.body.member?.card?.balance === 2, coffeeSale.body);
+
+
 // ---------- customer administration ----------
 const counter = { firstName: "Sofía", lastName: "Ruiz", phone: phone(5), email: `sofia-${run}@slou.test`, marketingOptIn: true };
 const created = await staff("POST", "/staff/customers", counter);

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, errorText, mxn, pesos, type Category, type Product, type User } from "./api";
 import { Empty, Loading, staffNav, useToast, WorkBar } from "./ui";
 
-type Kind = "smoothie" | "merch";
+type Kind = "smoothie" | "merch" | "other";
 
 // Catalog for reception and admin. Every change is recorded with who made it;
 // the history lives on each product's page.
@@ -93,13 +93,14 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
           <div className="seg kind" role="radiogroup" aria-label="Tipo de producto">
             <button type="button" role="radio" aria-checked={form.kind === "merch"} className={form.kind === "merch" ? "on" : ""} onClick={() => setForm({ ...form, kind: "merch" })}>Producto de tienda</button>
             <button type="button" role="radio" aria-checked={form.kind === "smoothie"} className={form.kind === "smoothie" ? "on" : ""} onClick={() => setForm({ ...form, kind: "smoothie" })}>Smoothie</button>
+            <button type="button" role="radio" aria-checked={form.kind === "other"} className={form.kind === "other" ? "on" : ""} onClick={() => setForm({ ...form, kind: "other" })}>Bebida sin sello</button>
           </div>
           <p className={form.kind ? "muted hint" : "hint strong"}>
-            {form.kind === "merch" ? "Pinzas, calcetas, ropa, botellas… Llevan inventario y no suman sellos." : form.kind === "smoothie" ? "Suma 1 sello por cada uno. No lleva inventario." : "Primero elige qué es: un smoothie suma sellos; un producto de tienda lleva inventario."}
+            {form.kind === "merch" ? "Pinzas, calcetas, ropa, botellas… Llevan inventario y no suman sellos." : form.kind === "smoothie" ? "Suma 1 sello por cada uno. No lleva inventario." : form.kind === "other" ? "Café, matcha y otras bebidas: se venden en Nueva venta pero no suman sellos ni llevan inventario." : "Primero elige qué es: un smoothie suma sellos; un producto de tienda lleva inventario; una bebida sin sello solo se vende."}
           </p>
           {looksLikeSmoothie ? <p className="warn">¿Es un smoothie? Elige <strong>Smoothie</strong> para que sume sellos a la clienta.</p> : null}
           <div className="form-row">
-            <label><span className="tag">Nombre</span><input required autoFocus value={form.name} placeholder={form.kind === "merch" ? "Ej. Pinzas carey · par" : "Ej. Pumpkin Pulse"} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+            <label><span className="tag">Nombre</span><input required autoFocus value={form.name} placeholder={form.kind === "merch" ? "Ej. Pinzas carey · par" : form.kind === "other" ? "Ej. Matcha latte" : "Ej. Pumpkin Pulse"} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             {form.kind === "merch" ? (
               <label>
                 <span className="tag">Grupo</span>

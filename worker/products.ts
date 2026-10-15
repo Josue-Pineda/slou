@@ -20,7 +20,7 @@ export interface ProductRow {
 }
 
 const CATEGORIES = ["smoothie", "merch", "other"] as const;
-const DEFAULT_GROUP = { smoothie: "Smoothies", merch: "Tienda", other: "Otros" } as const;
+const DEFAULT_GROUP = { smoothie: "Smoothies", merch: "Tienda", other: "Bebidas" } as const;
 
 export const PRODUCT_SELECT = `
   SELECT p.id, p.name, p.category, p.group_name, p.price_cents, p.cost_cents, p.earns_stamp, p.track_stock, p.active, p.sort,
