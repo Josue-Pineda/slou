@@ -509,3 +509,8 @@ a.kpi.link-card:hover { border-color: var(--ink); }
   .slot-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) { .section-actions button { font-size: 15px; } }
+.pick-head { display: flex; justify-content: space-between; align-items: center; }
+.hour-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+.hour-grid .chip { justify-content: center; text-align: center; padding-left: 4px; padding-right: 4px; }
+@media (min-width: 700px) { .hour-grid { grid-template-columns: repeat(8, 1fr); } }
+.seg.kind { flex-wrap: wrap; }

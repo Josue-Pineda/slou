@@ -80,7 +80,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const scheme = SCHEMES.find((s) => s === b.scheme);
     if (!name) return bad(c, "invalid_name");
     if (!scheme) return bad(c, "invalid_scheme");
-    if (scheme !== "per_class_tiered" && !isCents(b.rateCents, 1)) return bad(c, "invalid_rate");
+    // A flat rate of $0 is a partner who teaches without pay; weekly pay must be positive.
+    if (scheme !== "per_class_tiered" && !isCents(b.rateCents, scheme === "per_class_flat" ? 0 : 1)) return bad(c, "invalid_rate");
     const id = crypto.randomUUID();
     const res = await c.env.DB.prepare(
       "INSERT INTO teachers (id, name, pay_scheme, rate_cents, balance_from, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
@@ -102,7 +103,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (!name) return bad(c, "invalid_name");
     if (!scheme) return bad(c, "invalid_scheme");
     const rate = scheme === "per_class_tiered" ? null : b.rateCents === undefined ? cur.rate_cents : b.rateCents;
-    if (scheme !== "per_class_tiered" && !isCents(rate, 1)) return bad(c, "invalid_rate");
+    if (scheme !== "per_class_tiered" && !isCents(rate, scheme === "per_class_flat" ? 0 : 1)) return bad(c, "invalid_rate");
     try {
       await c.env.DB.prepare("UPDATE teachers SET name = ?, pay_scheme = ?, rate_cents = ?, active = ?, balance_from = ? WHERE id = ?")
         .bind(name, scheme, rate, b.active === undefined ? cur.active : b.active ? 1 : 0, b.balanceFrom ?? cur.balance_from, cur.id)
@@ -175,20 +176,21 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   });
 
   app.post("/admin/finance/schedule", admin, async (c) => {
-    const b = await c.req.json<{ teacherId?: string; weekdays?: number[]; time?: string }>();
+    const b = await c.req.json<{ teacherId?: string; weekdays?: number[]; time?: string; times?: string[] }>();
     const teacher = b.teacherId ? await c.env.DB.prepare("SELECT id FROM teachers WHERE id = ? AND active = 1").bind(b.teacherId).first() : null;
     if (!teacher) return bad(c, "teacher_not_found", 404);
     const days = Array.isArray(b.weekdays) ? [...new Set(b.weekdays)] : [];
     if (!days.length || days.some((d) => !Number.isInteger(d) || d < 1 || d > 7)) return bad(c, "invalid_weekday");
-    if (typeof b.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time)) return bad(c, "invalid_time");
-    const db = c.env.DB;
-    await db.batch(days.map((d) =>
-      db.prepare(
-        `INSERT INTO class_schedule (id, teacher_id, weekday, class_time, created_at)
-         SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM class_schedule WHERE active = 1 AND teacher_id = ? AND weekday = ? AND class_time = ?)`,
-      ).bind(crypto.randomUUID(), b.teacherId, d, b.time, now(), b.teacherId, d, b.time),
-    ));
-    return c.json({ ok: true });
+    const times = [...new Set(Array.isArray(b.times) ? b.times : b.time ? [b.time] : [])];
+    if (!times.length || times.length > 24 || times.some((t) => typeof t !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(t))) return bad(c, "invalid_time");
+    // Every day x hour combination in one statement (D1 counts each batch statement as a query).
+    const combos = days.flatMap((d) => times.map((t) => ({ id: crypto.randomUUID(), d, t })));
+    const res = await c.env.DB.prepare(
+      `INSERT INTO class_schedule (id, teacher_id, weekday, class_time, created_at)
+       SELECT j.value ->> 'id', ?1, j.value ->> 'd', j.value ->> 't', ?2 FROM json_each(?3) j
+       WHERE NOT EXISTS (SELECT 1 FROM class_schedule s WHERE s.active = 1 AND s.teacher_id = ?1 AND s.weekday = j.value ->> 'd' AND s.class_time = j.value ->> 't')`,
+    ).bind(b.teacherId, now(), JSON.stringify(combos)).run();
+    return c.json({ ok: true, added: res.meta.changes });
   });
 
   // Removing a slot keeps the classes already recorded from it.

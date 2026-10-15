@@ -341,6 +341,15 @@ check("removing a slot keeps it gone from the timetable", (await admin("GET", "/
 const restoredPay = await admin("POST", `/admin/finance/payments/${pay.body.id}/void`);
 check("voided payments can be restored (Deshacer)", restoredPay.status === 200 && (await admin("POST", `/admin/finance/payments/${pay.body.id}/restore`)).status === 200);
 
+// ---------- on-the-hour timetable & unpaid partner ----------
+const brania = await mkTeacher("Brania", "per_class_flat", 0);
+check("a partner can teach with no pay (flat $0)", !!brania);
+check("weekly pay still needs an amount", (await admin("POST", "/admin/finance/teachers", { name: `Sin sueldo ${run}`, scheme: "weekly_fixed", rateCents: 0 })).body?.error === "invalid_rate");
+const many = await admin("POST", "/admin/finance/schedule", { teacherId: brania, weekdays: [1, 3, 5], times: ["07:00", "08:00"] });
+const again2 = await admin("POST", "/admin/finance/schedule", { teacherId: brania, weekdays: [1, 3, 5], times: ["07:00", "08:00"] });
+check("days x hours land in one call, and repeating adds nothing", many.body?.added === 6 && again2.body?.added === 0, [many.body, again2.body]);
+check("her class records at $0", (await admin("POST", "/admin/finance/classes", { teacherId: brania, date: dayIn(10), people: 5 })).body?.payCents === 0);
+
 // ---------- recovery & account ----------
 const rec = await staff("POST", "/staff/recovery", { publicId: anaUser.publicId });
 const token = rec.body?.url?.split("#")[1];

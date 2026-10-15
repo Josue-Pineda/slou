@@ -195,7 +195,12 @@ function ExtraModal({ date, teachers, onClose, onSaved }: { date: string; teache
           <select value={f.teacherId} onChange={(e) => setF({ ...f, teacherId: e.target.value })}>{teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
         </label>
         <div className="form-row">
-          <label><span className="tag">Hora</span><input type="time" required value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} /></label>
+          <label><span className="tag">Hora</span>
+            <select required value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })}>
+              <option value="" disabled>Elige la hora</option>
+              {Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, "0")}:00`).map((h) => <option key={h} value={h}>{hhmm(h)}</option>)}
+            </select>
+          </label>
           <label><span className="tag">Personas</span><input type="number" inputMode="numeric" min={0} max={100} required value={f.people} onChange={(e) => setF({ ...f, people: e.target.value })} /></label>
         </div>
         <label><span className="tag">Nota <span className="muted">(opcional)</span></span><input value={f.note} placeholder="Ej. Clase privada, reposición" onChange={(e) => setF({ ...f, note: e.target.value })} /></label>

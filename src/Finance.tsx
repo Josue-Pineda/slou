@@ -271,8 +271,17 @@ interface ClassRow { id: string; teacherId: string; teacher: string; date: strin
 interface PaymentRow { id: string; teacherId: string; teacher: string; date: string; amountCents: number; method: string; paidFrom: string; note: string | null; voidedAt: string | null }
 
 const SCHEME_LABEL: Record<Scheme, string> = { per_class_tiered: "Por clase, según asistencia", per_class_flat: "Tarifa fija por clase", weekly_fixed: "Sueldo fijo semanal" };
+const isUnpaid = (t: { scheme: Scheme; rateCents: number | null }) => t.scheme === "per_class_flat" && !t.rateCents;
 const schemeText = (t: { scheme: Scheme; rateCents: number | null }) =>
-  t.scheme === "per_class_tiered" ? SCHEME_LABEL.per_class_tiered : `${SCHEME_LABEL[t.scheme]} · ${money(t.rateCents ?? 0)}`;
+  t.scheme === "per_class_tiered" ? SCHEME_LABEL.per_class_tiered : isUnpaid(t) ? "Socia · sin pago por clase" : `${SCHEME_LABEL[t.scheme]} · ${money(t.rateCents ?? 0)}`;
+// What the form offers: the three real schemes plus "partner, no pay" (a flat $0 rate).
+type FormScheme = Scheme | "unpaid";
+const FORM_SCHEMES: { key: FormScheme; label: string }[] = [
+  { key: "per_class_tiered", label: "Por asistencia" },
+  { key: "per_class_flat", label: "Fijo por clase" },
+  { key: "weekly_fixed", label: "Sueldo semanal" },
+  { key: "unpaid", label: "Socia, sin pago" },
+];
 const tierFor = (tiers: Tier[], people: number) => [...tiers].sort((a, b) => b.minPeople - a.minPeople).find((t) => t.minPeople <= people)?.rateCents ?? 0;
 const tierText = (tiers: Tier[]) =>
   tiers.map((t, i) => {
@@ -485,10 +494,12 @@ function AccountField({ value, accounts, onChange }: { value: string; accounts: 
 
 function TeacherForm({ teacher, tiers, onClose, onSaved }: { teacher?: Teacher; tiers: Tier[]; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const [f, setF] = useState({ name: teacher?.name ?? "", scheme: teacher?.scheme ?? ("per_class_tiered" as Scheme), rate: teacher?.rateCents ? String(teacher.rateCents / 100) : "", active: teacher ? !!teacher.active : true, balanceFrom: teacher && teacher.balanceFrom > "0000-01-01" ? teacher.balanceFrom : "" });
+  const [f, setF] = useState({ name: teacher?.name ?? "", scheme: (teacher ? (isUnpaid(teacher) ? "unpaid" : teacher.scheme) : "per_class_tiered") as FormScheme, rate: teacher?.rateCents ? String(teacher.rateCents / 100) : "", active: teacher ? !!teacher.active : true, balanceFrom: teacher && teacher.balanceFrom > "0000-01-01" ? teacher.balanceFrom : "" });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const body = { name: f.name, scheme: f.scheme, rateCents: f.scheme === "per_class_tiered" ? null : centsOrNull(f.rate), active: f.active, balanceFrom: f.balanceFrom || "0000-01-01" };
+    const scheme = f.scheme === "unpaid" ? "per_class_flat" : f.scheme;
+    const rateCents = f.scheme === "unpaid" ? 0 : f.scheme === "per_class_tiered" ? null : centsOrNull(f.rate);
+    const body = { name: f.name, scheme, rateCents, active: f.active, balanceFrom: f.balanceFrom || "0000-01-01" };
     act(() => (teacher ? api(`/admin/finance/teachers/${teacher.id}`, { method: "PATCH", body }) : api("/admin/finance/teachers", { method: "POST", body })), teacher ? "Cambios guardados" : "Maestra agregada", onSaved);
   };
   return (
@@ -496,12 +507,14 @@ function TeacherForm({ teacher, tiers, onClose, onSaved }: { teacher?: Teacher; 
       <form className="product-form" onSubmit={submit}>
         <label><span className="tag">Nombre</span><input required autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
         <div className="seg kind" role="radiogroup" aria-label="Forma de pago">
-          {(Object.keys(SCHEME_LABEL) as Scheme[]).map((s) => (
-            <button key={s} type="button" role="radio" aria-checked={f.scheme === s} className={f.scheme === s ? "on" : ""} onClick={() => setF({ ...f, scheme: s })}>{SCHEME_LABEL[s]}</button>
+          {FORM_SCHEMES.map((s) => (
+            <button key={s.key} type="button" role="radio" aria-checked={f.scheme === s.key} className={f.scheme === s.key ? "on" : ""} onClick={() => setF({ ...f, scheme: s.key })}>{s.label}</button>
           ))}
         </div>
         {f.scheme === "per_class_tiered" ? (
           <p className="muted hint">Cada clase paga según cuántas personas llegaron: {tierText(tiers)}.</p>
+        ) : f.scheme === "unpaid" ? (
+          <p className="muted hint">Sus clases se registran para el horario, la asistencia y las estadísticas, pero pagan $0.</p>
         ) : (
           <label><span className="tag">{f.scheme === "weekly_fixed" ? "Sueldo por semana" : "Pago por clase"}</span><input required inputMode="decimal" placeholder="$" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} /></label>
         )}
@@ -520,6 +533,8 @@ function TeacherForm({ teacher, tiers, onClose, onSaved }: { teacher?: Teacher; 
 }
 
 const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+// Classes always start on the hour: 6 am to 9 pm.
+const HOURS = Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, "0")}:00`);
 interface ScheduleSlot { id: string; teacherId: string; teacher: string; weekday: number; time: string }
 const ampm = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
 
@@ -528,31 +543,45 @@ function ScheduleForm({ teachers, onClose }: { teachers: Teacher[]; onClose: () 
   const act = useAction();
   const voidSlot = useAction();
   const { data, reload } = useLoad<{ slots: ScheduleSlot[] }>("/admin/finance/schedule");
-  const [f, setF] = useState({ teacherId: teachers[0]?.id ?? "", days: [] as number[], time: "" });
-  const toggle = (d: number) => setF({ ...f, days: f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d] });
+  const [f, setF] = useState({ teacherId: teachers[0]?.id ?? "", days: [] as number[], hours: [] as string[] });
+  const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+  const total = f.days.length * f.hours.length;
   const add = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!f.days.length) return;
-    act(() => api("/admin/finance/schedule", { method: "POST", body: { teacherId: f.teacherId, weekdays: f.days, time: f.time } }), "Agregado al horario", () => { setF({ ...f, time: "" }); reload(); });
+    if (!total) return;
+    act(
+      () => api("/admin/finance/schedule", { method: "POST", body: { teacherId: f.teacherId, weekdays: f.days, times: f.hours } }),
+      `${total} ${total === 1 ? "clase agregada" : "clases agregadas"} al horario`,
+      () => { setF({ ...f, days: [], hours: [] }); reload(); },
+    );
   };
   return (
     <Modal title="Horario semanal" onClose={onClose}>
       <form className="product-form schedule-add" onSubmit={add}>
-        <div className="form-row">
-          <label><span className="tag">Maestra</span>
-            <select value={f.teacherId} onChange={(e) => setF({ ...f, teacherId: e.target.value })}>{teachers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-          </label>
-          <label><span className="tag">Hora</span><input type="time" required step={900} value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} /></label>
-        </div>
+        <label><span className="tag">Maestra</span>
+          <select value={f.teacherId} onChange={(e) => setF({ ...f, teacherId: e.target.value })}>{teachers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+        </label>
         <div>
-          <span className="tag">Días</span>
+          <div className="pick-head"><span className="tag">Días</span>
+            <button type="button" className="link" onClick={() => setF({ ...f, days: [1, 2, 3, 4, 5] })}>Lun a Vie</button>
+          </div>
           <div className="day-toggles" role="group" aria-label="Días">
             {WEEKDAYS.map((w, i) => (
-              <button key={w} type="button" aria-pressed={f.days.includes(i + 1)} className={f.days.includes(i + 1) ? "chip on" : "chip"} onClick={() => toggle(i + 1)}>{w}</button>
+              <button key={w} type="button" aria-pressed={f.days.includes(i + 1)} className={f.days.includes(i + 1) ? "chip on" : "chip"} onClick={() => setF({ ...f, days: toggle(f.days, i + 1) })}>{w}</button>
             ))}
           </div>
         </div>
-        <button type="submit" className="primary" disabled={!f.days.length || !f.time}>Agregar</button>
+        <div>
+          <span className="tag">Horas</span>
+          <div className="hour-grid" role="group" aria-label="Horas">
+            {HOURS.map((h) => (
+              <button key={h} type="button" aria-pressed={f.hours.includes(h)} className={f.hours.includes(h) ? "chip on" : "chip"} onClick={() => setF({ ...f, hours: toggle(f.hours, h) })}>{ampm(h)}</button>
+            ))}
+          </div>
+        </div>
+        <button type="submit" className="primary" disabled={!total}>
+          {total ? `Agregar ${total} ${total === 1 ? "clase" : "clases"} (${f.days.length} ${f.days.length === 1 ? "día" : "días"} × ${f.hours.length} ${f.hours.length === 1 ? "hora" : "horas"})` : "Elige días y horas"}
+        </button>
       </form>
       {!data ? <Loading /> : (
         <div className="week">
