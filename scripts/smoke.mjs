@@ -283,7 +283,10 @@ check("teacher names are unique", (await admin("POST", "/admin/finance/teachers"
 check("finance is admin-only", (await staff("GET", "/admin/finance/summary")).status === 403);
 const teach = (teacherId, date, people) => admin("POST", "/admin/finance/classes", { teacherId, date, time: "08:00", people });
 const k0 = await teach(meli, dayIn(10), 0), k2 = await teach(meli, dayIn(11), 2), k5 = await teach(meli, dayIn(12), 5);
-check("tiered pay follows attendance: 0 → $200, 2 → $250, 5 → $300", k0.body?.payCents === 20000 && k2.body?.payCents === 25000 && k5.body?.payCents === 30000, [k0.body, k2.body, k5.body]);
+check("attendance rule: nobody came → $100, any attendance → $200", k0.body?.payCents === 10000 && k2.body?.payCents === 20000 && k5.body?.payCents === 20000, [k0.body, k2.body, k5.body]);
+const kc = await admin("POST", "/admin/finance/classes", { teacherId: meli, date: dayIn(13), cancelled: true });
+const kcFlat = await admin("POST", "/admin/finance/classes", { teacherId: sof, date: dayIn(13), cancelled: true });
+check("a class cancelled ahead pays $0 under any scheme, no head count needed", kc.body?.payCents === 0 && kcFlat.body?.payCents === 0, [kc.body, kcFlat.body]);
 check("tiered class needs the head count", (await admin("POST", "/admin/finance/classes", { teacherId: meli, date: dayIn(12) })).body?.error === "people_required");
 check("flat rate ignores attendance", (await teach(sof, dayIn(10), 6)).body?.payCents === 20000);
 const j1 = await teach(jess, dayIn(mondayIn), null), j2 = await teach(jess, dayIn(mondayIn + 2), null);
@@ -291,11 +294,11 @@ check("weekly pay lands once per week", j1.body?.payCents === 355000 && j2.body?
 await admin("POST", `/admin/finance/classes/${j1.body.id}/void`);
 const jessClasses = (await admin("GET", `/admin/finance/classes?month=${fm}&teacherId=${jess}`)).body?.classes ?? [];
 check("voiding the paid class moves the week to her other class", jessClasses.find((x) => x.id === j2.body.id)?.payCents === 355000, jessClasses);
-const pay = await admin("POST", "/admin/finance/payments", { teacherId: meli, date: dayIn(15), amountCents: 50000, method: "transfer", paidFrom: "SLOU" });
+const pay = await admin("POST", "/admin/finance/payments", { teacherId: meli, date: dayIn(15), amountCents: 30000, method: "transfer", paidFrom: "SLOU" });
 check("payment recorded", pay.status === 200, pay.body);
 const roster = (await admin("GET", `/admin/finance/teachers?month=${fm}`)).body;
 const meliRow = roster?.teachers?.find((x) => x.id === meli);
-check("teacher balance: earned − paid", meliRow?.earnedCents === 75000 && meliRow.paidCents === 50000 && meliRow.owedCents === 25000 && meliRow.people === 7, meliRow);
+check("teacher balance: earned − paid", meliRow?.earnedCents === 50000 && meliRow.paidCents === 30000 && meliRow.owedCents === 20000 && meliRow.people === 7 && meliRow.classes === 3, meliRow);
 check("tier table needs a 0 row", (await admin("PUT", "/admin/finance/tiers", { tiers: [{ minPeople: 1, rateCents: 100 }] })).body?.error === "tiers_need_zero");
 
 const inc = await admin("POST", "/admin/finance/income", { sourceId: "src-fitpass", period: fm, amountCents: 144000, visits: 18 });
@@ -311,8 +314,8 @@ check("who paid out of pocket becomes a suggestion", exp?.accounts?.[0] === "SLO
 
 const sum = (await admin("GET", `/admin/finance/summary?month=${fm}`)).body;
 check("statement: income by source, voided rows left out", sum?.income?.platforms === 144000 && sum.income.other === 160000 && sum.income.counter === 0, sum?.income);
-check("statement: teachers by payments, fixed and variable apart", sum?.expenses?.teachers === 50000 && sum.expenses.fixed === 3800000 && sum.expenses.variable === 24326, sum?.expenses);
-check("statement: result and trend agree", sum?.result === 144000 + 160000 - (50000 + 3800000 + 24326) && sum.trend.at(-1).result === sum.result && sum.trend.length === 12, { result: sum?.result, last: sum?.trend?.at(-1) });
+check("statement: teachers by payments, fixed and variable apart", sum?.expenses?.teachers === 30000 && sum.expenses.fixed === 3800000 && sum.expenses.variable === 24326, sum?.expenses);
+check("statement: result and trend agree", sum?.result === 144000 + 160000 - (30000 + 3800000 + 24326) && sum.trend.at(-1).result === sum.result && sum.trend.length === 12, { result: sum?.result, last: sum?.trend?.at(-1) });
 check("statement: money out by account", sum?.paidFrom?.find((a) => a.account === `Montse ${run}`)?.cents === 24326, sum?.paidFrom);
 
 // ---------- timetable & reception's day ----------

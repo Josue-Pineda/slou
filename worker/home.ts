@@ -20,7 +20,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
     const [slots, extras, teachers] = await db.batch([
       db.prepare(
         `SELECT s.id AS slotId, s.class_time AS time, s.teacher_id AS teacherId, t.name AS teacher,
-                k.id AS classId, k.people, k.teacher_id AS taughtById, kt.name AS taughtBy
+                k.id AS classId, k.people, k.cancelled, k.teacher_id AS taughtById, kt.name AS taughtBy
          FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id
          LEFT JOIN teacher_classes k ON k.schedule_id = s.id AND k.class_date = ?1 AND k.voided_at IS NULL
          LEFT JOIN teachers kt ON kt.id = k.teacher_id
@@ -28,7 +28,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
          ORDER BY s.class_time, t.name`,
       ).bind(date, weekdayOf(date)),
       db.prepare(
-        `SELECT k.id AS classId, k.class_time AS time, k.people, k.teacher_id AS taughtById, t.name AS taughtBy
+        `SELECT k.id AS classId, k.class_time AS time, k.people, k.cancelled, k.teacher_id AS taughtById, t.name AS taughtBy
          FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
          WHERE k.class_date = ? AND k.schedule_id IS NULL AND k.voided_at IS NULL ORDER BY k.class_time`,
       ).bind(date),

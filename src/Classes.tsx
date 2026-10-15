@@ -6,7 +6,7 @@ import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 // classes. Tapping how many people came records the class in one touch,
 // with "Deshacer" in the toast. Pay amounts never show here.
 
-interface Slot { slotId: string; time: string; teacherId: string; teacher: string; classId: string | null; people: number | null; taughtById: string | null; taughtBy: string | null }
+interface Slot { slotId: string; time: string; teacherId: string; teacher: string; classId: string | null; people: number | null; cancelled?: number; taughtById: string | null; taughtBy: string | null }
 interface Extra { classId: string; time: string | null; people: number | null; taughtById: string; taughtBy: string }
 interface Day { date: string; today: string; slots: Slot[]; extras: Extra[]; teachers: { id: string; name: string }[] }
 
@@ -44,13 +44,13 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
   const undo = (id: string) => () =>
     api(`/staff/classes/${id}/restore`, { method: "POST" }).then(load).catch((e) => toast(errorText(e), "error"));
 
-  const record = async (slot: Slot, people: number) => {
+  const record = async (slot: Slot, people: number | null, cancelled = false) => {
     setBusy(slot.slotId);
     const teacherId = sub[slot.slotId] ?? slot.teacherId;
     const name = day?.teachers.find((t) => t.id === teacherId)?.name ?? slot.teacher;
     try {
-      const { id } = await api<{ id: string }>("/staff/classes", { method: "POST", body: { scheduleId: slot.slotId, teacherId, date: day!.date, people } });
-      toast(`${name} · ${hhmm(slot.time)} · ${people} ${people === 1 ? "persona" : "personas"}`, "ok", {
+      const { id } = await api<{ id: string }>("/staff/classes", { method: "POST", body: { scheduleId: slot.slotId, teacherId, date: day!.date, people, cancelled } });
+      toast(`${name} · ${hhmm(slot.time)} · ${cancelled ? "cancelada" : `${people} ${people === 1 ? "persona" : "personas"}`}`, "ok", {
         label: "Deshacer",
         run: () => api(`/staff/classes/${id}/void`, { method: "POST" }).then(load).catch((e) => toast(errorText(e), "error")),
       });
@@ -107,10 +107,10 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
               <article key={s.slotId} className="panel slot is-done">
                 <div className="slot-head">
                   <span className="slot-time">{hhmm(s.time)}</span>
-                  <span className="slot-check" aria-hidden>✓</span>
+                  <span className={s.cancelled ? "slot-check off" : "slot-check"} aria-hidden>{s.cancelled ? "×" : "✓"}</span>
                 </div>
                 <p className="slot-who"><strong>{s.taughtBy}</strong>{s.taughtById !== s.teacherId ? <span className="muted"> · suplió a {s.teacher}</span> : null}</p>
-                <p className="slot-count">{s.people} {s.people === 1 ? "persona" : "personas"}</p>
+                <p className="slot-count">{s.cancelled ? "Cancelada" : `${s.people} ${s.people === 1 ? "persona" : "personas"}`}</p>
                 <button className="link" onClick={() => correct(s.classId!, `${s.taughtBy} ${hhmm(s.time)}`)}>Corregir</button>
               </article>
             ) : (
@@ -132,6 +132,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
                   ))}
                   <button disabled={busy === s.slotId} onClick={() => setAskMore(s)}>13+</button>
                 </div>
+                <button className="secondary full" disabled={busy === s.slotId} onClick={() => record(s, null, true)}>Se canceló antes</button>
               </article>
             ),
           )}

@@ -267,7 +267,7 @@ function Line({ label, cents, note, strong, indent }: { label: string; cents: nu
 type Scheme = "per_class_tiered" | "per_class_flat" | "weekly_fixed";
 interface Teacher { id: string; name: string; scheme: Scheme; rateCents: number | null; active: number; balanceFrom: string; classes: number; people: number; earnedCents: number; paidCents: number; owedCents: number }
 interface Tier { minPeople: number; rateCents: number }
-interface ClassRow { id: string; teacherId: string; teacher: string; date: string; time: string | null; people: number | null; payCents: number; note: string | null; voidedAt: string | null }
+interface ClassRow { id: string; teacherId: string; teacher: string; date: string; time: string | null; people: number | null; cancelled?: number; payCents: number; note: string | null; voidedAt: string | null }
 interface PaymentRow { id: string; teacherId: string; teacher: string; date: string; amountCents: number; method: string; paidFrom: string; note: string | null; voidedAt: string | null }
 
 const SCHEME_LABEL: Record<Scheme, string> = { per_class_tiered: "Por clase, según asistencia", per_class_flat: "Tarifa fija por clase", weekly_fixed: "Sueldo fijo semanal" };
@@ -363,7 +363,7 @@ function Teachers({ month }: { month: string }) {
                 {k.data.classes.map((r) => (
                   <tr key={r.id} className={r.voidedAt ? "voided" : ""}>
                     <td>{dayLabel(r.date)}</td><td>{r.time ?? "—"}</td><td>{r.teacher}</td>
-                    <td className="num">{r.people ?? "—"}</td><td className="num">{money(r.payCents)}</td>
+                    <td className="num">{r.cancelled ? <span className="muted">Cancelada</span> : r.people ?? "—"}</td><td className="num">{money(r.payCents)}</td>
                     <td>{r.voidedAt ? <span className="muted">Anulada</span> : <button className="link" onClick={() => voidRow(`/admin/finance/classes/${r.id}`, "Clase anulada", reload)}>Anular</button>}</td>
                   </tr>
                 ))}
@@ -405,21 +405,22 @@ function Teachers({ month }: { month: string }) {
 // Stays open after saving so reception can log a whole day of classes in a row.
 function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { month: string; teachers: Teacher[]; tiers: Tier[]; initial?: Teacher; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const [f, setF] = useState({ teacherId: initial?.id ?? teachers[0]?.id ?? "", date: defaultDay(month), time: "", people: "" });
+  const [f, setF] = useState({ teacherId: initial?.id ?? teachers[0]?.id ?? "", date: defaultDay(month), time: "", people: "", cancelled: false });
   const [log, setLog] = useState<string[]>([]);
   const teacher = teachers.find((x) => x.id === f.teacherId);
   const people = f.people === "" ? null : Number(f.people);
   const preview = !teacher ? null
+    : f.cancelled ? 0
     : teacher.scheme === "per_class_tiered" ? (people === null ? null : tierFor(tiers, people))
     : teacher.scheme === "per_class_flat" ? teacher.rateCents
     : null;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     act(
-      () => api<{ payCents: number }>("/admin/finance/classes", { method: "POST", body: { teacherId: f.teacherId, date: f.date, time: f.time || null, people } })
+      () => api<{ payCents: number }>("/admin/finance/classes", { method: "POST", body: { teacherId: f.teacherId, date: f.date, time: f.time || null, people: f.cancelled ? null : people, cancelled: f.cancelled } })
         .then((r) => setLog((l) => [`${teacher?.name} · ${dayLabel(f.date)} ${f.time} · ${money(r.payCents)}`, ...l])),
       "Clase registrada",
-      () => { setF({ ...f, time: "", people: "" }); onSaved(); },
+      () => { setF({ ...f, time: "", people: "", cancelled: false }); onSaved(); },
     );
   };
   return (
@@ -432,9 +433,15 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
           <label><span className="tag">Día</span><input type="date" required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
         </div>
         <div className="form-row">
-          <label><span className="tag">Hora</span><input type="time" step={1800} value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} /></label>
-          <label><span className="tag">Personas</span><input type="number" inputMode="numeric" min={0} max={100} required={teacher?.scheme === "per_class_tiered"} value={f.people} onChange={(e) => setF({ ...f, people: e.target.value })} /></label>
+          <label><span className="tag">Hora</span>
+            <select value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })}>
+              <option value="">—</option>
+              {HOURS.map((h) => <option key={h} value={h}>{ampm(h)}</option>)}
+            </select>
+          </label>
+          <label><span className="tag">Personas</span><input type="number" inputMode="numeric" min={0} max={100} disabled={f.cancelled} required={!f.cancelled && teacher?.scheme === "per_class_tiered"} value={f.cancelled ? "" : f.people} onChange={(e) => setF({ ...f, people: e.target.value })} /></label>
         </div>
+        <label className="toggle"><input type="checkbox" checked={f.cancelled} onChange={(e) => setF({ ...f, cancelled: e.target.checked })} /> Se canceló antes (paga $0)</label>
         <p className="muted hint">
           {teacher ? schemeText(teacher) : ""}
           {preview !== null ? <> · Esta clase paga <strong>{money(preview)}</strong></> : teacher?.scheme === "weekly_fixed" ? " · El sueldo se suma una vez por semana, con su primera clase." : teacher?.scheme === "per_class_tiered" ? ` · ${tierText(tiers)}` : ""}

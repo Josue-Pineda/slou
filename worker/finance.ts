@@ -61,7 +61,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
            COALESCE(p.paid, 0) AS paidCents,
            ${OWED_SQL} AS owedCents
          FROM teachers t
-         LEFT JOIN (SELECT teacher_id, COUNT(*) classes, SUM(COALESCE(people, 0)) people, SUM(pay_cents) earned
+         LEFT JOIN (SELECT teacher_id, SUM(1 - cancelled) classes, SUM(COALESCE(people, 0)) people, SUM(pay_cents) earned
                     FROM teacher_classes WHERE voided_at IS NULL AND substr(class_date, 1, 7) = ?1 GROUP BY teacher_id) m ON m.teacher_id = t.id
          LEFT JOIN (SELECT teacher_id, SUM(amount_cents) paid
                     FROM teacher_payments WHERE voided_at IS NULL AND substr(paid_on, 1, 7) = ?1 GROUP BY teacher_id) p ON p.teacher_id = t.id
@@ -139,7 +139,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const teacherId = c.req.query("teacherId") ?? "";
     const { results } = await c.env.DB.prepare(
       `SELECT k.id, k.teacher_id AS teacherId, t.name AS teacher, k.class_date AS date, k.class_time AS time, k.people,
-              k.pay_cents AS payCents, k.note, k.voided_at AS voidedAt
+              k.pay_cents AS payCents, k.note, k.cancelled, k.voided_at AS voidedAt
        FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
        WHERE substr(k.class_date, 1, 7) = ? AND (? = '' OR k.teacher_id = ?)
        ORDER BY k.class_date DESC, k.class_time DESC LIMIT 500`,
@@ -411,7 +411,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
          WHERE p.voided_at IS NULL AND substr(p.paid_on, 1, 7) = ? GROUP BY t.id ORDER BY cents DESC`,
       ).bind(month),
       db.prepare(
-        `SELECT t.name, COUNT(*) AS classes, SUM(COALESCE(k.people, 0)) AS people, SUM(k.pay_cents) AS cents
+        `SELECT t.name, SUM(1 - k.cancelled) AS classes, SUM(COALESCE(k.people, 0)) AS people, SUM(k.pay_cents) AS cents
          FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
          WHERE k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ? GROUP BY t.id ORDER BY cents DESC`,
       ).bind(month),
@@ -489,7 +489,7 @@ const accountNames = (rows: unknown[]) => [STUDIO_ACCOUNT, ...(rows as { name: s
 
 // ---------- classes, shared by admin (with pay) and reception (without) ----------
 
-type ClassInput = { teacherId?: string; date?: string; time?: string | null; people?: number | null; note?: string; scheduleId?: string | null };
+type ClassInput = { teacherId?: string; date?: string; time?: string | null; people?: number | null; note?: string; scheduleId?: string | null; cancelled?: boolean };
 type ClassResult = { id: string; payCents: number } | { error: string; status: 400 | 404 | 409 };
 
 export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
@@ -503,11 +503,14 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
     if (!slot) return { error: "slot_not_found", status: 404 };
     time = time ?? slot.class_time;
   }
-  const people = b.people === undefined || b.people === null ? null : b.people;
+  const cancelled = b.cancelled === true;
+  const people = cancelled || b.people === undefined || b.people === null ? null : b.people;
   if (people !== null && (!Number.isInteger(people) || people < 0 || people > 100)) return { error: "invalid_people", status: 400 };
 
   let pay = 0;
-  if (teacher.pay_scheme === "per_class_tiered") {
+  if (cancelled) {
+    pay = 0; // cancelled ahead of time: nobody is paid
+  } else if (teacher.pay_scheme === "per_class_tiered") {
     if (people === null) return { error: "people_required", status: 400 };
     const tier = await db.prepare("SELECT rate_cents FROM pay_tiers WHERE min_people <= ? ORDER BY min_people DESC LIMIT 1").bind(people).first<{ rate_cents: number }>();
     pay = tier?.rate_cents ?? 0;
@@ -524,9 +527,9 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
   const id = crypto.randomUUID();
   try {
     await db.prepare(
-      `INSERT INTO teacher_classes (id, teacher_id, class_date, class_time, people, pay_cents, note, schedule_id, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, teacher.id, b.date, time, people, pay, optText(b.note, 200), b.scheduleId ?? null, c.get("user").id, now()).run();
+      `INSERT INTO teacher_classes (id, teacher_id, class_date, class_time, people, pay_cents, note, schedule_id, cancelled, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, teacher.id, b.date, time, people, pay, optText(b.note, 200), b.scheduleId ?? null, cancelled ? 1 : 0, c.get("user").id, now()).run();
   } catch (e) {
     // The slot already has a live record for that day (double tap, two iPads).
     if (/UNIQUE/i.test(String(e))) return { error: "class_already_recorded", status: 409 };
