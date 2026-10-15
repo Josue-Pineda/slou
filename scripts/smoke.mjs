@@ -377,6 +377,13 @@ check("a voided automatic month is not booked again", autoAgain.entries.filter((
 const autoOff = await admin("PATCH", `/admin/finance/recurring/${soft.body.id}`, { auto: false });
 check("automatic can be switched off", autoOff.status === 200 && (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body?.recurring?.find((r) => r.id === soft.body.id)?.autoFrom === null);
 
+const luzIn = async (m) => (await admin("GET", `/admin/finance/expenses?month=${m}`)).body?.recurring?.find((r) => r.id === "rec-luz");
+const [luzNov, luzDec, luzOct] = [await luzIn("2026-11"), await luzIn("2026-12"), await luzIn("2026-10")];
+check("electricity is bimonthly: due Oct and Dec, not Nov", luzNov?.everyMonths === 2 && !luzNov.due && luzDec?.due === 1 && luzOct?.due === 1, { luzNov, luzDec });
+const bim = await admin("PATCH", `/admin/finance/recurring/${soft.body.id}`, { everyMonths: 2 });
+const softNow = (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body?.recurring?.find((r) => r.id === soft.body.id);
+check("switching to bimonthly anchors on the last paid month", bim.status === 200 && softNow?.everyMonths === 2 && softNow.cycleFrom === curMonth, softNow);
+
 // ---------- timetable & reception's day ----------
 const todayIso = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 10); // studio local day (UTC-6)
 const weekday = ((new Date(`${todayIso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;

@@ -21,6 +21,12 @@ const text = (v: unknown, max: number) => {
   return t.length >= 1 && t.length <= max ? t : null;
 };
 const optText = (v: unknown, max: number) => (v === undefined || v === null || v === "" ? null : text(v, max));
+// SQL: is recurring row `r` due in month `m` (both 'YYYY-MM' expressions)?
+// Monthly ones always are; every-N ones when the month distance to cycle_from is a multiple of N.
+const monthIndex = (m: string) => `(CAST(substr(${m}, 1, 4) AS INTEGER) * 12 + CAST(substr(${m}, 6, 2) AS INTEGER))`;
+export const dueIn = (m: string) =>
+  `(r.every_months = 1 OR r.cycle_from IS NULL OR (${monthIndex(m)} - ${monthIndex("r.cycle_from")}) % r.every_months = 0)`;
+
 // Books every automatic fixed cost (same amount each month) for each month
 // from its start up to the current one, in one statement. A month that already
 // has a row for it, even a voided one, is left alone: voiding means "not this month".
@@ -35,7 +41,7 @@ export function autoExpenses(c: Ctx) {
             COALESCE((SELECT x.paid_from FROM expenses x WHERE x.recurring_id = r.id ORDER BY x.created_at DESC LIMIT 1), ?2),
             'Automático', ?3, ?4
      FROM recurring_expenses r JOIN m ON m.p >= r.auto_from AND m.p <= ?1
-     WHERE r.active = 1 AND r.auto_from IS NOT NULL AND r.expected_cents > 0
+     WHERE r.active = 1 AND r.auto_from IS NOT NULL AND r.expected_cents > 0 AND ${dueIn("m.p")}
        AND NOT EXISTS (SELECT 1 FROM expenses e WHERE e.recurring_id = r.id AND e.period = m.p)`,
   ).bind(localToday(c.env).slice(0, 7), STUDIO_ACCOUNT, c.get("user").id, now()).run();
 }
@@ -347,6 +353,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const [recurring, entries, categories, accounts] = await db.batch([
       db.prepare(
         `SELECT r.id, r.name, r.expected_cents AS expectedCents, r.active, r.auto_from AS autoFrom,
+                r.every_months AS everyMonths, r.cycle_from AS cycleFrom, ${dueIn("?1")} AS due,
                 (SELECT COALESCE(SUM(amount_cents), 0) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidCents,
                 (SELECT amount_cents FROM expenses e WHERE e.recurring_id = r.id AND e.voided_at IS NULL AND e.period < ?1 ORDER BY e.period DESC LIMIT 1) AS lastCents
          FROM recurring_expenses r ORDER BY r.active DESC, r.name`,
@@ -410,8 +417,18 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   });
 
   app.patch("/admin/finance/recurring/:id", admin, async (c) => {
-    const b = await c.req.json<{ expectedCents?: number | null; active?: boolean; auto?: boolean }>();
+    const b = await c.req.json<{ expectedCents?: number | null; active?: boolean; auto?: boolean; everyMonths?: number }>();
     if (b.expectedCents !== undefined && b.expectedCents !== null && !isCents(b.expectedCents, 1)) return bad(c, "invalid_amount");
+    if (b.everyMonths !== undefined && !(Number.isInteger(b.everyMonths) && b.everyMonths >= 1 && b.everyMonths <= 12)) return bad(c, "invalid_every_months");
+    if (b.everyMonths !== undefined) {
+      // The cycle is anchored on the last month it was paid (or this month if never).
+      await c.env.DB.prepare(
+        `UPDATE recurring_expenses SET every_months = ?1,
+           cycle_from = CASE WHEN ?1 = 1 THEN NULL ELSE COALESCE(
+             (SELECT MAX(period) FROM expenses e WHERE e.recurring_id = recurring_expenses.id AND e.voided_at IS NULL), ?2) END
+         WHERE id = ?3`,
+      ).bind(b.everyMonths, localToday(c.env).slice(0, 7), c.req.param("id")).run();
+    }
     // A new amount applies from the next booking on; months already booked keep theirs.
     // Turning "automatic" on starts this month; off stops it (booked months stay).
     const res = await c.env.DB.prepare(

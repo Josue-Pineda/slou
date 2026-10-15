@@ -886,7 +886,7 @@ function SourceForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
 
 // ---------------------------------------------------------------- Gastos
 
-interface Recurring { id: string; name: string; expectedCents: number | null; active: number; autoFrom: string | null; paidCents: number; lastCents: number | null }
+interface Recurring { id: string; name: string; expectedCents: number | null; active: number; autoFrom: string | null; everyMonths: number; cycleFrom: string | null; due: number; paidCents: number; lastCents: number | null }
 interface ExpenseRow { id: string; kind: "fixed" | "variable"; recurringId: string | null; category: string; concept: string; period: string; spentOn: string | null; amountCents: number; paidFrom: string; note: string | null; voidedAt: string | null }
 const BASE_CATEGORIES = ["Insumos smoothies", "Tienda", "Limpieza", "Decoración", "Mantenimiento", "Publicidad", "Otros"];
 
@@ -900,7 +900,7 @@ function Expenses({ month }: { month: string }) {
   const fixedTotal = live.filter((e) => e.kind === "fixed").reduce((n, e) => n + e.amountCents, 0);
   const variableTotal = live.filter((e) => e.kind === "variable").reduce((n, e) => n + e.amountCents, 0);
   const recurring = data.recurring.filter((r) => r.active);
-  const pending = recurring.filter((r) => !r.paidCents && !r.autoFrom);
+  const pending = recurring.filter((r) => !r.paidCents && !r.autoFrom && r.due);
   const categories = [...new Set([...BASE_CATEGORIES, ...data.categories])];
   const byCategory = [...live.filter((e) => e.kind === "variable").reduce((m, e) => m.set(e.category, (m.get(e.category) ?? 0) + e.amountCents), new Map<string, number>())]
     .map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
@@ -930,11 +930,13 @@ function Expenses({ month }: { month: string }) {
                   <span className="muted block">
                     {r.autoFrom
                       ? r.paidCents ? `${money(r.paidCents)} · se registra solo cada mes` : `${money(r.expectedCents ?? 0)} · anulado este mes`
-                      : r.paidCents ? `Pagado ${money(r.paidCents)}` : hint ? `Normalmente ${money(hint)}` : "Sin monto de referencia"}
+                      : r.paidCents ? `Pagado ${money(r.paidCents)}${r.everyMonths > 1 ? ` · cubre ${r.everyMonths} meses` : ""}`
+                      : !r.due ? `${EVERY[r.everyMonths] ?? `Cada ${r.everyMonths} meses`} · toca en ${monthName(nextDue(month, r), { month: "long" })}`
+                      : hint ? `Normalmente ${money(hint)}` : "Sin monto de referencia"}
                   </span>
                 </span>
                 <button className="link small" onClick={() => setModal({ kind: "adjust", item: r })}>Ajustar</button>
-                {!r.autoFrom ? <button className={r.paidCents ? "small ghost" : "small primary"} onClick={() => setModal({ kind: "fixed", item: r })}>{r.paidCents ? "Agregar otro" : "Registrar pago"}</button> : null}
+                {!r.autoFrom ? <button className={r.paidCents || !r.due ? "small ghost" : "small primary"} onClick={() => setModal({ kind: "fixed", item: r })}>{r.paidCents ? "Agregar otro" : "Registrar pago"}</button> : null}
               </li>
             );
           })}
@@ -1036,19 +1038,33 @@ function RecurringForm({ onClose, onSaved }: { onClose: () => void; onSaved: () 
 // next month booked; to fix the current one, void it and register it by hand.
 function RecurringAdjust({ item, onClose, onSaved }: { item: Recurring; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const [f, setF] = useState({ amount: item.expectedCents != null ? String(item.expectedCents / 100) : "", auto: !!item.autoFrom });
+  const [f, setF] = useState({ amount: item.expectedCents != null ? String(item.expectedCents / 100) : "", auto: !!item.autoFrom, every: item.everyMonths });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    act(() => api(`/admin/finance/recurring/${item.id}`, { method: "PATCH", body: { expectedCents: centsOrNull(f.amount), auto: f.auto } }), "Gasto fijo actualizado", onSaved);
+    act(() => api(`/admin/finance/recurring/${item.id}`, { method: "PATCH", body: { expectedCents: centsOrNull(f.amount), auto: f.auto, ...(f.every !== item.everyMonths ? { everyMonths: f.every } : {}) } }), "Gasto fijo actualizado", onSaved);
   };
   return (
     <Modal title={item.name} onClose={onClose}>
       <form className="product-form" onSubmit={submit}>
         <label><span className="tag">Monto mensual</span><input inputMode="decimal" placeholder="$" required={f.auto} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
-        <label className="check"><input type="checkbox" checked={f.auto} onChange={(e) => setF({ ...f, auto: e.target.checked })} /><span>Siempre es el mismo monto: registrarlo solo cada mes</span></label>
+        <div className="seg" role="radiogroup" aria-label="Cada cuánto llega">
+          {[1, 2].map((n) => <button key={n} type="button" role="radio" aria-checked={f.every === n} className={f.every === n ? "on" : ""} onClick={() => setF({ ...f, every: n })}>{EVERY[n]}</button>)}
+        </div>
+        <label className="check"><input type="checkbox" checked={f.auto} onChange={(e) => setF({ ...f, auto: e.target.checked })} /><span>Siempre es el mismo monto: registrarlo solo</span></label>
+        {f.every > 1 && f.every !== item.everyMonths ? <p className="muted hint">El ciclo cuenta desde el último mes en que se pagó.</p> : null}
         <p className="muted hint">{f.auto ? "Se registra solo al empezar cada mes. Si un mes no se pagó, anúlalo en Movimientos. Un monto nuevo aplica del siguiente mes en adelante." : "Cada mes aparece como pendiente hasta que registres el pago con el monto real (por ejemplo, la luz)."}</p>
         <button type="submit" className="primary">Guardar</button>
       </form>
     </Modal>
   );
+}
+
+const EVERY: Record<number, string> = { 1: "Mensual", 2: "Bimestral" };
+// First month after `month` in which an every-N-months cost is due again.
+function nextDue(month: string, r: Recurring) {
+  const idx = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
+  const base = idx(r.cycleFrom ?? month);
+  let i = idx(month) + 1;
+  while (((i - base) % r.everyMonths + r.everyMonths) % r.everyMonths !== 0) i++;
+  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
 }

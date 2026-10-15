@@ -164,6 +164,7 @@ export const ERROR_TEXT: Record<string, string> = {
   date_in_future: "La fecha y hora no pueden ser en el futuro.",
   invalid_time: "Revisa la hora.",
   free_sale_payment: "Una venta gratis (premio) no tiene método de pago.",
+  invalid_every_months: "Elige cada cuánto llega.",
   auto_needs_amount: "Para registrarlo solo cada mes, pon el monto.",
   kind_locked: "Este producto ya tiene ventas: solo administración puede cambiar su tipo.",
   invalid_category: "Elige si es smoothie o producto de tienda.",

@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { isDate, localToday, tz } from "./util";
-import { autoExpenses, OWED_SQL, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
+import { autoExpenses, dueIn, OWED_SQL, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
 import { STAMPS_PER_REWARD } from "./rules";
 
 // Reception's day (today's classes, by timetable) and the home page with alerts.
@@ -95,8 +95,8 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
           db.prepare(`SELECT name, owed FROM (SELECT t.name, ${OWED_SQL} AS owed FROM teachers t WHERE t.active = 1) WHERE owed > 0 ORDER BY owed DESC`),
           db.prepare(
             `SELECT r.name, (SELECT amount_cents FROM expenses e WHERE e.recurring_id = r.id AND e.voided_at IS NULL ORDER BY e.period DESC LIMIT 1) AS lastCents
-             FROM recurring_expenses r WHERE r.active = 1
-               AND NOT EXISTS (SELECT 1 FROM expenses e WHERE e.recurring_id = r.id AND e.period = ? AND e.voided_at IS NULL)
+             FROM recurring_expenses r WHERE r.active = 1 AND ${dueIn("?1")}
+               AND NOT EXISTS (SELECT 1 FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL)
              ORDER BY r.name`,
           ).bind(month),
           // Platforms that paid two months ago but have nothing for last month yet.
