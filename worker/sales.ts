@@ -5,7 +5,7 @@ import { balanceOf, customerByPublicId, now } from "./db";
 import { memberView } from "./members";
 import { PRODUCT_SELECT, type ProductRow } from "./products";
 import { isEventId, STAMPS_PER_REWARD } from "./rules";
-import { isDate, localToday, tz } from "./util";
+import { isDate, localToday, offsetHours, tz } from "./util";
 
 const MAX_LINES = 20;
 const MAX_QTY = 50;
@@ -24,6 +24,7 @@ interface SaleRow {
   customer_name: string | null;
   staff_name: string | null;
   items: string | null;
+  edits: number;
 }
 
 const SALE_SELECT = `
@@ -32,7 +33,8 @@ const SALE_SELECT = `
          COALESCE(st.first_name, st.email) AS staff_name,
          (SELECT json_group_array(json_object('name', i.name, 'qty', i.qty, 'category', i.category,
                    'unitPriceCents', i.unit_price_cents, 'isReward', i.is_reward))
-            FROM sale_items i WHERE i.sale_id = s.id) AS items
+            FROM sale_items i WHERE i.sale_id = s.id) AS items,
+         (SELECT COUNT(*) FROM sale_changes x WHERE x.sale_id = s.id) AS edits
   FROM sales s
   LEFT JOIN users cu ON cu.id = s.customer_id
   JOIN users st ON st.id = s.staff_id`;
@@ -47,6 +49,7 @@ export const saleView = (s: SaleRow) => ({
   createdAt: s.created_at,
   voidedAt: s.voided_at,
   voidReason: s.void_reason,
+  edited: s.edits > 0,
   items: (s.items ? JSON.parse(s.items) : []).map((i: { isReward: number }) => ({ ...i, isReward: i.isReward === 1 })),
 });
 
@@ -241,6 +244,65 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
     }
     await db.batch(stmts);
     return c.json({ sale: await loadSale(c.env, sale.id) });
+  });
+
+  // Admin correction of a recorded sale: when it happened (local date and time)
+  // and how it was paid. Items, prices and customer are not edited here: those
+  // change stamps and stock, so the path is void + record again.
+  app.patch("/admin/sales/:id", requireRole("admin"), async (c) => {
+    const user = c.get("user");
+    const b = await c.req.json<{ date?: string; time?: string; paymentMethod?: string }>();
+    const sale = await c.env.DB.prepare("SELECT id, created_at, payment_method, voided_at FROM sales WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<{ id: string; created_at: string; payment_method: string; voided_at: string | null }>();
+    if (!sale) return c.json({ error: "sale_not_found" }, 404);
+    if (sale.voided_at) return c.json({ error: "already_voided" }, 409);
+
+    const shift = offsetHours(c.env) * 3_600_000;
+    const local = new Date(Date.parse(sale.created_at) + shift).toISOString(); // studio wall clock, written as if UTC
+    const date = b.date ?? local.slice(0, 10);
+    const time = b.time ?? local.slice(11, 16);
+    if (!isDate(date)) return c.json({ error: "invalid_date" }, 400);
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return c.json({ error: "invalid_time" }, 400);
+    // Keep the original seconds so two sales of the same minute keep their order.
+    const at = new Date(Date.parse(`${date}T${time}:${local.slice(17)}`) - shift).toISOString();
+    if (Date.parse(at) > Date.now()) return c.json({ error: "date_in_future" }, 400);
+
+    let payment = sale.payment_method;
+    if (b.paymentMethod !== undefined && b.paymentMethod !== payment) {
+      if (sale.payment_method === "free") return c.json({ error: "free_sale_payment" }, 400);
+      if (b.paymentMethod !== "card" && b.paymentMethod !== "cash") return c.json({ error: "payment_required" }, 400);
+      payment = b.paymentMethod;
+    }
+
+    const db = c.env.DB;
+    const stamp = now();
+    const stmts = [];
+    const log = (field: string, from: string, to: string) =>
+      db.prepare("INSERT INTO sale_changes (id, sale_id, field, old_value, new_value, staff_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), sale.id, field, from, to, user.id, stamp);
+    if (at !== sale.created_at) {
+      stmts.push(
+        db.prepare("UPDATE sales SET created_at = ? WHERE id = ?").bind(at, sale.id),
+        // The stamps and stock it moved happened "at the sale", so they move with it.
+        db.prepare("UPDATE stamp_events SET created_at = ? WHERE sale_id = ? AND kind IN ('stamp', 'redeem')").bind(at, sale.id),
+        db.prepare("UPDATE inventory_movements SET created_at = ? WHERE sale_id = ? AND kind = 'sale'").bind(at, sale.id),
+        log("created_at", sale.created_at, at),
+      );
+    }
+    if (payment !== sale.payment_method) {
+      stmts.push(db.prepare("UPDATE sales SET payment_method = ? WHERE id = ?").bind(payment, sale.id), log("payment_method", sale.payment_method, payment));
+    }
+    if (stmts.length) await db.batch(stmts);
+    return c.json({ sale: await loadSale(c.env, sale.id), date });
+  });
+
+  app.get("/admin/sales/:id/changes", requireRole("admin"), async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT x.field, x.old_value AS oldValue, x.new_value AS newValue, x.created_at AS createdAt, COALESCE(u.first_name, u.email) AS staffName
+       FROM sale_changes x JOIN users u ON u.id = x.staff_id WHERE x.sale_id = ? ORDER BY x.created_at DESC`,
+    ).bind(c.req.param("id")).all();
+    return c.json({ changes: results });
   });
 }
 

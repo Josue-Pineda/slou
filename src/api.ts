@@ -70,6 +70,7 @@ export interface Sale {
   createdAt: string;
   voidedAt: string | null;
   voidReason: string | null;
+  edited?: boolean;
   items: SaleItem[];
 }
 
@@ -160,6 +161,9 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_concept: "Escribe el concepto del gasto.",
   recurring_exists: "Ya existe ese gasto fijo.",
   kind_required: "Elige si es smoothie o producto de tienda.",
+  date_in_future: "La fecha y hora no pueden ser en el futuro.",
+  invalid_time: "Revisa la hora.",
+  free_sale_payment: "Una venta gratis (premio) no tiene método de pago.",
   kind_locked: "Este producto ya tiene ventas: solo administración puede cambiar su tipo.",
   invalid_category: "Elige si es smoothie o producto de tienda.",
   empty_import: "El archivo no tiene filas.",

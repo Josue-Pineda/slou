@@ -541,3 +541,8 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .product-form div.warn p { margin: 0; }
 .product-form label.check { flex-direction: row; align-items: center; gap: 10px; font-size: 15px; min-height: 44px; }
 .product-form label.check input { width: 22px; height: 22px; accent-color: var(--ink); flex: none; }
+.sale-actions { display: inline-flex; gap: 12px; }
+.chip.edited { background: var(--soft, #f3ece4); color: var(--muted); }
+.quick-dates { display: flex; gap: 8px; }
+.quick-dates .chip { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); cursor: pointer; }
+.quick-dates .chip.on { background: var(--ink); color: var(--page); }

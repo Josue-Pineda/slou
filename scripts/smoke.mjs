@@ -164,6 +164,21 @@ check("day close sums cash and card", day.body?.totals?.cashCents >= 17000 + 450
 const otherDay = await staff("GET", "/staff/sales?date=2020-01-01");
 check("reception sees only today", otherDay.status === 403, otherDay);
 
+// ---------- admin edits a sale's date and payment ----------
+const late = await sell(staff, { items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" });
+const lateId = late.body?.sale?.id;
+const yIso = new Date(Date.now() - 30 * 3_600_000).toISOString().slice(0, 10); // studio's yesterday (UTC-6)
+check("reception cannot edit a sale", (await staff("PATCH", `/admin/sales/${lateId}`, { date: yIso })).status === 403);
+check("a sale cannot move to the future", (await admin("PATCH", `/admin/sales/${lateId}`, { date: "2999-01-01" })).body?.error === "date_in_future");
+const moved = await admin("PATCH", `/admin/sales/${lateId}`, { date: yIso, time: "09:30", paymentMethod: "card" });
+check("admin moves the sale to yesterday 09:30 and fixes the payment", moved.status === 200 && moved.body?.date === yIso && moved.body.sale?.paymentMethod === "card" && moved.body.sale.edited === true
+  && new Date(Date.parse(moved.body.sale.createdAt) - 6 * 3_600_000).toISOString().slice(11, 16) === "09:30", moved.body);
+const yDay = await admin("GET", `/staff/sales?date=${yIso}`);
+const tDay = await admin("GET", "/staff/sales");
+check("the sale now shows in yesterday's close, not today's", yDay.body?.sales?.some((x) => x.id === lateId) && !tDay.body?.sales?.some((x) => x.id === lateId));
+const saleLog = await admin("GET", `/admin/sales/${lateId}/changes`);
+check("both corrections are in the sale's history", saleLog.body?.changes?.length === 2 && saleLog.body.changes.every((x) => x.staffName), saleLog.body);
+
 // ---------- stock admin ----------
 const restock = await admin("POST", `/staff/catalog/${playera.id}/stock`, { movementId: id(), qty: 10, kind: "restock" });
 check("restock adds units", restock.body?.product?.stock === 13, restock.body);

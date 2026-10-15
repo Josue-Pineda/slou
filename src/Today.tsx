@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, errorText, itemsSummary, mxn, PAYMENT_LABEL, timeOf, type Sale, type User } from "./api";
-import { Empty, Loading, staffNav, useToast, WorkBar } from "./ui";
+import { api, dateOf, errorText, itemsSummary, mxn, PAYMENT_LABEL, timeOf, type Sale, type User } from "./api";
+import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 
 interface DayClose {
   date: string;
@@ -22,6 +22,7 @@ export default function Today({ user, onLogout }: { user: User; onLogout: () => 
   const [error, setError] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [editing, setEditing] = useState<Sale | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -72,6 +73,7 @@ export default function Today({ user, onLogout }: { user: User; onLogout: () => 
                 <span className="muted">{s.customerName || "Sin tarjeta"} · {s.staffName}{s.voidedAt ? ` · Cancelada: ${s.voidReason}` : ""}</span>
               </span>
               <span className={`chip pay-${s.paymentMethod}`}>{PAYMENT_LABEL[s.paymentMethod]}</span>
+              {s.edited ? <span className="chip edited" title="Corregida por administración">Editada</span> : null}
               <span className="sale-total">{mxn(s.totalCents)}</span>
               {!s.voidedAt ? (
                 voiding === s.id ? (
@@ -81,13 +83,99 @@ export default function Today({ user, onLogout }: { user: User; onLogout: () => 
                     <button type="button" className="link" onClick={() => setVoiding(null)}>No</button>
                   </form>
                 ) : (
-                  <button className="link small" onClick={() => { setVoiding(s.id); setReason(""); }}>Cancelar</button>
+                  <span className="sale-actions">
+                    {isAdmin ? <button className="link small" onClick={() => setEditing(s)}>Editar</button> : null}
+                    <button className="link small" onClick={() => { setVoiding(s.id); setReason(""); }}>Cancelar</button>
+                  </span>
                 )
               ) : null}
             </li>
           ))}
         </ul>
       ) : null}
+      {editing ? (
+        <EditSale
+          sale={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(newDate) => {
+            setEditing(null);
+            if (newDate !== date) {
+              toast(`Venta movida al ${new Date(`${newDate}T12:00:00`).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" })}`, "ok", { label: "Ver ese día", run: () => setDate(newDate) });
+            } else toast("Venta corregida");
+            load();
+          }}
+        />
+      ) : null}
     </main>
+  );
+}
+
+const localParts = (iso: string) => {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: `${p(d.getHours())}:${p(d.getMinutes())}` };
+};
+const yesterday = () => {
+  const d = new Date(Date.now() - 86_400_000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+interface SaleChange { field: string; oldValue: string; newValue: string; createdAt: string; staffName: string }
+
+// Admin correction: when the sale happened and how it was paid. Items and
+// customer stay as recorded; for those, cancel and record it again.
+function EditSale({ sale, onClose, onSaved }: { sale: Sale; onClose: () => void; onSaved: (date: string) => void }) {
+  const toast = useToast();
+  const start = localParts(sale.createdAt);
+  const [f, setF] = useState({ ...start, payment: sale.paymentMethod });
+  const [changes, setChanges] = useState<SaleChange[]>([]);
+  useEffect(() => {
+    if (sale.edited) api<{ changes: SaleChange[] }>(`/admin/sales/${sale.id}/changes`).then((r) => setChanges(r.changes)).catch(() => {});
+  }, [sale]);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const r = await api<{ date: string }>(`/admin/sales/${sale.id}`, {
+        method: "PATCH",
+        body: { date: f.date, time: f.time, ...(sale.paymentMethod !== "free" ? { paymentMethod: f.payment } : {}) },
+      });
+      onSaved(r.date);
+    } catch (err) {
+      toast(errorText(err), "error");
+    }
+  };
+  const show = (c: SaleChange, v: string) => (c.field === "payment_method" ? PAYMENT_LABEL[v as Sale["paymentMethod"]] ?? v : `${dateOf(v)} ${timeOf(v)}`);
+  return (
+    <Modal title="Editar venta" onClose={onClose}>
+      <p className="muted">{itemsSummary(sale.items)} · {mxn(sale.totalCents)} · {sale.customerName || "Sin tarjeta"}</p>
+      <form className="product-form" onSubmit={save}>
+        <div className="quick-dates">
+          <button type="button" className={f.date === yesterday() ? "chip on" : "chip"} onClick={() => setF({ ...f, date: yesterday() })}>Fue ayer</button>
+        </div>
+        <div className="form-row">
+          <label><span className="tag">Fecha</span><input type="date" required max={todayLocal()} value={f.date} onChange={(e) => e.target.value && setF({ ...f, date: e.target.value })} /></label>
+          <label><span className="tag">Hora</span><input type="time" required value={f.time} onChange={(e) => e.target.value && setF({ ...f, time: e.target.value })} /></label>
+        </div>
+        {sale.paymentMethod !== "free" ? (
+          <div className="seg" role="radiogroup" aria-label="Método de pago">
+            {(["cash", "card"] as const).map((m) => (
+              <button key={m} type="button" role="radio" aria-checked={f.payment === m} className={f.payment === m ? "on" : ""} onClick={() => setF({ ...f, payment: m })}>{PAYMENT_LABEL[m]}</button>
+            ))}
+          </div>
+        ) : null}
+        <p className="muted hint">Los sellos e inventario de esta venta se mueven a la nueva fecha. Para cambiar productos o clienta, cancela la venta y regístrala de nuevo.</p>
+        <button type="submit" className="primary" disabled={f.date === start.date && f.time === start.time && f.payment === sale.paymentMethod}>Guardar cambios</button>
+      </form>
+      {changes.length ? (
+        <>
+          <h3 className="tag section-title">Historial</h3>
+          <ul className="changes">
+            {changes.map((c, i) => (
+              <li key={i}><strong>{c.field === "payment_method" ? "Pago" : "Fecha"}</strong>: {show(c, c.oldValue)} → {show(c, c.newValue)} <span className="muted">· {c.staffName}, {dateOf(c.createdAt)}</span></li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </Modal>
   );
 }
