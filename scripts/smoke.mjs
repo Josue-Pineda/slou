@@ -315,6 +315,32 @@ check("statement: teachers by payments, fixed and variable apart", sum?.expenses
 check("statement: result and trend agree", sum?.result === 144000 + 160000 - (50000 + 3800000 + 24326) && sum.trend.at(-1).result === sum.result && sum.trend.length === 12, { result: sum?.result, last: sum?.trend?.at(-1) });
 check("statement: money out by account", sum?.paidFrom?.find((a) => a.account === `Montse ${run}`)?.cents === 24326, sum?.paidFrom);
 
+// ---------- timetable & reception's day ----------
+const todayIso = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 10); // studio local day (UTC-6)
+const weekday = ((new Date(`${todayIso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+const slotTime = `0${Math.floor(Math.random() * 5)}:${String(Math.floor(Math.random() * 60)).padStart(2, "0")}`; // early morning: already past
+check("reception cannot edit the timetable", (await staff("POST", "/admin/finance/schedule", { teacherId: meli, weekdays: [weekday], time: slotTime })).status === 403);
+const sch = await admin("POST", "/admin/finance/schedule", { teacherId: meli, weekdays: [weekday, weekday === 7 ? 1 : weekday + 1], time: slotTime });
+check("timetable slot added for two days at once", sch.status === 200, sch.body);
+const dayView = await staff("GET", "/staff/classes/day");
+const slot = dayView.body?.slots?.find((x) => x.teacherId === meli && x.time === slotTime);
+check("reception sees today's slot, unrecorded", slot && slot.classId === null, dayView.body?.slots?.slice(0, 3));
+const homeBefore = await staff("GET", "/staff/home");
+check("home flags the slot as overdue for reception, with no finance block", homeBefore.body?.classes?.overdue >= 1 && homeBefore.body.finance === null && homeBefore.body.alerts.some((a) => a.href === "/staff/clases"), homeBefore.body);
+const rec1 = await staff("POST", "/staff/classes", { scheduleId: slot.slotId, teacherId: meli, date: todayIso, people: 3 });
+check("reception records a class without seeing its pay", rec1.status === 200 && rec1.body?.id && !("payCents" in rec1.body), rec1.body);
+check("the same slot cannot be recorded twice", (await staff("POST", "/staff/classes", { scheduleId: slot.slotId, teacherId: meli, date: todayIso, people: 3 })).body?.error === "class_already_recorded");
+const after = (await staff("GET", "/staff/classes/day")).body?.slots?.find((x) => x.slotId === slot.slotId);
+check("the slot shows as recorded with its head count", after?.classId === rec1.body.id && after.people === 3, after);
+check("reception can undo its own class", (await staff("POST", `/staff/classes/${rec1.body.id}/void`)).status === 200 && (await staff("POST", `/staff/classes/${rec1.body.id}/restore`)).status === 200);
+const adminHome = await admin("GET", "/staff/home");
+check("admin home carries the month and pending alerts", adminHome.body?.finance && typeof adminHome.body.finance.result === "number" && Array.isArray(adminHome.body.alerts), adminHome.body?.finance);
+const slots = (await admin("GET", "/admin/finance/schedule")).body?.slots?.filter((x) => x.teacherId === meli) ?? [];
+await admin("POST", `/admin/finance/schedule/${slots[0].id}/remove`);
+check("removing a slot keeps it gone from the timetable", (await admin("GET", "/admin/finance/schedule")).body?.slots?.filter((x) => x.teacherId === meli).length === slots.length - 1);
+const restoredPay = await admin("POST", `/admin/finance/payments/${pay.body.id}/void`);
+check("voided payments can be restored (Deshacer)", restoredPay.status === 200 && (await admin("POST", `/admin/finance/payments/${pay.body.id}/restore`)).status === 200);
+
 // ---------- recovery & account ----------
 const rec = await staff("POST", "/staff/recovery", { publicId: anaUser.publicId });
 const token = rec.body?.url?.split("#")[1];

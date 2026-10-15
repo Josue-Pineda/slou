@@ -42,7 +42,7 @@ export default function Dashboard({ user, onLogout }: { user: User; onLogout: ()
     <main className="work">
       <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
       <div className="page-head">
-        <h1>Dashboard</h1>
+        <h1>Estadísticas de ventas</h1>
         <div className="seg compact" role="radiogroup" aria-label="Periodo">
           {[7, 30, 90].map((n) => (
             <button key={n} role="radio" aria-checked={days === n} className={days === n ? "on" : ""} onClick={() => setDays(n)}>{n} días</button>

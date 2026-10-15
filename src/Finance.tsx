@@ -63,6 +63,21 @@ function useLoad<T>(path: string | null) {
   return { data, error, reload: load };
 }
 
+// Voids a row right away and offers "Deshacer" instead of asking first:
+// faster on the iPad, and a slip of the finger costs one tap to fix.
+function useVoid() {
+  const toast = useToast();
+  return async (base: string, label: string, reload: () => void) => {
+    try {
+      await api(`${base}/void`, { method: "POST" });
+      reload();
+      toast(label, "ok", { label: "Deshacer", run: () => api(`${base}/restore`, { method: "POST" }).then(reload).catch((e) => toast(errorText(e), "error")) });
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  };
+}
+
 // Runs a write, toasts, and reloads; errors stay in a toast.
 function useAction() {
   const toast = useToast();
@@ -267,11 +282,11 @@ const tierText = (tiers: Tier[]) =>
   }).join(" · ");
 
 function Teachers({ month }: { month: string }) {
-  const act = useAction();
+  const voidRow = useVoid();
   const t = useLoad<{ teachers: Teacher[]; tiers: Tier[]; accounts: string[] }>(`/admin/finance/teachers?month=${month}`);
   const k = useLoad<{ classes: ClassRow[] }>(`/admin/finance/classes?month=${month}`);
   const p = useLoad<{ payments: PaymentRow[] }>(`/admin/finance/payments?month=${month}`);
-  const [modal, setModal] = useState<null | { kind: "class" | "pay" | "teacher" | "tiers"; teacher?: Teacher }>(null);
+  const [modal, setModal] = useState<null | { kind: "class" | "pay" | "teacher" | "tiers" | "schedule"; teacher?: Teacher }>(null);
   const reload = () => { t.reload(); k.reload(); p.reload(); };
 
   if (t.error) return <p className="error">{t.error}</p>;
@@ -286,6 +301,7 @@ function Teachers({ month }: { month: string }) {
         <button className="primary" onClick={() => setModal({ kind: "class" })} disabled={!active.length}>Registrar clase</button>
         <button onClick={() => setModal({ kind: "pay" })} disabled={!active.length}>Registrar pago</button>
         <button className="ghost small" onClick={() => setModal({ kind: "teacher" })}>Agregar maestra</button>
+        <button onClick={() => setModal({ kind: "schedule" })} disabled={!active.length}>Horario semanal</button>
         <button className="ghost small" onClick={() => setModal({ kind: "tiers" })}>Tarifa por asistencia</button>
       </div>
 
@@ -339,7 +355,7 @@ function Teachers({ month }: { month: string }) {
                   <tr key={r.id} className={r.voidedAt ? "voided" : ""}>
                     <td>{dayLabel(r.date)}</td><td>{r.time ?? "—"}</td><td>{r.teacher}</td>
                     <td className="num">{r.people ?? "—"}</td><td className="num">{money(r.payCents)}</td>
-                    <td>{r.voidedAt ? <span className="muted">Anulada</span> : <button className="link" onClick={() => confirm(`¿Anular la clase de ${r.teacher} del ${dayLabel(r.date)}?`) && act(() => api(`/admin/finance/classes/${r.id}/void`, { method: "POST" }), "Clase anulada", reload)}>Anular</button>}</td>
+                    <td>{r.voidedAt ? <span className="muted">Anulada</span> : <button className="link" onClick={() => voidRow(`/admin/finance/classes/${r.id}`, "Clase anulada", reload)}>Anular</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -359,7 +375,7 @@ function Teachers({ month }: { month: string }) {
                   <tr key={r.id} className={r.voidedAt ? "voided" : ""}>
                     <td>{dayLabel(r.date)}</td><td>{r.teacher}{r.note ? <span className="muted block">{r.note}</span> : null}</td>
                     <td className="num">{money(r.amountCents)}</td><td>{METHOD[r.method]}</td><td>{r.paidFrom}</td>
-                    <td>{r.voidedAt ? <span className="muted">Anulado</span> : <button className="link" onClick={() => confirm(`¿Anular el pago de ${money(r.amountCents)} a ${r.teacher}?`) && act(() => api(`/admin/finance/payments/${r.id}/void`, { method: "POST" }), "Pago anulado", reload)}>Anular</button>}</td>
+                    <td>{r.voidedAt ? <span className="muted">Anulado</span> : <button className="link" onClick={() => voidRow(`/admin/finance/payments/${r.id}`, "Pago anulado", reload)}>Anular</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -371,6 +387,7 @@ function Teachers({ month }: { month: string }) {
       {modal?.kind === "class" ? <ClassForm month={month} teachers={active} tiers={t.data.tiers} initial={modal.teacher} onClose={() => setModal(null)} onSaved={reload} /> : null}
       {modal?.kind === "pay" ? <PayForm month={month} teachers={active} accounts={t.data.accounts} initial={modal.teacher} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
       {modal?.kind === "teacher" ? <TeacherForm teacher={modal.teacher} tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
+      {modal?.kind === "schedule" ? <ScheduleForm teachers={active} onClose={() => setModal(null)} /> : null}
       {modal?.kind === "tiers" ? <TiersForm tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
     </>
   );
@@ -502,6 +519,64 @@ function TeacherForm({ teacher, tiers, onClose, onSaved }: { teacher?: Teacher; 
   );
 }
 
+const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+interface ScheduleSlot { id: string; teacherId: string; teacher: string; weekday: number; time: string }
+const ampm = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
+
+// The weekly timetable that turns into "Clases de hoy" for reception.
+function ScheduleForm({ teachers, onClose }: { teachers: Teacher[]; onClose: () => void }) {
+  const act = useAction();
+  const voidSlot = useAction();
+  const { data, reload } = useLoad<{ slots: ScheduleSlot[] }>("/admin/finance/schedule");
+  const [f, setF] = useState({ teacherId: teachers[0]?.id ?? "", days: [] as number[], time: "" });
+  const toggle = (d: number) => setF({ ...f, days: f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d] });
+  const add = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!f.days.length) return;
+    act(() => api("/admin/finance/schedule", { method: "POST", body: { teacherId: f.teacherId, weekdays: f.days, time: f.time } }), "Agregado al horario", () => { setF({ ...f, time: "" }); reload(); });
+  };
+  return (
+    <Modal title="Horario semanal" onClose={onClose}>
+      <form className="product-form schedule-add" onSubmit={add}>
+        <div className="form-row">
+          <label><span className="tag">Maestra</span>
+            <select value={f.teacherId} onChange={(e) => setF({ ...f, teacherId: e.target.value })}>{teachers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+          </label>
+          <label><span className="tag">Hora</span><input type="time" required step={900} value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} /></label>
+        </div>
+        <div>
+          <span className="tag">Días</span>
+          <div className="day-toggles" role="group" aria-label="Días">
+            {WEEKDAYS.map((w, i) => (
+              <button key={w} type="button" aria-pressed={f.days.includes(i + 1)} className={f.days.includes(i + 1) ? "chip on" : "chip"} onClick={() => toggle(i + 1)}>{w}</button>
+            ))}
+          </div>
+        </div>
+        <button type="submit" className="primary" disabled={!f.days.length || !f.time}>Agregar</button>
+      </form>
+      {!data ? <Loading /> : (
+        <div className="week">
+          {WEEKDAYS.map((w, i) => {
+            const slots = data.slots.filter((x) => x.weekday === i + 1);
+            return (
+              <div key={w} className="week-day">
+                <h3 className="tag">{w}</h3>
+                {slots.length ? slots.map((x) => (
+                  <div key={x.id} className="week-slot">
+                    <span><strong>{ampm(x.time)}</strong> {x.teacher}</span>
+                    <button className="link" aria-label={`Quitar ${x.teacher} ${w} ${ampm(x.time)}`} onClick={() => voidSlot(() => api(`/admin/finance/schedule/${x.id}/remove`, { method: "POST" }), "Quitado del horario", reload)}>×</button>
+                  </div>
+                )) : <span className="muted small">—</span>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="muted hint">Recepción ve estas clases cada día en Mostrador → Clases y solo anota cuántas personas llegaron.</p>
+    </Modal>
+  );
+}
+
 function TiersForm({ tiers, onClose, onSaved }: { tiers: Tier[]; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
   const [rows, setRows] = useState(tiers.map((t) => ({ min: String(t.minPeople), rate: String(t.rateCents / 100) })));
@@ -532,7 +607,7 @@ interface Source { id: string; name: string; kind: "platform" | "other"; visitRa
 interface IncomeRow { id: string; sourceId: string; source: string; kind: string; period: string; receivedOn: string | null; amountCents: number; visits: number | null; note: string | null; voidedAt: string | null }
 
 function Income({ month }: { month: string }) {
-  const act = useAction();
+  const voidRow = useVoid();
   const { data, error, reload } = useLoad<{ sources: Source[]; entries: IncomeRow[]; previous: { sourceId: string; amountCents: number }[] }>(`/admin/finance/income?month=${month}`);
   const s = useLoad<SummaryData>(`/admin/finance/summary?month=${month}`);
   const [modal, setModal] = useState<null | { kind: "entry"; source?: Source } | { kind: "source" }>(null);
@@ -568,7 +643,7 @@ function Income({ month }: { month: string }) {
           const before = prev.get(x.id);
           const delta = cur && before ? Math.round(((cur.cents - before) / before) * 100) : null;
           return (
-            <button key={x.id} className={cur ? "panel source done" : "panel source"} onClick={() => setModal({ kind: "entry", source: x })}>
+            <button key={x.id} className={cur ? "panel source is-set" : "panel source"} onClick={() => setModal({ kind: "entry", source: x })}>
               <span className="tag">{x.name}{x.kind === "other" ? " · otro" : ""}</span>
               <strong>{cur ? money(cur.cents) : "Sin registrar"}</strong>
               <span className="muted">
@@ -592,7 +667,7 @@ function Income({ month }: { month: string }) {
                   <tr key={r.id} className={r.voidedAt ? "voided" : ""}>
                     <td>{r.source}{r.note ? <span className="muted block">{r.note}</span> : null}</td>
                     <td>{dayLabel(r.receivedOn)}</td><td className="num">{r.visits ?? "—"}</td><td className="num">{money(r.amountCents)}</td>
-                    <td>{r.voidedAt ? <span className="muted">Anulado</span> : <button className="link" onClick={() => confirm(`¿Anular ${money(r.amountCents)} de ${r.source}?`) && act(() => api(`/admin/finance/income/${r.id}/void`, { method: "POST" }), "Ingreso anulado", reload)}>Anular</button>}</td>
+                    <td>{r.voidedAt ? <span className="muted">Anulado</span> : <button className="link" onClick={() => voidRow(`/admin/finance/income/${r.id}`, "Ingreso anulado", reload)}>Anular</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -665,7 +740,7 @@ interface ExpenseRow { id: string; kind: "fixed" | "variable"; recurringId: stri
 const BASE_CATEGORIES = ["Insumos smoothies", "Tienda", "Limpieza", "Decoración", "Mantenimiento", "Publicidad", "Otros"];
 
 function Expenses({ month }: { month: string }) {
-  const act = useAction();
+  const voidRow = useVoid();
   const { data, error, reload } = useLoad<{ recurring: Recurring[]; entries: ExpenseRow[]; categories: string[]; accounts: string[] }>(`/admin/finance/expenses?month=${month}`);
   const [modal, setModal] = useState<null | { kind: "fixed"; item: Recurring } | { kind: "variable" } | { kind: "recurring" }>(null);
   if (error) return <p className="error">{error}</p>;
@@ -725,7 +800,7 @@ function Expenses({ month }: { month: string }) {
                   <tr key={r.id} className={r.voidedAt ? "voided" : ""}>
                     <td>{dayLabel(r.spentOn)}</td><td>{r.concept}{r.note ? <span className="muted block">{r.note}</span> : null}</td>
                     <td>{r.kind === "fixed" ? "Fijo" : r.category}</td><td className="num">{money(r.amountCents)}</td><td>{r.paidFrom}</td>
-                    <td>{r.voidedAt ? <span className="muted">Anulado</span> : <button className="link" onClick={() => confirm(`¿Anular ${r.concept} por ${money(r.amountCents)}?`) && act(() => api(`/admin/finance/expenses/${r.id}/void`, { method: "POST" }), "Gasto anulado", reload)}>Anular</button>}</td>
+                    <td>{r.voidedAt ? <span className="muted">Anulado</span> : <button className="link" onClick={() => voidRow(`/admin/finance/expenses/${r.id}`, "Gasto anulado", reload)}>Anular</button>}</td>
                   </tr>
                 ))}
               </tbody>

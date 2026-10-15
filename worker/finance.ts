@@ -40,9 +40,11 @@ const bad = (c: Ctx, error: string, status: 400 | 404 | 409 = 400) => c.json({ e
 interface TeacherRow { id: string; name: string; pay_scheme: (typeof SCHEMES)[number]; rate_cents: number | null; active: number; balance_from: string }
 
 // What each teacher is owed: classes minus payments, both from her balance_from day.
-const OWED_SQL = `
+export const OWED_SQL = `
   COALESCE((SELECT SUM(pay_cents) FROM teacher_classes k WHERE k.teacher_id = t.id AND k.voided_at IS NULL AND k.class_date >= t.balance_from), 0)
   - COALESCE((SELECT SUM(amount_cents) FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL AND p.paid_on >= t.balance_from), 0)`;
+
+export { isMonth, shiftMonth, weekOf };
 
 export function registerFinanceRoutes(app: Hono<AppEnv>) {
   const admin = requireRole("admin");
@@ -147,66 +149,52 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   });
 
   app.post("/admin/finance/classes", admin, async (c) => {
-    const b = await c.req.json<{ teacherId?: string; date?: string; time?: string; people?: number | null; note?: string }>();
-    const teacher = b.teacherId ? await c.env.DB.prepare("SELECT * FROM teachers WHERE id = ? AND active = 1").bind(b.teacherId).first<TeacherRow>() : null;
-    if (!teacher) return bad(c, "teacher_not_found", 404);
-    if (!isDate(b.date)) return bad(c, "invalid_date");
-    const time = optText(b.time, 10);
-    const people = b.people === undefined || b.people === null ? null : b.people;
-    if (people !== null && (!Number.isInteger(people) || people < 0 || people > 100)) return bad(c, "invalid_people");
-
-    let pay = 0;
-    if (teacher.pay_scheme === "per_class_tiered") {
-      if (people === null) return bad(c, "people_required");
-      const tier = await c.env.DB.prepare("SELECT rate_cents FROM pay_tiers WHERE min_people <= ? ORDER BY min_people DESC LIMIT 1")
-        .bind(people)
-        .first<{ rate_cents: number }>();
-      pay = tier?.rate_cents ?? 0;
-    } else if (teacher.pay_scheme === "per_class_flat") {
-      pay = teacher.rate_cents ?? 0;
-    } else {
-      // Weekly pay rides on the first class of the week; the others record 0.
-      const [mon, sun] = weekOf(b.date);
-      const already = await c.env.DB.prepare(
-        "SELECT 1 FROM teacher_classes WHERE teacher_id = ? AND voided_at IS NULL AND class_date BETWEEN ? AND ? AND pay_cents > 0 LIMIT 1",
-      )
-        .bind(teacher.id, mon, sun)
-        .first();
-      pay = already ? 0 : teacher.rate_cents ?? 0;
-    }
-    const id = crypto.randomUUID();
-    await c.env.DB.prepare(
-      `INSERT INTO teacher_classes (id, teacher_id, class_date, class_time, people, pay_cents, note, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-      .bind(id, teacher.id, b.date, time, people, pay, optText(b.note, 200), c.get("user").id, now())
-      .run();
-    return c.json({ id, payCents: pay });
+    const r = await recordClass(c, await c.req.json());
+    return "error" in r ? bad(c, r.error, r.status) : c.json(r);
   });
 
   app.post("/admin/finance/classes/:id/void", admin, async (c) => {
-    const k = await c.env.DB.prepare(
-      `SELECT k.id, k.teacher_id, k.class_date, k.pay_cents, t.pay_scheme FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
-       WHERE k.id = ? AND k.voided_at IS NULL`,
-    )
-      .bind(c.req.param("id"))
-      .first<{ id: string; teacher_id: string; class_date: string; pay_cents: number; pay_scheme: string }>();
-    if (!k) return bad(c, "not_found", 404);
+    const ok = await voidClass(c, c.req.param("id"), true);
+    return ok ? c.json({ ok: true }) : bad(c, "not_found", 404);
+  });
+
+  app.post("/admin/finance/classes/:id/restore", admin, async (c) => {
+    const ok = await restoreClass(c, c.req.param("id"), true);
+    return ok ? c.json({ ok: true }) : bad(c, "cannot_restore", 409);
+  });
+
+  // ---------- weekly timetable ----------
+
+  app.get("/admin/finance/schedule", admin, async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT s.id, s.teacher_id AS teacherId, t.name AS teacher, s.weekday, s.class_time AS time
+       FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id
+       WHERE s.active = 1 ORDER BY s.weekday, s.class_time, t.name`,
+    ).all();
+    return c.json({ slots: results });
+  });
+
+  app.post("/admin/finance/schedule", admin, async (c) => {
+    const b = await c.req.json<{ teacherId?: string; weekdays?: number[]; time?: string }>();
+    const teacher = b.teacherId ? await c.env.DB.prepare("SELECT id FROM teachers WHERE id = ? AND active = 1").bind(b.teacherId).first() : null;
+    if (!teacher) return bad(c, "teacher_not_found", 404);
+    const days = Array.isArray(b.weekdays) ? [...new Set(b.weekdays)] : [];
+    if (!days.length || days.some((d) => !Number.isInteger(d) || d < 1 || d > 7)) return bad(c, "invalid_weekday");
+    if (typeof b.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time)) return bad(c, "invalid_time");
     const db = c.env.DB;
-    const stmts = [db.prepare("UPDATE teacher_classes SET voided_at = ? WHERE id = ?").bind(now(), k.id)];
-    // A weekly teacher keeps her week if she taught another class in it: the pay moves there.
-    if (k.pay_scheme === "weekly_fixed" && k.pay_cents > 0) {
-      const [mon, sun] = weekOf(k.class_date);
-      stmts.push(
-        db.prepare(
-          `UPDATE teacher_classes SET pay_cents = ? WHERE id = (
-             SELECT id FROM teacher_classes WHERE teacher_id = ? AND voided_at IS NULL AND id <> ? AND class_date BETWEEN ? AND ?
-             ORDER BY class_date, created_at LIMIT 1)`,
-        ).bind(k.pay_cents, k.teacher_id, k.id, mon, sun),
-      );
-    }
-    await db.batch(stmts);
+    await db.batch(days.map((d) =>
+      db.prepare(
+        `INSERT INTO class_schedule (id, teacher_id, weekday, class_time, created_at)
+         SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM class_schedule WHERE active = 1 AND teacher_id = ? AND weekday = ? AND class_time = ?)`,
+      ).bind(crypto.randomUUID(), b.teacherId, d, b.time, now(), b.teacherId, d, b.time),
+    ));
     return c.json({ ok: true });
+  });
+
+  // Removing a slot keeps the classes already recorded from it.
+  app.post("/admin/finance/schedule/:id/remove", admin, async (c) => {
+    const res = await c.env.DB.prepare("UPDATE class_schedule SET active = 0 WHERE id = ? AND active = 1").bind(c.req.param("id")).run();
+    return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
   });
 
   // ---------- payments to teachers ----------
@@ -380,8 +368,15 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     return c.json({ ok: true });
   });
 
-  // Voiding works the same for every money table: the row stays, marked.
+  // Voiding works the same for every money table: the row stays, marked,
+  // so "Deshacer" can bring it back.
   const VOIDABLE: Record<string, string> = { payments: "teacher_payments", income: "income_entries", expenses: "expenses" };
+  app.post("/admin/finance/:table/:id/restore", admin, async (c) => {
+    const table = VOIDABLE[c.req.param("table")];
+    if (!table) return bad(c, "not_found", 404);
+    const res = await c.env.DB.prepare(`UPDATE ${table} SET voided_at = NULL WHERE id = ? AND voided_at IS NOT NULL`).bind(c.req.param("id")).run();
+    return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+  });
   app.post("/admin/finance/:table/:id/void", admin, async (c) => {
     const table = VOIDABLE[c.req.param("table")];
     if (!table) return bad(c, "not_found", 404);
@@ -489,3 +484,103 @@ function accountsQuery(c: Ctx) {
   );
 }
 const accountNames = (rows: unknown[]) => [STUDIO_ACCOUNT, ...(rows as { name: string }[]).map((r) => r.name).filter((n) => n !== STUDIO_ACCOUNT)];
+
+// ---------- classes, shared by admin (with pay) and reception (without) ----------
+
+type ClassInput = { teacherId?: string; date?: string; time?: string | null; people?: number | null; note?: string; scheduleId?: string | null };
+type ClassResult = { id: string; payCents: number } | { error: string; status: 400 | 404 | 409 };
+
+export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
+  const db = c.env.DB;
+  const teacher = b.teacherId ? await db.prepare("SELECT * FROM teachers WHERE id = ? AND active = 1").bind(b.teacherId).first<TeacherRow>() : null;
+  if (!teacher) return { error: "teacher_not_found", status: 404 };
+  if (!isDate(b.date)) return { error: "invalid_date", status: 400 };
+  let time = optText(b.time, 10);
+  if (b.scheduleId) {
+    const slot = await db.prepare("SELECT class_time FROM class_schedule WHERE id = ?").bind(b.scheduleId).first<{ class_time: string }>();
+    if (!slot) return { error: "slot_not_found", status: 404 };
+    time = time ?? slot.class_time;
+  }
+  const people = b.people === undefined || b.people === null ? null : b.people;
+  if (people !== null && (!Number.isInteger(people) || people < 0 || people > 100)) return { error: "invalid_people", status: 400 };
+
+  let pay = 0;
+  if (teacher.pay_scheme === "per_class_tiered") {
+    if (people === null) return { error: "people_required", status: 400 };
+    const tier = await db.prepare("SELECT rate_cents FROM pay_tiers WHERE min_people <= ? ORDER BY min_people DESC LIMIT 1").bind(people).first<{ rate_cents: number }>();
+    pay = tier?.rate_cents ?? 0;
+  } else if (teacher.pay_scheme === "per_class_flat") {
+    pay = teacher.rate_cents ?? 0;
+  } else {
+    // Weekly pay rides on the first class of the week; the others record 0.
+    const [mon, sun] = weekOf(b.date);
+    const already = await db.prepare(
+      "SELECT 1 FROM teacher_classes WHERE teacher_id = ? AND voided_at IS NULL AND class_date BETWEEN ? AND ? AND pay_cents > 0 LIMIT 1",
+    ).bind(teacher.id, mon, sun).first();
+    pay = already ? 0 : teacher.rate_cents ?? 0;
+  }
+  const id = crypto.randomUUID();
+  try {
+    await db.prepare(
+      `INSERT INTO teacher_classes (id, teacher_id, class_date, class_time, people, pay_cents, note, schedule_id, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, teacher.id, b.date, time, people, pay, optText(b.note, 200), b.scheduleId ?? null, c.get("user").id, now()).run();
+  } catch (e) {
+    // The slot already has a live record for that day (double tap, two iPads).
+    if (/UNIQUE/i.test(String(e))) return { error: "class_already_recorded", status: 409 };
+    throw e;
+  }
+  return { id, payCents: pay };
+}
+
+// Reception may only undo what it recorded in the last 12 hours; admins anything.
+const RECENT_HOURS = 12;
+const editableBy = (isAdmin: boolean, col = "created_at") => (isAdmin ? "1" : `${col} > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${RECENT_HOURS} hours')`);
+
+export async function voidClass(c: Ctx, id: string, isAdmin: boolean) {
+  const db = c.env.DB;
+  const k = await db.prepare(
+    `SELECT k.id, k.teacher_id, k.class_date, k.pay_cents, t.pay_scheme FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
+     WHERE k.id = ? AND k.voided_at IS NULL AND ${editableBy(isAdmin, "k.created_at")}`,
+  ).bind(id).first<{ id: string; teacher_id: string; class_date: string; pay_cents: number; pay_scheme: string }>();
+  if (!k) return false;
+  const stmts = [db.prepare("UPDATE teacher_classes SET voided_at = ? WHERE id = ?").bind(now(), k.id)];
+  // A weekly teacher keeps her week if she taught another class in it: the pay moves there.
+  if (k.pay_scheme === "weekly_fixed" && k.pay_cents > 0) {
+    const [mon, sun] = weekOf(k.class_date);
+    stmts.push(
+      db.prepare(
+        `UPDATE teacher_classes SET pay_cents = ? WHERE id = (
+           SELECT id FROM teacher_classes WHERE teacher_id = ? AND voided_at IS NULL AND id <> ? AND class_date BETWEEN ? AND ?
+           ORDER BY class_date, created_at LIMIT 1)`,
+      ).bind(k.pay_cents, k.teacher_id, k.id, mon, sun),
+      // The voided row gives its pay away, so restoring it later cannot pay the week twice.
+      db.prepare("UPDATE teacher_classes SET pay_cents = 0 WHERE id = ? AND EXISTS (SELECT 1 FROM teacher_classes WHERE teacher_id = ? AND voided_at IS NULL AND class_date BETWEEN ? AND ? AND pay_cents > 0)")
+        .bind(k.id, k.teacher_id, mon, sun),
+    );
+  }
+  await db.batch(stmts);
+  return true;
+}
+
+export async function restoreClass(c: Ctx, id: string, isAdmin: boolean) {
+  const db = c.env.DB;
+  const k = await db.prepare("SELECT teacher_id, class_date FROM teacher_classes WHERE id = ?").bind(id).first<{ teacher_id: string; class_date: string }>();
+  if (!k) return false;
+  const [mon, sun] = weekOf(k.class_date);
+  try {
+    const [res] = await db.batch([
+      db.prepare(`UPDATE teacher_classes SET voided_at = NULL WHERE id = ? AND voided_at IS NOT NULL AND ${editableBy(isAdmin)}`).bind(id),
+      // If the week got paid through another class meanwhile, this one comes back at 0.
+      db.prepare(
+        `UPDATE teacher_classes SET pay_cents = 0 WHERE id = ?1 AND pay_cents > 0
+           AND (SELECT pay_scheme FROM teachers WHERE id = ?2) = 'weekly_fixed'
+           AND EXISTS (SELECT 1 FROM teacher_classes WHERE teacher_id = ?2 AND id <> ?1 AND voided_at IS NULL AND pay_cents > 0 AND class_date BETWEEN ?3 AND ?4)`,
+      ).bind(id, k.teacher_id, mon, sun),
+    ]);
+    return res.meta.changes > 0;
+  } catch (e) {
+    if (/UNIQUE/i.test(String(e))) return false; // the slot was recorded again meanwhile
+    throw e;
+  }
+}

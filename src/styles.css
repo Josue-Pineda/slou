@@ -387,7 +387,7 @@ tr.voided td:last-child { text-decoration: none; }
 .owed strong { font-size: 18px; }
 .source { text-align: left; cursor: pointer; gap: 6px; font: inherit; color: inherit; }
 .source strong { font-size: 22px; }
-.source:not(.done) strong { color: var(--muted); font-size: 16px; font-weight: 600; }
+.source:not(.is-set) strong { color: var(--muted); font-size: 16px; font-weight: 600; }
 .source:hover { border-color: var(--ink); }
 .checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .checklist li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
@@ -401,3 +401,111 @@ tr.voided td:last-child { text-decoration: none; }
 .teacher .small-note { text-align: left; margin: 0; }
 .teacher dd { font-weight: 600; }
 .owed .block.small { font-size: 12px; font-weight: 400; }
+
+/* ================= navigation: groups + tabs ================= */
+.groups-top { display: flex; gap: 4px; margin-right: auto; margin-left: 12px; }
+.groups-top a { text-decoration: none; color: var(--muted); font-weight: 700; font-size: 14px; padding: 8px 14px; border-radius: 999px; }
+.groups-top a.on { background: var(--ink); color: var(--pass-mid); }
+.workbar-top .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.bottombar { display: none; }
+
+/* iPad (any orientation) and phones: groups move to a bottom bar, in thumb reach. */
+@media (max-width: 1100px), (pointer: coarse) {
+  .groups-top { display: none; }
+  .bottombar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    background: color-mix(in srgb, var(--page) 92%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--line); padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    justify-content: space-around;
+  }
+  .bottombar a { flex: 1; max-width: 200px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; min-height: 52px; text-decoration: none; color: var(--muted); font-size: 12px; font-weight: 700; border-radius: 14px; }
+  .bottombar a.on { color: var(--ink); background: var(--pass-mid); }
+  .bottombar svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .work { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .toasts { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ================= toasts with an action ================= */
+.toast { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.toast-action { background: transparent; color: inherit; border: 1px solid currentColor; padding: 6px 14px; font-weight: 700; flex: none; }
+
+/* ================= touch: finger-sized targets, no zoom on focus ================= */
+@media (pointer: coarse) {
+  button, a.button, .chip, .tab, .subtabs a { min-height: 44px; }
+  button.link { min-height: 44px; padding: 10px 8px; }
+  .chip { display: inline-flex; align-items: center; padding: 8px 16px; }
+  .tab { display: inline-flex; align-items: center; }
+  input, select, textarea { font-size: 16px; min-height: 48px; } /* iOS zooms into fields under 16px */
+  .data td, .data th { padding-top: 12px; padding-bottom: 12px; }
+}
+
+/* ================= phones ================= */
+@media (max-width: 560px) {
+  .kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kpi { padding: 12px; }
+  .kpi strong { font-size: 22px; }
+  .kpi .muted { font-size: 12px; }
+  .kpi.feature { grid-column: 1 / -1; }
+  .page-head { flex-wrap: wrap; gap: 10px; }
+  .modal-backdrop { place-items: end center; padding: 0; }
+  .modal { border-radius: 22px 22px 0 0; max-height: 92dvh; padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ================= shared bits ================= */
+.icon-btn { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; font-size: 22px; background: var(--pass-mid); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.chip.warn { background: #f6e3d6; border-color: #e8c7b0; color: var(--cup-dark); }
+button.full { width: 100%; }
+button.secondary { background: transparent; border: 1px dashed var(--line); color: var(--ink); font-weight: 600; }
+.section-title { margin: 6px 0 -6px; }
+
+/* ================= clases de hoy ================= */
+.day-pick { display: flex; align-items: center; gap: 10px; }
+.day-pick strong { min-width: 0; text-align: center; }
+.slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.slot { gap: 10px; }
+.slot.due { border-color: #e8c7b0; box-shadow: inset 4px 0 0 var(--cup); }
+.slot.is-done { background: var(--surface); }
+.slot-head { display: flex; justify-content: space-between; align-items: center; }
+.slot-time { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; }
+.slot-check { width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: var(--pass-mid); display: grid; place-items: center; font-weight: 800; }
+.slot-who { margin: 0; }
+.slot-count { margin: 0; font-size: 20px; font-weight: 700; }
+.count-pad { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.count-pad button { min-height: 52px; padding: 0; font-size: 20px; font-weight: 700; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.count-pad button:active { background: var(--ink); color: var(--pass-mid); }
+@media (max-width: 380px) { .count-pad { grid-template-columns: repeat(5, 1fr); } }
+
+/* ================= inicio ================= */
+.alerts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.alert-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; }
+.alert-row.warn { background: #f6e3d6; border-color: #e8c7b0; color: var(--cup-dark); }
+.alert-row a.button { flex: none; }
+.all-clear { margin: 0; padding: 12px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
+a.kpi.link-card { text-decoration: none; color: inherit; }
+a.kpi.link-card:hover { border-color: var(--ink); }
+.kpi.due { border-color: #e8c7b0; box-shadow: inset 4px 0 0 var(--cup); }
+.quick { display: flex; flex-wrap: wrap; gap: 10px; }
+.quick a.button { width: auto; display: inline-flex; align-items: center; justify-content: center; padding: 12px 20px; text-decoration: none; }
+@media (max-width: 560px) { .quick { display: grid; grid-template-columns: 1fr 1fr; } .quick a.button.primary { grid-column: 1 / -1; } }
+
+/* ================= horario semanal ================= */
+.day-toggles { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.week { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.week-day { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--surface); display: flex; flex-direction: column; gap: 4px; }
+.week-day h3 { margin: 0 0 4px; }
+.week-slot { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 14px; }
+.week-slot button.link { font-size: 20px; text-decoration: none; min-height: 32px; padding: 0 6px; }
+.alert-row.warn { font-size: inherit; margin: 0; padding: 10px 12px 10px 16px; }
+@media (max-width: 560px) {
+  .subtabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
+  .subtabs a { flex: none; }
+  .month-pick { gap: 6px; }
+  .month-pick strong { font-size: 15px; }
+  .month-pick button { width: 40px; padding: 0; }
+  .section-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .section-actions button { width: 100%; padding-left: 8px; padding-right: 8px; }
+  .day-pick strong { font-size: 15px; }
+  .slot-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) { .section-actions button { font-size: 15px; } }

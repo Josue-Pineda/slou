@@ -14,7 +14,7 @@ const TAKEN: Record<string, string> = {
 const EMPTY: CustomerFields = { firstName: "", lastName: "", phone: "", email: "", marketingOptIn: false };
 
 // Register a customer at the counter (no id) or edit one (with id).
-export function CustomerForm({ id, initial, onClose, onSaved }: { id?: string; initial?: CustomerFields; onClose: () => void; onSaved: () => void }) {
+export function CustomerForm({ id, initial, onClose, onSaved }: { id?: string; initial?: CustomerFields; onClose: () => void; onSaved: (created?: { id: string; publicId: string }) => void }) {
   const toast = useToast();
   const [form, setForm] = useState<CustomerFields>(initial ?? EMPTY);
   const [busy, setBusy] = useState(false);
@@ -27,10 +27,11 @@ export function CustomerForm({ id, initial, onClose, onSaved }: { id?: string; i
     setBusy(true);
     setError(null);
     try {
+      let created: { id: string; publicId: string } | undefined;
       if (id) await api(`/staff/customers/${id}`, { method: "PATCH", body: form });
-      else await api("/staff/customers", { method: "POST", body: form });
+      else created = (await api<{ customer: { id: string; publicId: string } }>("/staff/customers", { method: "POST", body: form })).customer;
       toast(id ? "Cambios guardados" : "Clienta registrada");
-      onSaved();
+      onSaved(created);
     } catch (err) {
       const code = err instanceof ApiError ? err.code : "";
       setError(TAKEN[code] ?? errorText(err));

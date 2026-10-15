@@ -3,6 +3,8 @@ import QRCode from "qrcode";
 import { api, errorText, mxn, PAYMENT_LABEL, type Member, type Product, type Sale, type User } from "./api";
 import Scanner from "./Scanner";
 import { Empty, Loading, MemberSearch, Modal, staffNav, useToast, WorkBar } from "./ui";
+import { CustomerForm } from "./CustomerAdmin";
+import { StaffAlerts } from "./Home";
 
 type Pay = "card" | "cash";
 
@@ -19,7 +21,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
   const [saleId, setSaleId] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ sale: Sale; member: Member | null; stamps: number } | null>(null);
-  const [picker, setPicker] = useState<"scan" | "search" | null>(null);
+  const [picker, setPicker] = useState<"scan" | "search" | "create" | null>(null);
   const [recovery, setRecovery] = useState<{ svg: string; expiresAt: string } | null>(null);
   const [find, setFind] = useState("");
 
@@ -145,6 +147,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
   return (
     <main className="work">
       {bar}
+      <StaffAlerts />
       <div className="pos">
         <section className="menu-col" aria-label="Productos">
           {loadError ? <p className="error">{loadError}</p> : null}
@@ -199,7 +202,8 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
                   <button onClick={() => setPicker("scan")}>Escanear tarjeta</button>
                   <button onClick={() => setPicker("search")}>Buscar</button>
                 </div>
-                <p className="muted hint">Sin clienta, la venta se registra igual, sin sellos.</p>
+                <button className="secondary full" onClick={() => setPicker("create")}>+ Crear tarjeta nueva</button>
+                <p className="muted hint">Sin clienta, la venta se registra igual, sin sellos. Si no tiene tarjeta, créala aquí y esta compra ya le suma.</p>
               </>
             )}
             {member && member.card.rewardsAvailable > 0 ? (
@@ -285,6 +289,15 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
           <Scanner onCard={onScan} />
           <button className="link" onClick={() => setPicker("search")}>No trae el celular: buscar por nombre</button>
         </Modal>
+      ) : null}
+      {picker === "create" ? (
+        <CustomerForm
+          onClose={() => setPicker(null)}
+          onSaved={async (created) => {
+            setPicker(null);
+            if (created) await onScan(created.publicId);
+          }}
+        />
       ) : null}
       {picker === "search" ? (
         <Modal title="Buscar clienta" onClose={() => setPicker(null)}>

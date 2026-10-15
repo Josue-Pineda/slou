@@ -9,6 +9,8 @@ import Today from "./Today";
 import Dashboard from "./Dashboard";
 import Customers from "./Customers";
 import Finance from "./Finance";
+import Classes from "./Classes";
+import Home from "./Home";
 import Products from "./Products";
 import ProductDetail from "./ProductDetail";
 import Inventory from "./Inventory";
@@ -59,6 +61,7 @@ export default function App() {
     if (path === "/staff/inventario") return work(<Inventory {...props} />);
     if (path === "/staff/reportes") return work(<Reports {...props} />);
     if (path === "/staff/clientas") return work(<Customers {...props} />);
+    if (path === "/staff/clases") return work(<Classes {...props} />);
     if (path.startsWith("/staff")) return work(<Staff {...props} />);
   }
   if (role === "admin") {
@@ -68,7 +71,8 @@ export default function App() {
       const section = (["maestras", "ingresos", "gastos"] as const).find((s) => path === `/admin/finanzas/${s}`) ?? "resumen";
       return work(<Finance {...props} section={section} />);
     }
-    if (path.startsWith("/admin")) return work(<Dashboard {...props} />);
+    if (path === "/admin/ventas") return work(<Dashboard {...props} />);
+    if (path.startsWith("/admin")) return work(<Home {...props} />);
   }
   if (staffArea)
     return <StaffLogin config={config} onLogin={refresh} onLogout={logout} notice="Esta sesión es de una tarjeta de clienta, no de recepción." />;
