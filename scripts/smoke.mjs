@@ -360,6 +360,21 @@ const savedSum = (await admin("GET", `/admin/finance/summary?month=${fm}`)).body
 check("statement shows the partner savings, cancelled class not counted", savedSum?.cents === 30000 && savedSum.classes === 2, savedSum);
 check("paid teachers carry no savings figure", (await admin("GET", `/admin/finance/teachers?month=${fm}`)).body?.teachers?.find((x) => x.id === meli)?.savedCents === null);
 
+// ---------- per-class client (Koltin) ----------
+const koltinSlot = await admin("POST", "/admin/finance/schedule", { teacherId: jess, weekdays: [weekday], times: ["10:00"], sourceId: "src-koltin" });
+check("a timetable slot can belong to Koltin", koltinSlot.body?.added === 1, koltinSlot.body);
+check("an unknown client is rejected", (await admin("POST", "/admin/finance/schedule", { teacherId: jess, weekdays: [1], times: ["11:00"], sourceId: "nope" })).body?.error === "source_not_found");
+const kSlot = (await staff("GET", "/staff/classes/day")).body?.slots?.find((x) => x.teacherId === jess && x.time === "10:00");
+check("reception sees the Koltin tag on the slot", kSlot?.client === "Koltin", kSlot);
+await staff("POST", "/staff/classes", { scheduleId: kSlot.slotId, teacherId: jess, date: todayIso, people: 4 });
+const todayMonth = todayIso.slice(0, 7);
+const kIncome = (await admin("GET", `/admin/finance/income?month=${todayMonth}`)).body?.sources?.find((x) => x.id === "src-koltin");
+check("Koltin counts its classes at $1,500 each", kIncome?.classRateCents === 150000 && kIncome.classes >= 1, kIncome);
+const kSum = (await admin("GET", `/admin/finance/summary?month=${todayMonth}`)).body;
+const kDeal = kSum?.clients?.find((x) => x.id === "src-koltin");
+check("Koltin deal: expected = classes x rate, margin = income - teacher cost", kDeal && kDeal.expectedCents === kDeal.classes * 150000 && kDeal.marginCents === (kDeal.receivedCents || kDeal.expectedCents) - kDeal.teacherCents, kDeal);
+check("cost per student splits Estudio and Koltin", kSum?.groups?.some((g) => g.grp === "Koltin") && kSum.groups.some((g) => g.grp === "Estudio"), kSum?.groups);
+
 // ---------- recovery & account ----------
 const rec = await staff("POST", "/staff/recovery", { publicId: anaUser.publicId });
 const token = rec.body?.url?.split("#")[1];

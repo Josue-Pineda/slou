@@ -528,3 +528,6 @@ a.kpi.link-card:hover { border-color: var(--ink); }
 details.more { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); }
 details.more summary { cursor: pointer; font-weight: 600; color: var(--muted); min-height: 28px; }
 details.more[open] { display: flex; flex-direction: column; gap: 10px; }
+.client-tag { display: inline-block; min-height: 0 !important; padding: 2px 8px; margin-left: 6px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; background: var(--pass-mid); color: var(--muted); border: 1px solid var(--line); vertical-align: middle; }
+.client-tag.on { background: #e9e6f0; border-color: #d6d1e2; color: #4b4366; }
+.slot-time .client-tag { font-size: 12px; }

@@ -6,7 +6,7 @@ import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 // classes. Tapping how many people came records the class in one touch,
 // with "Deshacer" in the toast. Pay amounts never show here.
 
-interface Slot { slotId: string; time: string; teacherId: string; teacher: string; classId: string | null; people: number | null; cancelled?: number; taughtById: string | null; taughtBy: string | null }
+interface Slot { slotId: string; time: string; teacherId: string; teacher: string; client?: string | null; classId: string | null; people: number | null; cancelled?: number; taughtById: string | null; taughtBy: string | null }
 interface Extra { classId: string; time: string | null; people: number | null; taughtById: string; taughtBy: string }
 interface Day { date: string; today: string; slots: Slot[]; extras: Extra[]; teachers: { id: string; name: string }[] }
 
@@ -106,7 +106,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
             s.classId ? (
               <article key={s.slotId} className="panel slot is-done">
                 <div className="slot-head">
-                  <span className="slot-time">{hhmm(s.time)}</span>
+                  <span className="slot-time">{hhmm(s.time)}{s.client ? <span className="client-tag on">{s.client}</span> : null}</span>
                   <span className={s.cancelled ? "slot-check off" : "slot-check"} aria-hidden>{s.cancelled ? "×" : "✓"}</span>
                 </div>
                 <p className="slot-who"><strong>{s.taughtBy}</strong>{s.taughtById !== s.teacherId ? <span className="muted"> · suplió a {s.teacher}</span> : null}</p>
@@ -116,7 +116,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
             ) : (
               <article key={s.slotId} className={overdue(s) ? "panel slot due" : "panel slot"}>
                 <div className="slot-head">
-                  <span className="slot-time">{hhmm(s.time)}</span>
+                  <span className="slot-time">{hhmm(s.time)}{s.client ? <span className="client-tag on">{s.client}</span> : null}</span>
                   {overdue(s) ? <span className="chip warn">Pendiente</span> : null}
                 </div>
                 <label className="slot-who">

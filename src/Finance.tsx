@@ -131,6 +131,8 @@ interface SummaryData {
   earnedByTeacher: { name: string; classes: number; people: number; cents: number }[];
   teachersOwedCents: number;
   partnerSavings: { name: string; classes: number; cents: number }[];
+  groups: { grp: string; classes: number; people: number; cents: number }[];
+  clients: { id: string; name: string; rateCents: number; classes: number; people: number; teacherCents: number; receivedCents: number; expectedCents: number; marginCents: number }[];
   paidFrom: { account: string; cents: number }[];
   trend: { month: string; platforms: number; counter: number; other: number; teachers: number; fixed: number; variable: number; income: number; expenses: number; result: number }[];
 }
@@ -208,6 +210,41 @@ function Summary({ month }: { month: string }) {
       )}
 
       <TeacherDetail month={month} income={d.income.total} />
+
+      {d.clients.map((k) => (
+        <section key={k.id} className="panel">
+          <h2>Convenio {k.name} · {monthName(month, { month: "long" })}</h2>
+          <div className="kpis">
+            <div className="kpi"><span className="tag">Clases dadas</span><strong>{k.classes}</strong><span className="muted">{k.people} asistencias · {money(k.rateCents)} por clase</span></div>
+            <div className="kpi"><span className="tag">Cobro</span><strong>{money(k.receivedCents || k.expectedCents)}</strong>
+              <span className="muted">{k.receivedCents ? (k.receivedCents === k.expectedCents ? "registrado, cuadra con las clases" : `registrado · por clases serían ${money(k.expectedCents)}`) : "esperado, aún sin registrar"}</span></div>
+            <div className="kpi"><span className="tag">Costo maestra</span><strong>{money(k.teacherCents)}</strong><span className="muted">{k.classes ? `${money(Math.round(k.teacherCents / k.classes))} por clase` : "sin clases"}</span></div>
+            <div className={k.marginCents >= 0 ? "kpi feature" : "kpi feature negative"}><span className="tag">Margen del convenio</span><strong>{money(k.marginCents)}</strong>
+              <span className="muted">{(k.receivedCents || k.expectedCents) ? `${Math.round((k.marginCents / (k.receivedCents || k.expectedCents)) * 100)}% de lo que paga` : "—"}</span></div>
+          </div>
+        </section>
+      ))}
+
+      {d.groups.length > 1 ? (
+        <section className="panel">
+          <h2>Costo por alumna por grupo</h2>
+          <div className="table-wrap">
+            <table className="data compact">
+              <thead><tr><th>Grupo</th><th className="num">Clases</th><th className="num">Asistencias</th><th className="num">Promedio</th><th className="num">Costo maestras</th><th className="num">Costo por alumna</th></tr></thead>
+              <tbody>
+                {d.groups.map((g) => (
+                  <tr key={g.grp}>
+                    <td>{g.grp}</td><td className="num">{g.classes}</td><td className="num">{g.people}</td>
+                    <td className="num">{g.classes ? (g.people / g.classes).toFixed(1) : "—"}</td>
+                    <td className="num">{money(g.cents)}</td><td className="num">{g.people ? money(Math.round(g.cents / g.people)) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted hint">Las alumnas de cada grupo no se mezclan: las de Koltin solo toman sus clases.</p>
+        </section>
+      ) : null}
 
       <div className="chart-grid two">
         <section className="panel chart-panel">
@@ -600,22 +637,30 @@ function TeacherForm({ teacher, tiers, onClose, onSaved }: { teacher?: Teacher; 
 const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 // Classes always start on the hour: 6 am to 9 pm.
 const HOURS = Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, "0")}:00`);
-interface ScheduleSlot { id: string; teacherId: string; teacher: string; weekday: number; time: string }
+interface ScheduleSlot { id: string; teacherId: string; teacher: string; weekday: number; time: string; sourceId: string | null; client: string | null }
+interface Client { id: string; name: string; classRateCents: number }
 const ampm = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
 
 // The weekly timetable that turns into "Clases de hoy" for reception.
 function ScheduleForm({ teachers, onClose }: { teachers: Teacher[]; onClose: () => void }) {
   const act = useAction();
   const voidSlot = useAction();
-  const { data, reload } = useLoad<{ slots: ScheduleSlot[] }>("/admin/finance/schedule");
-  const [f, setF] = useState({ teacherId: teachers[0]?.id ?? "", days: [] as number[], hours: [] as string[] });
+  const { data, reload } = useLoad<{ slots: ScheduleSlot[]; clients: Client[] }>("/admin/finance/schedule");
+  const [f, setF] = useState({ teacherId: teachers[0]?.id ?? "", days: [] as number[], hours: [] as string[], sourceId: "" });
+  const clients = data?.clients ?? [];
+  // Tapping a slot's group tag cycles Estudio -> each client -> Estudio.
+  const cycle = (x: ScheduleSlot) => {
+    const order = [null, ...clients.map((c) => c.id)];
+    const next = order[(order.indexOf(x.sourceId) + 1) % order.length];
+    act(() => api(`/admin/finance/schedule/${x.id}`, { method: "PATCH", body: { sourceId: next } }), next ? `Ahora es clase de ${clients.find((c) => c.id === next)?.name}` : "Ahora es clase del estudio", reload);
+  };
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const total = f.days.length * f.hours.length;
   const add = (e: React.FormEvent) => {
     e.preventDefault();
     if (!total) return;
     act(
-      () => api("/admin/finance/schedule", { method: "POST", body: { teacherId: f.teacherId, weekdays: f.days, times: f.hours } }),
+      () => api("/admin/finance/schedule", { method: "POST", body: { teacherId: f.teacherId, weekdays: f.days, times: f.hours, sourceId: f.sourceId || null } }),
       `${total} ${total === 1 ? "clase agregada" : "clases agregadas"} al horario`,
       () => { setF({ ...f, days: [], hours: [] }); reload(); },
     );
@@ -636,6 +681,16 @@ function ScheduleForm({ teachers, onClose }: { teachers: Teacher[]; onClose: () 
             ))}
           </div>
         </div>
+        {clients.length ? (
+          <div>
+            <span className="tag">Grupo</span>
+            <div className="seg kind" role="radiogroup" aria-label="Grupo">
+              {[{ id: "", name: "Estudio" }, ...clients].map((g) => (
+                <button key={g.id} type="button" role="radio" aria-checked={f.sourceId === g.id} className={f.sourceId === g.id ? "on" : ""} onClick={() => setF({ ...f, sourceId: g.id })}>{g.name}</button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         <div>
           <span className="tag">Horas</span>
           <div className="hour-grid" role="group" aria-label="Horas">
@@ -657,7 +712,7 @@ function ScheduleForm({ teachers, onClose }: { teachers: Teacher[]; onClose: () 
                 <h3 className="tag">{w}</h3>
                 {slots.length ? slots.map((x) => (
                   <div key={x.id} className="week-slot">
-                    <span><strong>{ampm(x.time)}</strong> {x.teacher}</span>
+                    <span><strong>{ampm(x.time)}</strong> {x.teacher}{clients.length ? <> <button type="button" className={x.client ? "client-tag on" : "client-tag"} title="Cambiar grupo" onClick={() => cycle(x)}>{x.client ?? "Estudio"}</button></> : null}</span>
                     <button className="link" aria-label={`Quitar ${x.teacher} ${w} ${ampm(x.time)}`} onClick={() => voidSlot(() => api(`/admin/finance/schedule/${x.id}/remove`, { method: "POST" }), "Quitado del horario", reload)}>×</button>
                   </div>
                 )) : <span className="muted small">—</span>}
@@ -697,7 +752,7 @@ function TiersForm({ tiers, onClose, onSaved }: { tiers: Tier[]; onClose: () => 
 
 // ---------------------------------------------------------------- Ingresos
 
-interface Source { id: string; name: string; kind: "platform" | "other"; visitRateCents: number | null; active: number }
+interface Source { id: string; name: string; kind: "platform" | "other"; visitRateCents: number | null; classRateCents: number | null; classes: number | null; active: number }
 interface IncomeRow { id: string; sourceId: string; source: string; kind: string; period: string; receivedOn: string | null; amountCents: number; visits: number | null; note: string | null; voidedAt: string | null }
 
 function Income({ month }: { month: string }) {
@@ -741,6 +796,7 @@ function Income({ month }: { month: string }) {
               <span className="tag">{x.name}{x.kind === "other" ? " · otro" : ""}</span>
               <strong>{cur ? money(cur.cents) : "Sin registrar"}</strong>
               <span className="muted">
+                {x.classRateCents ? <span className="block">{x.classes ?? 0} clases × {money(x.classRateCents)} = <strong>{money((x.classes ?? 0) * x.classRateCents)}</strong> por cobrar</span> : null}
                 {cur?.visits ? `${cur.visits} visitas · ` : ""}
                 {before ? `mes anterior ${money(before)}` : "sin dato del mes anterior"}
                 {delta !== null ? <span className={delta < 0 ? "neg" : "pos"}> {delta > 0 ? "▲" : delta < 0 ? "▼" : ""}{Math.abs(delta)}%</span> : null}
@@ -778,7 +834,8 @@ function Income({ month }: { month: string }) {
 
 function IncomeForm({ month, sources, initial, onClose, onSaved }: { month: string; sources: Source[]; initial?: Source; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const [f, setF] = useState({ sourceId: initial?.id ?? sources[0]?.id ?? "", amount: "", visits: "", receivedOn: "", note: "" });
+  const expected = (x?: Source) => (x?.classRateCents && x.classes ? String((x.classes * x.classRateCents) / 100) : "");
+  const [f, setF] = useState({ sourceId: initial?.id ?? sources[0]?.id ?? "", amount: expected(initial), visits: "", receivedOn: "", note: "" });
   const source = sources.find((x) => x.id === f.sourceId);
   const setVisits = (v: string) => setF((cur) => ({ ...cur, visits: v, amount: source?.visitRateCents && v ? String((Number(v) * source.visitRateCents) / 100) : cur.amount }));
   const submit = (e: React.FormEvent) => {

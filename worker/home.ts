@@ -19,9 +19,10 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
     const db = c.env.DB;
     const [slots, extras, teachers] = await db.batch([
       db.prepare(
-        `SELECT s.id AS slotId, s.class_time AS time, s.teacher_id AS teacherId, t.name AS teacher,
+        `SELECT s.id AS slotId, s.class_time AS time, s.teacher_id AS teacherId, t.name AS teacher, cs.name AS client,
                 k.id AS classId, k.people, k.cancelled, k.teacher_id AS taughtById, kt.name AS taughtBy
          FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id
+         LEFT JOIN income_sources cs ON cs.id = s.source_id
          LEFT JOIN teacher_classes k ON k.schedule_id = s.id AND k.class_date = ?1 AND k.voided_at IS NULL
          LEFT JOIN teachers kt ON kt.id = k.teacher_id
          WHERE s.weekday = ?2 AND (s.active = 1 OR k.id IS NOT NULL) AND (t.active = 1 OR k.id IS NOT NULL)

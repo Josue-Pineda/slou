@@ -178,15 +178,20 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
 
   app.get("/admin/finance/schedule", admin, async (c) => {
     const { results } = await c.env.DB.prepare(
-      `SELECT s.id, s.teacher_id AS teacherId, t.name AS teacher, s.weekday, s.class_time AS time
-       FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id
+      `SELECT s.id, s.teacher_id AS teacherId, t.name AS teacher, s.weekday, s.class_time AS time, s.source_id AS sourceId, src.name AS client
+       FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id LEFT JOIN income_sources src ON src.id = s.source_id
        WHERE s.active = 1 ORDER BY s.weekday, s.class_time, t.name`,
     ).all();
-    return c.json({ slots: results });
+    const clients = await c.env.DB.prepare(
+      "SELECT id, name, class_rate_cents AS classRateCents FROM income_sources WHERE active = 1 AND class_rate_cents IS NOT NULL ORDER BY name",
+    ).all();
+    return c.json({ slots: results, clients: clients.results });
   });
 
   app.post("/admin/finance/schedule", admin, async (c) => {
-    const b = await c.req.json<{ teacherId?: string; weekdays?: number[]; time?: string; times?: string[] }>();
+    const b = await c.req.json<{ teacherId?: string; weekdays?: number[]; time?: string; times?: string[]; sourceId?: string | null }>();
+    const client = await classClient(c, b.sourceId);
+    if (client === false) return bad(c, "source_not_found", 404);
     const teacher = b.teacherId ? await c.env.DB.prepare("SELECT id FROM teachers WHERE id = ? AND active = 1").bind(b.teacherId).first() : null;
     if (!teacher) return bad(c, "teacher_not_found", 404);
     const days = Array.isArray(b.weekdays) ? [...new Set(b.weekdays)] : [];
@@ -196,11 +201,21 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     // Every day x hour combination in one statement (D1 counts each batch statement as a query).
     const combos = days.flatMap((d) => times.map((t) => ({ id: crypto.randomUUID(), d, t })));
     const res = await c.env.DB.prepare(
-      `INSERT INTO class_schedule (id, teacher_id, weekday, class_time, created_at)
-       SELECT j.value ->> 'id', ?1, j.value ->> 'd', j.value ->> 't', ?2 FROM json_each(?3) j
+      `INSERT INTO class_schedule (id, teacher_id, weekday, class_time, source_id, created_at)
+       SELECT j.value ->> 'id', ?1, j.value ->> 'd', j.value ->> 't', ?4, ?2 FROM json_each(?3) j
        WHERE NOT EXISTS (SELECT 1 FROM class_schedule s WHERE s.active = 1 AND s.teacher_id = ?1 AND s.weekday = j.value ->> 'd' AND s.class_time = j.value ->> 't')`,
-    ).bind(b.teacherId, now(), JSON.stringify(combos)).run();
+    ).bind(b.teacherId, now(), JSON.stringify(combos), client).run();
     return c.json({ ok: true, added: res.meta.changes });
+  });
+
+  // Mark an existing slot as a client's class (or back to the studio's own).
+  // Classes already recorded keep the group they were recorded with.
+  app.patch("/admin/finance/schedule/:id", admin, async (c) => {
+    const b = await c.req.json<{ sourceId?: string | null }>();
+    const client = await classClient(c, b.sourceId);
+    if (client === false) return bad(c, "source_not_found", 404);
+    const res = await c.env.DB.prepare("UPDATE class_schedule SET source_id = ? WHERE id = ? AND active = 1").bind(client, c.req.param("id")).run();
+    return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
   });
 
   // Removing a slot keeps the classes already recorded from it.
@@ -250,7 +265,12 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const month = monthOf(c);
     const db = c.env.DB;
     const [sources, entries, prev] = await db.batch([
-      db.prepare("SELECT id, name, kind, visit_rate_cents AS visitRateCents, active FROM income_sources ORDER BY kind DESC, name"),
+      db.prepare(
+        `SELECT s.id, s.name, s.kind, s.visit_rate_cents AS visitRateCents, s.class_rate_cents AS classRateCents, s.active,
+                CASE WHEN s.class_rate_cents IS NOT NULL THEN (SELECT COUNT(*) FROM teacher_classes k
+                  WHERE k.source_id = s.id AND k.voided_at IS NULL AND k.cancelled = 0 AND substr(k.class_date, 1, 7) = ?) END AS classes
+         FROM income_sources s ORDER BY s.kind DESC, s.name`,
+      ).bind(month),
       db.prepare(
         `SELECT e.id, e.source_id AS sourceId, s.name AS source, s.kind, e.period, e.received_on AS receivedOn, e.amount_cents AS amountCents,
                 e.visits, e.note, e.voided_at AS voidedAt
@@ -285,14 +305,15 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   });
 
   app.post("/admin/finance/sources", admin, async (c) => {
-    const b = await c.req.json<{ name?: string; kind?: string; visitRateCents?: number | null }>();
+    const b = await c.req.json<{ name?: string; kind?: string; visitRateCents?: number | null; classRateCents?: number | null }>();
+    if (b.classRateCents !== undefined && b.classRateCents !== null && !isCents(b.classRateCents, 1)) return bad(c, "invalid_rate");
     const name = text(b.name, 40);
     if (!name) return bad(c, "invalid_name");
     if (b.kind !== "platform" && b.kind !== "other") return bad(c, "invalid_kind");
     if (b.visitRateCents !== undefined && b.visitRateCents !== null && !isCents(b.visitRateCents, 1)) return bad(c, "invalid_rate");
     const id = crypto.randomUUID();
-    const res = await c.env.DB.prepare("INSERT INTO income_sources (id, name, kind, visit_rate_cents, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
-      .bind(id, name, b.kind, b.visitRateCents ?? null, now())
+    const res = await c.env.DB.prepare("INSERT INTO income_sources (id, name, kind, visit_rate_cents, class_rate_cents, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+      .bind(id, name, b.kind, b.visitRateCents ?? null, b.classRateCents ?? null, now())
       .run();
     if (!res.meta.changes) return bad(c, "source_exists", 409);
     return c.json({ id });
@@ -405,7 +426,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const off = tz(c.env);
     const db = c.env.DB;
     const saleMonth = `strftime('%Y-%m', s.created_at, '${off}')`;
-    const [platforms, counter, teacherPay, earned, expenses, fromAccounts, trendIn, trendSales, trendOut, owed, saved] = await db.batch([
+    const [platforms, counter, teacherPay, earned, expenses, fromAccounts, trendIn, trendSales, trendOut, owed, saved, groups, clients] = await db.batch([
       db.prepare(
         `SELECT s.name, s.kind, COALESCE(SUM(e.amount_cents), 0) AS cents, SUM(e.visits) AS visits
          FROM income_entries e JOIN income_sources s ON s.id = e.source_id
@@ -458,6 +479,22 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
          FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
          WHERE k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ? AND ${UNPAID} GROUP BY t.id HAVING cents > 0 ORDER BY cents DESC`,
       ).bind(month),
+      // Studio classes vs each client's: the students never mix, so cost per student is split.
+      db.prepare(
+        `SELECT COALESCE(src.name, 'Estudio') AS grp, SUM(1 - k.cancelled) AS classes, SUM(COALESCE(k.people, 0)) AS people, SUM(k.pay_cents) AS cents
+         FROM teacher_classes k LEFT JOIN income_sources src ON src.id = k.source_id
+         WHERE k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ? GROUP BY k.source_id ORDER BY k.source_id IS NOT NULL, grp`,
+      ).bind(month),
+      // Each per-class client's deal: what it owes for the classes given, what was recorded, what the classes cost.
+      db.prepare(
+        `SELECT s.id, s.name, s.class_rate_cents AS rateCents,
+                COALESCE(SUM(CASE WHEN k.cancelled = 0 THEN 1 ELSE 0 END), 0) AS classes,
+                COALESCE(SUM(k.people), 0) AS people, COALESCE(SUM(k.pay_cents), 0) AS teacherCents,
+                (SELECT COALESCE(SUM(amount_cents), 0) FROM income_entries e WHERE e.source_id = s.id AND e.voided_at IS NULL AND e.period = ?1) AS receivedCents
+         FROM income_sources s
+         LEFT JOIN teacher_classes k ON k.source_id = s.id AND k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ?1
+         WHERE s.class_rate_cents IS NOT NULL AND s.active = 1 GROUP BY s.id`,
+      ).bind(month),
     ]);
 
     const sum = (rows: unknown[], key = "cents") => (rows as Record<string, number>[]).reduce((n, r) => n + (r[key] ?? 0), 0);
@@ -489,6 +526,13 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       earnedByTeacher: earned.results,
       // Classes partners taught for free, valued at the standard rate: money the studio did not spend.
       partnerSavings: saved.results,
+      groups: groups.results,
+      clients: (clients.results as { rateCents: number; classes: number; teacherCents: number; receivedCents: number }[]).map((r) => ({
+        ...r,
+        expectedCents: r.classes * r.rateCents,
+        // Margin on what was actually recorded; falls back to what the classes are worth if not billed yet.
+        marginCents: (r.receivedCents || r.classes * r.rateCents) - r.teacherCents,
+      })),
       teachersOwedCents: (owed.results[0] as { cents: number }).cents,
       paidFrom: fromAccounts.results,
       trend,
@@ -506,7 +550,15 @@ const accountNames = (rows: unknown[]) => [STUDIO_ACCOUNT, ...(rows as { name: s
 
 // ---------- classes, shared by admin (with pay) and reception (without) ----------
 
-type ClassInput = { teacherId?: string; date?: string; time?: string | null; people?: number | null; note?: string; scheduleId?: string | null; cancelled?: boolean };
+type ClassInput = { teacherId?: string; date?: string; time?: string | null; people?: number | null; note?: string; scheduleId?: string | null; cancelled?: boolean; sourceId?: string | null };
+
+// A client that pays per class (Koltin). undefined/null = the studio's own class; false = unknown id.
+async function classClient(c: Ctx, sourceId: unknown): Promise<string | null | false> {
+  if (sourceId === undefined || sourceId === null || sourceId === "") return null;
+  if (typeof sourceId !== "string") return false;
+  const row = await c.env.DB.prepare("SELECT id FROM income_sources WHERE id = ? AND class_rate_cents IS NOT NULL").bind(sourceId).first<{ id: string }>();
+  return row ? row.id : false;
+}
 type ClassResult = { id: string; payCents: number } | { error: string; status: 400 | 404 | 409 };
 
 export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
@@ -515,10 +567,14 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
   if (!teacher) return { error: "teacher_not_found", status: 404 };
   if (!isDate(b.date)) return { error: "invalid_date", status: 400 };
   let time = optText(b.time, 10);
+  // The group comes from the timetable slot; an extra class may name it directly.
+  let client = await classClient(c, b.sourceId);
+  if (client === false) return { error: "source_not_found", status: 404 };
   if (b.scheduleId) {
-    const slot = await db.prepare("SELECT class_time FROM class_schedule WHERE id = ?").bind(b.scheduleId).first<{ class_time: string }>();
+    const slot = await db.prepare("SELECT class_time, source_id FROM class_schedule WHERE id = ?").bind(b.scheduleId).first<{ class_time: string; source_id: string | null }>();
     if (!slot) return { error: "slot_not_found", status: 404 };
     time = time ?? slot.class_time;
+    client = slot.source_id;
   }
   const cancelled = b.cancelled === true;
   const people = cancelled || b.people === undefined || b.people === null ? null : b.people;
@@ -544,9 +600,9 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
   const id = crypto.randomUUID();
   try {
     await db.prepare(
-      `INSERT INTO teacher_classes (id, teacher_id, class_date, class_time, people, pay_cents, note, schedule_id, cancelled, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, teacher.id, b.date, time, people, pay, optText(b.note, 200), b.scheduleId ?? null, cancelled ? 1 : 0, c.get("user").id, now()).run();
+      `INSERT INTO teacher_classes (id, teacher_id, class_date, class_time, people, pay_cents, note, schedule_id, cancelled, source_id, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, teacher.id, b.date, time, people, pay, optText(b.note, 200), b.scheduleId ?? null, cancelled ? 1 : 0, client, c.get("user").id, now()).run();
   } catch (e) {
     // The slot already has a live record for that day (double tap, two iPads).
     if (/UNIQUE/i.test(String(e))) return { error: "class_already_recorded", status: 409 };
