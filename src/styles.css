@@ -392,7 +392,7 @@ tr.voided td:last-child { text-decoration: none; }
 .checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .checklist li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .checklist .check { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-weight: 800; flex: none; }
-.checklist li.done .check { background: var(--ink); border-color: var(--ink); color: var(--pass-mid); }
+.checklist li.is-paid .check { background: var(--ink); border-color: var(--ink); color: var(--pass-mid); }
 .checklist .grow { flex: 1; min-width: 0; }
 .product-form select { width: 100%; }
 @media (max-width: 560px) { .month-pick strong { min-width: 0; } }
@@ -546,3 +546,5 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .quick-dates { display: flex; gap: 8px; }
 .quick-dates .chip { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); cursor: pointer; }
 .quick-dates .chip.on { background: var(--ink); color: var(--page); }
+.chip.auto { margin-left: 8px; font-size: 12px; background: var(--soft, #f3ece4); color: var(--muted); vertical-align: middle; }
+.checklist .link.small { margin-right: 4px; }

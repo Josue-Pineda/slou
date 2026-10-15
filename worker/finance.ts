@@ -21,6 +21,25 @@ const text = (v: unknown, max: number) => {
   return t.length >= 1 && t.length <= max ? t : null;
 };
 const optText = (v: unknown, max: number) => (v === undefined || v === null || v === "" ? null : text(v, max));
+// Books every automatic fixed cost (same amount each month) for each month
+// from its start up to the current one, in one statement. A month that already
+// has a row for it, even a voided one, is left alone: voiding means "not this month".
+export function autoExpenses(c: Ctx) {
+  return c.env.DB.prepare(
+    `WITH RECURSIVE m(p) AS (
+       SELECT MIN(auto_from) FROM recurring_expenses WHERE auto_from IS NOT NULL AND active = 1
+       UNION ALL SELECT strftime('%Y-%m', p || '-01', '+1 month') FROM m WHERE p < ?1
+     )
+     INSERT INTO expenses (id, kind, recurring_id, category, concept, period, spent_on, amount_cents, paid_from, note, created_by, created_at)
+     SELECT lower(hex(randomblob(16))), 'fixed', r.id, 'Gastos fijos', r.name, m.p, NULL, r.expected_cents,
+            COALESCE((SELECT x.paid_from FROM expenses x WHERE x.recurring_id = r.id ORDER BY x.created_at DESC LIMIT 1), ?2),
+            'Automático', ?3, ?4
+     FROM recurring_expenses r JOIN m ON m.p >= r.auto_from AND m.p <= ?1
+     WHERE r.active = 1 AND r.auto_from IS NOT NULL AND r.expected_cents > 0
+       AND NOT EXISTS (SELECT 1 FROM expenses e WHERE e.recurring_id = r.id AND e.period = m.p)`,
+  ).bind(localToday(c.env).slice(0, 7), STUDIO_ACCOUNT, c.get("user").id, now()).run();
+}
+
 const monthOf = (c: Ctx) => {
   const m = c.req.query("month");
   return isMonth(m) ? m : localToday(c.env).slice(0, 7);
@@ -324,9 +343,10 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   app.get("/admin/finance/expenses", admin, async (c) => {
     const month = monthOf(c);
     const db = c.env.DB;
+    await autoExpenses(c);
     const [recurring, entries, categories, accounts] = await db.batch([
       db.prepare(
-        `SELECT r.id, r.name, r.expected_cents AS expectedCents, r.active,
+        `SELECT r.id, r.name, r.expected_cents AS expectedCents, r.active, r.auto_from AS autoFrom,
                 (SELECT COALESCE(SUM(amount_cents), 0) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidCents,
                 (SELECT amount_cents FROM expenses e WHERE e.recurring_id = r.id AND e.voided_at IS NULL AND e.period < ?1 ORDER BY e.period DESC LIMIT 1) AS lastCents
          FROM recurring_expenses r ORDER BY r.active DESC, r.name`,
@@ -376,26 +396,32 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   });
 
   app.post("/admin/finance/recurring", admin, async (c) => {
-    const b = await c.req.json<{ name?: string; expectedCents?: number | null }>();
+    const b = await c.req.json<{ name?: string; expectedCents?: number | null; auto?: boolean }>();
     const name = text(b.name, 60);
     if (!name) return bad(c, "invalid_name");
     if (b.expectedCents !== undefined && b.expectedCents !== null && !isCents(b.expectedCents, 1)) return bad(c, "invalid_amount");
+    if (b.auto && !b.expectedCents) return bad(c, "auto_needs_amount");
     const id = crypto.randomUUID();
-    const res = await c.env.DB.prepare("INSERT INTO recurring_expenses (id, name, expected_cents, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
-      .bind(id, name, b.expectedCents ?? null, now())
+    const res = await c.env.DB.prepare("INSERT INTO recurring_expenses (id, name, expected_cents, auto_from, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+      .bind(id, name, b.expectedCents ?? null, b.auto ? localToday(c.env).slice(0, 7) : null, now())
       .run();
     if (!res.meta.changes) return bad(c, "recurring_exists", 409);
     return c.json({ id });
   });
 
   app.patch("/admin/finance/recurring/:id", admin, async (c) => {
-    const b = await c.req.json<{ expectedCents?: number | null; active?: boolean }>();
+    const b = await c.req.json<{ expectedCents?: number | null; active?: boolean; auto?: boolean }>();
     if (b.expectedCents !== undefined && b.expectedCents !== null && !isCents(b.expectedCents, 1)) return bad(c, "invalid_amount");
+    // A new amount applies from the next booking on; months already booked keep theirs.
+    // Turning "automatic" on starts this month; off stops it (booked months stay).
     const res = await c.env.DB.prepare(
       `UPDATE recurring_expenses SET expected_cents = CASE WHEN ?1 THEN ?2 ELSE expected_cents END,
-         active = COALESCE(?3, active) WHERE id = ?4`,
+         active = COALESCE(?3, active),
+         auto_from = CASE WHEN ?5 IS NULL THEN auto_from WHEN ?5 = 0 THEN NULL ELSE COALESCE(auto_from, ?6) END
+       WHERE id = ?4`,
     )
-      .bind(b.expectedCents !== undefined ? 1 : 0, b.expectedCents ?? null, b.active === undefined ? null : b.active ? 1 : 0, c.req.param("id"))
+      .bind(b.expectedCents !== undefined ? 1 : 0, b.expectedCents ?? null, b.active === undefined ? null : b.active ? 1 : 0, c.req.param("id"),
+        b.auto === undefined ? null : b.auto ? 1 : 0, localToday(c.env).slice(0, 7))
       .run();
     if (!res.meta.changes) return bad(c, "not_found", 404);
     return c.json({ ok: true });
@@ -422,6 +448,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
 
   app.get("/admin/finance/summary", admin, async (c) => {
     const month = monthOf(c);
+    await autoExpenses(c);
     const first = shiftMonth(month, -11);
     const off = tz(c.env);
     const db = c.env.DB;

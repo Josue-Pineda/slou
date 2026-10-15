@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { isDate, localToday, tz } from "./util";
-import { OWED_SQL, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
+import { autoExpenses, OWED_SQL, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
 import { STAMPS_PER_REWARD } from "./rules";
 
 // Reception's day (today's classes, by timetable) and the home page with alerts.
@@ -109,6 +109,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
           ).bind(shiftMonth(month, -2), prev),
         ]
       : [];
+    if (isAdmin) await autoExpenses(c);
     const res = await db.batch([...base, ...admin]);
     const [sales, classes, lowStock, rewards] = res.map((r) => r.results);
     const k = classes[0] as { scheduled: number; recorded: number | null; overdue: number | null };

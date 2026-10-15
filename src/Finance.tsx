@@ -886,21 +886,21 @@ function SourceForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
 
 // ---------------------------------------------------------------- Gastos
 
-interface Recurring { id: string; name: string; expectedCents: number | null; active: number; paidCents: number; lastCents: number | null }
+interface Recurring { id: string; name: string; expectedCents: number | null; active: number; autoFrom: string | null; paidCents: number; lastCents: number | null }
 interface ExpenseRow { id: string; kind: "fixed" | "variable"; recurringId: string | null; category: string; concept: string; period: string; spentOn: string | null; amountCents: number; paidFrom: string; note: string | null; voidedAt: string | null }
 const BASE_CATEGORIES = ["Insumos smoothies", "Tienda", "Limpieza", "Decoración", "Mantenimiento", "Publicidad", "Otros"];
 
 function Expenses({ month }: { month: string }) {
   const voidRow = useVoid();
   const { data, error, reload } = useLoad<{ recurring: Recurring[]; entries: ExpenseRow[]; categories: string[]; accounts: string[] }>(`/admin/finance/expenses?month=${month}`);
-  const [modal, setModal] = useState<null | { kind: "fixed"; item: Recurring } | { kind: "variable" } | { kind: "recurring" }>(null);
+  const [modal, setModal] = useState<null | { kind: "fixed"; item: Recurring } | { kind: "variable" } | { kind: "recurring" } | { kind: "adjust"; item: Recurring }>(null);
   if (error) return <p className="error">{error}</p>;
   if (!data) return <Loading />;
   const live = data.entries.filter((e) => !e.voidedAt);
   const fixedTotal = live.filter((e) => e.kind === "fixed").reduce((n, e) => n + e.amountCents, 0);
   const variableTotal = live.filter((e) => e.kind === "variable").reduce((n, e) => n + e.amountCents, 0);
   const recurring = data.recurring.filter((r) => r.active);
-  const pending = recurring.filter((r) => !r.paidCents);
+  const pending = recurring.filter((r) => !r.paidCents && !r.autoFrom);
   const categories = [...new Set([...BASE_CATEGORIES, ...data.categories])];
   const byCategory = [...live.filter((e) => e.kind === "variable").reduce((m, e) => m.set(e.category, (m.get(e.category) ?? 0) + e.amountCents), new Map<string, number>())]
     .map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
@@ -923,10 +923,18 @@ function Expenses({ month }: { month: string }) {
           {recurring.map((r) => {
             const hint = r.expectedCents ?? r.lastCents;
             return (
-              <li key={r.id} className={r.paidCents ? "done" : ""}>
+              <li key={r.id} className={r.paidCents ? "is-paid" : ""}>
                 <span className="check" aria-hidden>{r.paidCents ? "✓" : ""}</span>
-                <span className="grow"><strong>{r.name}</strong><span className="muted block">{r.paidCents ? `Pagado ${money(r.paidCents)}` : hint ? `Normalmente ${money(hint)}` : "Sin monto de referencia"}</span></span>
-                <button className={r.paidCents ? "small ghost" : "small primary"} onClick={() => setModal({ kind: "fixed", item: r })}>{r.paidCents ? "Agregar otro" : "Registrar pago"}</button>
+                <span className="grow">
+                  <strong>{r.name}</strong>{r.autoFrom ? <span className="chip auto">Automático</span> : null}
+                  <span className="muted block">
+                    {r.autoFrom
+                      ? r.paidCents ? `${money(r.paidCents)} · se registra solo cada mes` : `${money(r.expectedCents ?? 0)} · anulado este mes`
+                      : r.paidCents ? `Pagado ${money(r.paidCents)}` : hint ? `Normalmente ${money(hint)}` : "Sin monto de referencia"}
+                  </span>
+                </span>
+                <button className="link small" onClick={() => setModal({ kind: "adjust", item: r })}>Ajustar</button>
+                {!r.autoFrom ? <button className={r.paidCents ? "small ghost" : "small primary"} onClick={() => setModal({ kind: "fixed", item: r })}>{r.paidCents ? "Agregar otro" : "Registrar pago"}</button> : null}
               </li>
             );
           })}
@@ -964,6 +972,7 @@ function Expenses({ month }: { month: string }) {
         <ExpenseForm month={month} item={modal.kind === "fixed" ? modal.item : undefined} categories={categories} accounts={data.accounts} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />
       ) : null}
       {modal?.kind === "recurring" ? <RecurringForm onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
+      {modal?.kind === "adjust" ? <RecurringAdjust item={modal.item} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
     </>
   );
 }
@@ -1005,18 +1014,40 @@ function ExpenseForm({ month, item, categories, accounts, onClose, onSaved }: { 
 
 function RecurringForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const [f, setF] = useState({ name: "", amount: "" });
+  const [f, setF] = useState({ name: "", amount: "", auto: false });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    act(() => api("/admin/finance/recurring", { method: "POST", body: { name: f.name, expectedCents: centsOrNull(f.amount) } }), "Gasto fijo agregado", onSaved);
+    act(() => api("/admin/finance/recurring", { method: "POST", body: { name: f.name, expectedCents: centsOrNull(f.amount), auto: f.auto } }), "Gasto fijo agregado", onSaved);
   };
   return (
     <Modal title="Agregar gasto fijo" onClose={onClose}>
       <form className="product-form" onSubmit={submit}>
         <p className="muted hint">Un gasto que se repite cada mes (agua, internet, software). Aparecerá en la lista para marcarlo como pagado.</p>
         <label><span className="tag">Nombre</span><input required autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
-        <label><span className="tag">Monto habitual <span className="muted">(opcional)</span></span><input inputMode="decimal" placeholder="$" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        <label><span className="tag">Monto habitual {f.auto ? null : <span className="muted">(opcional)</span>}</span><input inputMode="decimal" placeholder="$" required={f.auto} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        <label className="check"><input type="checkbox" checked={f.auto} onChange={(e) => setF({ ...f, auto: e.target.checked })} /><span>Siempre es el mismo monto: registrarlo solo cada mes</span></label>
         <button type="submit" className="primary">Agregar</button>
+      </form>
+    </Modal>
+  );
+}
+
+// Amount and "automatic" switch of a fixed cost. A new amount applies from the
+// next month booked; to fix the current one, void it and register it by hand.
+function RecurringAdjust({ item, onClose, onSaved }: { item: Recurring; onClose: () => void; onSaved: () => void }) {
+  const act = useAction();
+  const [f, setF] = useState({ amount: item.expectedCents != null ? String(item.expectedCents / 100) : "", auto: !!item.autoFrom });
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    act(() => api(`/admin/finance/recurring/${item.id}`, { method: "PATCH", body: { expectedCents: centsOrNull(f.amount), auto: f.auto } }), "Gasto fijo actualizado", onSaved);
+  };
+  return (
+    <Modal title={item.name} onClose={onClose}>
+      <form className="product-form" onSubmit={submit}>
+        <label><span className="tag">Monto mensual</span><input inputMode="decimal" placeholder="$" required={f.auto} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        <label className="check"><input type="checkbox" checked={f.auto} onChange={(e) => setF({ ...f, auto: e.target.checked })} /><span>Siempre es el mismo monto: registrarlo solo cada mes</span></label>
+        <p className="muted hint">{f.auto ? "Se registra solo al empezar cada mes. Si un mes no se pagó, anúlalo en Movimientos. Un monto nuevo aplica del siguiente mes en adelante." : "Cada mes aparece como pendiente hasta que registres el pago con el monto real (por ejemplo, la luz)."}</p>
+        <button type="submit" className="primary">Guardar</button>
       </form>
     </Modal>
   );

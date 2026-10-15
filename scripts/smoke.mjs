@@ -362,6 +362,21 @@ check("statement: teachers by payments, fixed and variable apart", sum?.expenses
 check("statement: result and trend agree", sum?.result === 144000 + 160000 - (30000 + 3800000 + 24326) && sum.trend.at(-1).result === sum.result && sum.trend.length === 12, { result: sum?.result, last: sum?.trend?.at(-1) });
 check("statement: money out by account", sum?.paidFrom?.find((a) => a.account === `Montse ${run}`)?.cents === 24326, sum?.paidFrom);
 
+// ---------- automatic fixed costs (same amount every month) ----------
+const curMonth = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 7);
+const soft = await admin("POST", "/admin/finance/recurring", { name: `Software ${run}`, expectedCents: 25000, auto: true });
+check("an automatic fixed cost needs an amount", (await admin("POST", "/admin/finance/recurring", { name: `Sin monto ${run}`, auto: true })).body?.error === "auto_needs_amount");
+const autoExp = (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body;
+const softRows = () => autoExp.entries.filter((e) => e.recurringId === soft.body.id);
+check("Fitune books itself at 1,300 and is not pending", autoExp?.recurring?.find((r) => r.id === "rec-fitune")?.paidCents >= 130000 && autoExp.entries.some((e) => e.recurringId === "rec-fitune" && e.note === "Automático" && e.amountCents === 130000), autoExp?.recurring);
+check("electricity stays a manual monthly entry", autoExp?.recurring?.find((r) => r.id === "rec-luz")?.autoFrom === null);
+check("a new automatic cost is booked for this month", softRows().length === 1 && softRows()[0].amountCents === 25000 && softRows()[0].paidFrom === "SLOU", softRows());
+await admin("POST", `/admin/finance/expenses/${softRows()[0].id}/void`);
+const autoAgain = (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body;
+check("a voided automatic month is not booked again", autoAgain.entries.filter((e) => e.recurringId === soft.body.id).length === 1 && autoAgain.recurring.find((r) => r.id === soft.body.id)?.paidCents === 0);
+const autoOff = await admin("PATCH", `/admin/finance/recurring/${soft.body.id}`, { auto: false });
+check("automatic can be switched off", autoOff.status === 200 && (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body?.recurring?.find((r) => r.id === soft.body.id)?.autoFrom === null);
+
 // ---------- timetable & reception's day ----------
 const todayIso = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 10); // studio local day (UTC-6)
 const weekday = ((new Date(`${todayIso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
