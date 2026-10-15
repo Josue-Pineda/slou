@@ -325,7 +325,7 @@ function Teachers({ month }: { month: string }) {
 
       <div className="kpis">
         <div className="kpi"><span className="tag">Clases del mes</span><strong>{totals.classes}</strong><span className="muted">{active.length} maestras activas</span></div>
-        <div className="kpi"><span className="tag">Ganado en el mes</span><strong>{money(totals.earned)}</strong><span className="muted">Según las clases registradas</span></div>
+        <div className="kpi"><span className="tag">Por clases del mes</span><strong>{money(totals.earned)}</strong><span className="muted">Según las clases registradas</span></div>
         <div className="kpi"><span className="tag">Pagado en el mes</span><strong>{money(totals.paid)}</strong><span className="muted">Lo que va al estado de resultados</span></div>
         <div className="kpi feature"><span className="tag">Saldo por pagar</span><strong>{money(totals.owed)}</strong><span className="muted">Clases dadas menos pagos hechos</span></div>
       </div>
@@ -344,8 +344,8 @@ function Teachers({ month }: { month: string }) {
               <dl className="facts">
                 <div><dt>Clases</dt><dd>{x.classes}</dd></div>
                 <div><dt>Alumnas</dt><dd>{x.people}{x.classes ? <span className="muted"> · {(x.people / x.classes).toFixed(1)}/clase</span> : null}</dd></div>
-                <div><dt>Ganó</dt><dd>{money(x.earnedCents)}</dd></div>
-                <div><dt>Se le pagó</dt><dd>{money(x.paidCents)}</dd></div>
+                <div><dt>Por sus clases</dt><dd>{money(x.earnedCents)}</dd></div>
+                <div><dt>Pagado en el mes</dt><dd>{money(x.paidCents)}</dd></div>
               </dl>
               {x.savedCents !== null ? (
                 <div className="owed saved">
