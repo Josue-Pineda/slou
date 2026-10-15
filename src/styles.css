@@ -517,3 +517,14 @@ a.kpi.link-card:hover { border-color: var(--ink); }
 .owed.saved { background: #e6efe7; border-color: #c9dccc; color: var(--ok); }
 .savings { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: #e6efe7; border: 1px solid #c9dccc; display: flex; flex-direction: column; gap: 4px; }
 .savings p { margin: 0; }
+.paid-big { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.paid-big strong { font-size: 28px; line-height: 1.1; }
+.paid-big.saved { background: #e6efe7; border-color: #c9dccc; }
+.paid-big .due-text { color: var(--cup-dark); font-weight: 700; }
+.card-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
+.card-actions button { width: 100%; padding-left: 8px; padding-right: 8px; }
+.amount-input { font-size: 28px !important; font-weight: 700; text-align: center; }
+.pay-form .chip { align-self: flex-start; }
+details.more { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); }
+details.more summary { cursor: pointer; font-weight: 600; color: var(--muted); min-height: 28px; }
+details.more[open] { display: flex; flex-direction: column; gap: 10px; }

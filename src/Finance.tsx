@@ -207,6 +207,8 @@ function Summary({ month }: { month: string }) {
         </section>
       )}
 
+      <TeacherDetail month={month} income={d.income.total} />
+
       <div className="chart-grid two">
         <section className="panel chart-panel">
           <div className="chart-head"><h2>Ingresos por mes</h2><Legend series={IN_SERIES} /></div>
@@ -242,15 +244,7 @@ function Summary({ month }: { month: string }) {
           <h2>Ingresos por plataforma</h2>
           {d.income.platforms_detail.length ? <HBars rows={d.income.platforms_detail.map((r) => ({ label: r.name, value: r.cents }))} valueLabel={money} /> : <p className="muted">Sin ingresos de plataformas este mes.</p>}
         </section>
-        <section className="panel chart-panel">
-          <h2>Costo por maestra</h2>
-          {d.earnedByTeacher.length ? (
-            <HBars
-              rows={d.earnedByTeacher.map((r) => ({ label: r.name, value: r.cents, note: `${r.classes} clases${r.people ? ` · ${money(Math.round(r.cents / r.people))} por alumna` : ""}` }))}
-              valueLabel={money}
-            />
-          ) : <p className="muted">Sin clases registradas este mes.</p>}
-        </section>
+
         <section className="panel chart-panel">
           <h2>¿De qué cuenta salió?</h2>
           {d.paidFrom.length ? <HBars rows={d.paidFrom.map((r) => ({ label: r.account, value: r.cents }))} valueLabel={money} /> : <p className="muted">Sin pagos este mes.</p>}
@@ -258,6 +252,49 @@ function Summary({ month }: { month: string }) {
         </section>
       </div>
     </>
+  );
+}
+
+// The analysis that used to crowd the teacher cards: what each teacher's classes
+// generated, what was paid, what is pending, and the cost per student.
+function TeacherDetail({ month, income }: { month: string; income: number }) {
+  const { data } = useLoad<{ teachers: Teacher[] }>(`/admin/finance/teachers?month=${month}`);
+  if (!data) return null;
+  const rows = data.teachers.filter((t) => t.classes || t.paidCents || t.owedCents > 0);
+  if (!rows.length) return null;
+  const tot = rows.reduce((a, t) => ({ classes: a.classes + t.classes, people: a.people + t.people, earned: a.earned + t.earnedCents, paid: a.paid + t.paidCents, owed: a.owed + Math.max(0, t.owedCents), saved: a.saved + (t.savedCents ?? 0) }), { classes: 0, people: 0, earned: 0, paid: 0, owed: 0, saved: 0 });
+  const perStudent = (cents: number, people: number) => (people ? money(Math.round(cents / people)) : "—");
+  return (
+    <section className="panel">
+      <h2>Maestras a detalle</h2>
+      <div className="table-wrap">
+        <table className="data compact">
+          <thead><tr><th>Maestra</th><th className="num">Clases</th><th className="num">Alumnas</th><th className="num">Por sus clases</th><th className="num">Pagado</th><th className="num">Por pagar</th><th className="num">Costo por alumna</th></tr></thead>
+          <tbody>
+            {rows.map((t) => (
+              <tr key={t.id}>
+                <td>{t.name}{t.savedCents !== null ? <span className="muted block">socia · ahorro {money(t.savedCents)}</span> : null}</td>
+                <td className="num">{t.classes}</td>
+                <td className="num">{t.people}{t.classes ? <span className="muted"> · {(t.people / t.classes).toFixed(1)}</span> : null}</td>
+                <td className="num">{money(t.earnedCents)}</td>
+                <td className="num">{money(t.paidCents)}</td>
+                <td className={t.owedCents > 0 ? "num neg" : "num"}>{t.savedCents !== null ? "—" : money(Math.max(0, t.owedCents))}</td>
+                <td className="num">{perStudent(t.earnedCents, t.people)}</td>
+              </tr>
+            ))}
+            <tr className="subtotal">
+              <td>Total</td><td className="num">{tot.classes}</td><td className="num">{tot.people}</td><td className="num">{money(tot.earned)}</td>
+              <td className="num">{money(tot.paid)}</td><td className="num">{money(tot.owed)}</td><td className="num">{perStudent(tot.earned, tot.people)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="muted hint">
+        “Por sus clases” es lo que generaron las clases del mes; “Pagado” es lo que salió de caja (lo que usa el estado de resultados).
+        {income ? <> Las clases del mes cuestan el <strong>{Math.round((tot.earned / income) * 100)}%</strong> de los ingresos.</> : null}
+        {tot.saved ? <> Las socias ahorraron <strong>{money(tot.saved)}</strong>.</> : null}
+      </p>
+    </section>
   );
 }
 
@@ -324,10 +361,8 @@ function Teachers({ month }: { month: string }) {
       </div>
 
       <div className="kpis">
-        <div className="kpi"><span className="tag">Clases del mes</span><strong>{totals.classes}</strong><span className="muted">{active.length} maestras activas</span></div>
-        <div className="kpi"><span className="tag">Por clases del mes</span><strong>{money(totals.earned)}</strong><span className="muted">Según las clases registradas</span></div>
-        <div className="kpi"><span className="tag">Pagado en el mes</span><strong>{money(totals.paid)}</strong><span className="muted">Lo que va al estado de resultados</span></div>
-        <div className="kpi feature"><span className="tag">Saldo por pagar</span><strong>{money(totals.owed)}</strong><span className="muted">Clases dadas menos pagos hechos</span></div>
+        <div className="kpi feature"><span className="tag">Pagado a maestras en {monthName(month, { month: "long" })}</span><strong>{money(totals.paid)}</strong><span className="muted">{totals.classes} clases registradas</span></div>
+        <div className="kpi"><span className="tag">Por pagar</span><strong>{money(totals.owed)}</strong><span className="muted">Clases dadas que aún no se pagan</span></div>
       </div>
 
       {!teachers.length ? (
@@ -341,26 +376,26 @@ function Teachers({ month }: { month: string }) {
                 <button className="link" onClick={() => setModal({ kind: "teacher", teacher: x })}>Editar</button>
               </header>
               <p className="muted small-note">{schemeText(x)}{!x.active ? " · inactiva" : ""}</p>
-              <dl className="facts">
-                <div><dt>Clases</dt><dd>{x.classes}</dd></div>
-                <div><dt>Alumnas</dt><dd>{x.people}{x.classes ? <span className="muted"> · {(x.people / x.classes).toFixed(1)}/clase</span> : null}</dd></div>
-                <div><dt>Por sus clases</dt><dd>{money(x.earnedCents)}</dd></div>
-                <div><dt>Pagado en el mes</dt><dd>{money(x.paidCents)}</dd></div>
-              </dl>
               {x.savedCents !== null ? (
-                <div className="owed saved">
-                  <span>Ahorro este mes<span className="muted block small">si cobrara como las demás · acumulado {money(x.savedAllCents ?? 0)}</span></span>
+                <div className="paid-big saved">
+                  <span className="tag">Ahorro este mes</span>
                   <strong>{money(x.savedCents)}</strong>
+                  <span className="muted">{x.classes} {x.classes === 1 ? "clase" : "clases"} sin cobrar</span>
                 </div>
-              ) : null}
-              {x.savedCents !== null ? null : <div className={x.owedCents > 0 ? "owed due" : "owed"}>
-                <span>{x.owedCents > 0 ? "Se le debe" : x.owedCents < 0 ? "Pagado por adelantado" : "Al corriente"}{x.balanceFrom > "0000-01-01" ? <span className="muted block small">desde el {dayLabel(x.balanceFrom)}</span> : null}</span>
-                <strong>{money(Math.abs(x.owedCents))}</strong>
-              </div>}
+              ) : (
+                <div className="paid-big">
+                  <span className="tag">Pagado en {monthName(month, { month: "long" })}</span>
+                  <strong>{money(x.paidCents)}</strong>
+                  <span className="muted">
+                    {x.classes} {x.classes === 1 ? "clase" : "clases"}
+                    {x.owedCents > 0 ? <> · <span className="due-text">por pagar {money(x.owedCents)}</span></> : x.classes ? " · al corriente" : ""}
+                  </span>
+                </div>
+              )}
               {x.active ? (
-                <div className="head-actions">
-                  <button className="small" onClick={() => setModal({ kind: "class", teacher: x })}>+ Clase</button>
-                  {x.savedCents === null ? <button className="small primary" onClick={() => setModal({ kind: "pay", teacher: x })} disabled={x.owedCents <= 0 && x.scheme !== "weekly_fixed"}>Pagar</button> : null}
+                <div className="card-actions">
+                  <button onClick={() => setModal({ kind: "class", teacher: x })}>+ Clase</button>
+                  {x.savedCents === null ? <button className="primary" onClick={() => setModal({ kind: "pay", teacher: x })}>Registrar pago</button> : null}
                 </div>
               ) : null}
             </article>
@@ -468,37 +503,45 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
   );
 }
 
+// Quick by default: amount and how it was paid. Date, account and note keep
+// sensible defaults (today, SLOU) behind "Más detalles".
 function PayForm({ month, teachers, accounts, initial, onClose, onSaved }: { month: string; teachers: Teacher[]; accounts: string[]; initial?: Teacher; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const first = initial ?? teachers[0];
+  const first = initial ?? teachers.find((x) => x.owedCents > 0) ?? teachers[0];
   const owed = (x?: Teacher) => (x && x.owedCents > 0 ? String(x.owedCents / 100) : "");
   const [f, setF] = useState({ teacherId: first?.id ?? "", amount: owed(first), date: defaultDay(month), method: "transfer", paidFrom: accounts[0] ?? "SLOU", note: "" });
   const teacher = teachers.find((x) => x.id === f.teacherId);
+  const cents = pesos(f.amount || "0");
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    act(() => api("/admin/finance/payments", { method: "POST", body: { teacherId: f.teacherId, date: f.date, amountCents: pesos(f.amount), method: f.method, paidFrom: f.paidFrom, note: f.note || null } }), "Pago registrado", onSaved);
+    act(() => api("/admin/finance/payments", { method: "POST", body: { teacherId: f.teacherId, date: f.date, amountCents: cents, method: f.method, paidFrom: f.paidFrom, note: f.note || null } }), `Pago a ${teacher?.name ?? "la maestra"} registrado`, onSaved);
   };
   return (
-    <Modal title="Registrar pago a maestra" onClose={onClose}>
-      <form className="product-form" onSubmit={submit}>
-        <div className="form-row">
+    <Modal title={initial ? `Pago a ${initial.name}` : "Registrar pago"} onClose={onClose}>
+      <form className="product-form pay-form" onSubmit={submit}>
+        {!initial ? (
           <label><span className="tag">Maestra</span>
             <select value={f.teacherId} onChange={(e) => { const x = teachers.find((y) => y.id === e.target.value); setF({ ...f, teacherId: e.target.value, amount: owed(x) }); }}>
-              {teachers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              {teachers.filter((x) => x.savedCents === null).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
           </label>
-          <label><span className="tag">Monto</span><input required inputMode="decimal" placeholder="$" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        ) : null}
+        <label><span className="tag">Monto</span><input className="amount-input" required inputMode="decimal" placeholder="$0" autoFocus value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        {teacher && teacher.owedCents > 0 && cents !== teacher.owedCents ? (
+          <button type="button" className="chip" onClick={() => setF({ ...f, amount: String(teacher.owedCents / 100) })}>Pagar lo pendiente: {money(teacher.owedCents)}</button>
+        ) : null}
+        <div className="seg kind" role="radiogroup" aria-label="Forma de pago">
+          {(["transfer", "cash"] as const).map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={f.method === m} className={f.method === m ? "on" : ""} onClick={() => setF({ ...f, method: m })}>{METHOD[m]}</button>
+          ))}
         </div>
-        {teacher ? <p className="muted hint">{teacher.owedCents > 0 ? <>Se le deben <strong>{money(teacher.owedCents)}</strong> por clases ya registradas.</> : "No tiene saldo pendiente por clases registradas."}</p> : null}
-        <div className="form-row">
+        <details className="more">
+          <summary>Más detalles · {f.date === todayLocal() ? "hoy" : dayLabel(f.date)} · {f.paidFrom}</summary>
           <label><span className="tag">Día del pago</span><input type="date" required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
-          <label><span className="tag">Forma</span>
-            <select value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}><option value="transfer">Transferencia</option><option value="cash">Efectivo</option></select>
-          </label>
-        </div>
-        <AccountField value={f.paidFrom} accounts={accounts} onChange={(v) => setF({ ...f, paidFrom: v })} />
-        <label><span className="tag">Nota <span className="muted">(opcional)</span></span><input value={f.note} placeholder="Ej. Semana 2" onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
-        <button type="submit" className="primary">Guardar pago</button>
+          <AccountField value={f.paidFrom} accounts={accounts} onChange={(v) => setF({ ...f, paidFrom: v })} />
+          <label><span className="tag">Nota <span className="muted">(opcional)</span></span><input value={f.note} placeholder="Ej. Semana 2" onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+        </details>
+        <button type="submit" className="primary big" disabled={!cents}>{cents ? `Registrar ${money(cents)}` : "Escribe el monto"}</button>
       </form>
     </Modal>
   );
