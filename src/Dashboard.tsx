@@ -9,9 +9,9 @@ interface Dash {
   to: string;
   kpis: {
     customers: number; newCustomers: number; optIn: number; sales: number; revenueCents: number; cashCents: number; cardCents: number;
-    salesWithCardPct: number; smoothies: number; rewardsRedeemed: number; merch: number; rewardsPending: number;
+    salesWithCardPct: number; smoothies: number; rewardsRedeemed: number; merch: number; drinks: number; rewardsPending: number;
   };
-  byDay: { day: string; smoothies: number; merch: number }[];
+  byDay: { day: string; smoothies: number; merch: number; drinks: number }[];
   byProduct: { name: string; category: string; qty: number; revenue: number; rewards: number }[];
   byHour: { hour: number; qty: number }[];
   signupsByWeek: { week: string; n: number }[];
@@ -20,6 +20,7 @@ interface Dash {
 
 const SALES_SERIES: Series[] = [
   { key: "smoothies", label: "Smoothies", color: "var(--cup)" },
+  { key: "drinks", label: "Bebidas", color: "var(--chart-3)" },
   { key: "merch", label: "Artículos", color: "var(--chart-2)" },
 ];
 const short = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
@@ -68,8 +69,8 @@ export default function Dashboard({ user, onLogout }: { user: User; onLogout: ()
           <section className="panel chart-panel">
             <div className="chart-head"><h2>Ventas por día</h2><Legend series={SALES_SERIES} /></div>
             <BarChart
-              ariaLabel="Smoothies y artículos vendidos por día"
-              data={d.byDay.map((x) => ({ label: short(x.day), values: { smoothies: x.smoothies, merch: x.merch } }))}
+              ariaLabel="Smoothies, bebidas y artículos vendidos por día"
+              data={d.byDay.map((x) => ({ label: short(x.day), values: { smoothies: x.smoothies, drinks: x.drinks, merch: x.merch } }))}
               series={SALES_SERIES}
               labelEvery={days <= 7 ? 1 : days <= 30 ? 5 : 15}
             />

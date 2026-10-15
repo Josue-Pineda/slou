@@ -194,7 +194,8 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
         salesCount: live.length,
         voidedCount: sales.length - live.length,
         smoothies: units("smoothie"),
-        merch: units("merch") + units("other"),
+        merch: units("merch"),
+        drinks: units("other"),
       },
     });
   });

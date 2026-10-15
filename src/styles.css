@@ -125,7 +125,7 @@ a.button.primary { background: var(--ink); color: var(--pass-mid); }
 /* =====================================================================
    Work area (reception & admin): point of sale, day close, dashboard.
    ===================================================================== */
-:root { --chart-2: #c9b49d; --ink-soft: #6b5a4b; --ok: #3d6b4f; --surface: #fffdfa; }
+:root { --chart-2: #c9b49d; --chart-3: #8fa77a; --ink-soft: #6b5a4b; --ok: #3d6b4f; --surface: #fffdfa; }
 select { font: inherit; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); width: 100%; appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
   background-position: calc(100% - 18px) 52%, calc(100% - 13px) 52%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }

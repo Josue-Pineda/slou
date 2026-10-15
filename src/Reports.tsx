@@ -5,8 +5,8 @@ import { Empty, Loading, staffNav, WorkBar } from "./ui";
 
 interface Report {
   days: number;
-  kpis: { smoothieUnits: number; smoothieRevenueCents: number; shopUnits: number; shopRevenueCents: number; revenueCents: number; tickets: number; marginCents: number; marginCoveragePct: number };
-  byDay: { day: string; smoothieCents: number; shopCents: number }[];
+  kpis: { smoothieUnits: number; smoothieRevenueCents: number; shopUnits: number; shopRevenueCents: number; drinkUnits: number; drinkRevenueCents: number; revenueCents: number; tickets: number; marginCents: number; marginCoveragePct: number };
+  byDay: { day: string; smoothieCents: number; shopCents: number; drinkCents: number }[];
   byGroup: { group: string; units: number; revenueCents: number }[];
   byProduct: { id: string; name: string; category: Category; group: string; units: number; revenueCents: number; marginCents: number | null; rewards: number }[];
 }
@@ -14,10 +14,12 @@ interface Report {
 const SCOPES = [
   { key: "all", label: "Todo" },
   { key: "smoothie", label: "Smoothies" },
+  { key: "drinks", label: "Bebidas" },
   { key: "shop", label: "Tienda" },
 ];
 const SERIES: Series[] = [
   { key: "smoothie", label: "Smoothies", color: "var(--cup)" },
+  { key: "drinks", label: "Bebidas", color: "var(--chart-3)" },
   { key: "shop", label: "Tienda", color: "var(--chart-2)" },
 ];
 const short = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
@@ -35,7 +37,7 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
   }, [days, scope]);
 
   const k = r?.kpis;
-  const series = scope === "smoothie" ? SERIES.slice(0, 1) : scope === "shop" ? SERIES.slice(1) : SERIES;
+  const series = scope === "all" ? SERIES : SERIES.filter((s) => s.key === scope);
 
   return (
     <main className="work">
@@ -57,8 +59,9 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
         <>
           <div className="kpis">
             <div className="kpi feature"><span className="tag">Ingresos</span><strong>{mxn(k.revenueCents)}</strong><span className="muted">{k.tickets} tickets</span></div>
-            {scope !== "shop" ? <div className="kpi"><span className="tag">Smoothies</span><strong>{k.smoothieUnits}</strong><span className="muted">{mxn(k.smoothieRevenueCents)}</span></div> : null}
-            {scope !== "smoothie" ? <div className="kpi"><span className="tag">Tienda</span><strong>{k.shopUnits} pzas</strong><span className="muted">{mxn(k.shopRevenueCents)} · {pct(k.shopRevenueCents, k.revenueCents)}% de los ingresos</span></div> : null}
+            {scope === "all" || scope === "smoothie" ? <div className="kpi"><span className="tag">Smoothies</span><strong>{k.smoothieUnits}</strong><span className="muted">{mxn(k.smoothieRevenueCents)}</span></div> : null}
+            {scope === "all" || scope === "drinks" ? <div className="kpi"><span className="tag">Bebidas</span><strong>{k.drinkUnits}</strong><span className="muted">{mxn(k.drinkRevenueCents)} · café, matcha…</span></div> : null}
+            {scope === "all" || scope === "shop" ? <div className="kpi"><span className="tag">Tienda</span><strong>{k.shopUnits} pzas</strong><span className="muted">{mxn(k.shopRevenueCents)} · {pct(k.shopRevenueCents, k.revenueCents)}% de los ingresos</span></div> : null}
             <div className="kpi"><span className="tag">Margen</span><strong>{mxn(k.marginCents)}</strong><span className="muted">{k.marginCoveragePct < 100 ? `Calculado sobre el ${k.marginCoveragePct}% de las ventas: falta el costo de algunos productos` : "Con el costo de todos los productos"}</span></div>
           </div>
 
@@ -68,7 +71,7 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
                 <div className="chart-head"><h2>Ingresos por día</h2><Legend series={series} /></div>
                 <BarChart
                   ariaLabel="Ingresos por día en pesos"
-                  data={r.byDay.map((x) => ({ label: short(x.day), values: { smoothie: Math.round(x.smoothieCents / 100), shop: Math.round(x.shopCents / 100) } }))}
+                  data={r.byDay.map((x) => ({ label: short(x.day), values: { smoothie: Math.round(x.smoothieCents / 100), drinks: Math.round(x.drinkCents / 100), shop: Math.round(x.shopCents / 100) } }))}
                   series={series}
                   labelEvery={days <= 7 ? 1 : days <= 30 ? 5 : 15}
                 />

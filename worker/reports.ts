@@ -5,7 +5,7 @@ import { groupOf, PRODUCT_SELECT, productView, type ProductRow } from "./product
 import { localToday, tz } from "./util";
 
 const PERIODS = [7, 30, 90] as const;
-const SCOPES: Record<string, string> = { all: "", smoothie: "AND i.category = 'smoothie'", shop: "AND i.category <> 'smoothie'" };
+const SCOPES: Record<string, string> = { all: "", smoothie: "AND i.category = 'smoothie'", shop: "AND i.category = 'merch'", drinks: "AND i.category = 'other'" };
 
 function lastDays(today: string, n: number) {
   const end = Date.parse(`${today}T00:00:00Z`);
@@ -27,15 +27,18 @@ export function registerReportRoutes(app: Hono<AppEnv>) {
       db.prepare(`SELECT
           COALESCE(SUM(CASE WHEN i.category = 'smoothie' THEN i.qty END), 0) AS smoothieUnits,
           COALESCE(SUM(CASE WHEN i.category = 'smoothie' THEN i.qty * i.unit_price_cents END), 0) AS smoothieRevenue,
-          COALESCE(SUM(CASE WHEN i.category <> 'smoothie' THEN i.qty END), 0) AS shopUnits,
-          COALESCE(SUM(CASE WHEN i.category <> 'smoothie' THEN i.qty * i.unit_price_cents END), 0) AS shopRevenue,
+          COALESCE(SUM(CASE WHEN i.category = 'merch' THEN i.qty END), 0) AS shopUnits,
+          COALESCE(SUM(CASE WHEN i.category = 'merch' THEN i.qty * i.unit_price_cents END), 0) AS shopRevenue,
+          COALESCE(SUM(CASE WHEN i.category = 'other' THEN i.qty END), 0) AS drinkUnits,
+          COALESCE(SUM(CASE WHEN i.category = 'other' THEN i.qty * i.unit_price_cents END), 0) AS drinkRevenue,
           COALESCE(SUM(CASE WHEN i.unit_cost_cents IS NOT NULL THEN i.qty * (i.unit_price_cents - i.unit_cost_cents) END), 0) AS margin,
           COALESCE(SUM(CASE WHEN i.unit_cost_cents IS NOT NULL THEN i.qty * i.unit_price_cents END), 0) AS revenueWithCost,
           COUNT(DISTINCT s.id) AS tickets
         FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE ${live} AND i.is_reward = 0`),
       db.prepare(`SELECT date(s.created_at, '${off}') AS day,
           COALESCE(SUM(CASE WHEN i.category = 'smoothie' THEN i.qty * i.unit_price_cents END), 0) AS smoothie,
-          COALESCE(SUM(CASE WHEN i.category <> 'smoothie' THEN i.qty * i.unit_price_cents END), 0) AS shop
+          COALESCE(SUM(CASE WHEN i.category = 'merch' THEN i.qty * i.unit_price_cents END), 0) AS shop,
+          COALESCE(SUM(CASE WHEN i.category = 'other' THEN i.qty * i.unit_price_cents END), 0) AS drinks
         FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE ${live} GROUP BY day`),
       db.prepare(`SELECT i.product_id AS id, MAX(i.name) AS name, MAX(i.category) AS category,
           p.group_name, SUM(i.qty) AS units, SUM(i.qty * i.unit_price_cents) AS revenue,
@@ -47,7 +50,7 @@ export function registerReportRoutes(app: Hono<AppEnv>) {
 
     type R = Record<string, number>;
     const k = kpi.results[0] as R;
-    const dayMap = new Map((byDay.results as { day: string; smoothie: number; shop: number }[]).map((d) => [d.day, d]));
+    const dayMap = new Map((byDay.results as { day: string; smoothie: number; shop: number; drinks: number }[]).map((d) => [d.day, d]));
     const products = (byProduct.results as { id: string; name: string; category: ProductRow["category"]; group_name: string | null; units: number; revenue: number; margin: number | null; rewards: number }[]).map((p) => ({
       id: p.id, name: p.name, category: p.category, group: groupOf(p), units: p.units, revenueCents: p.revenue, marginCents: p.margin, rewards: p.rewards,
     }));
@@ -58,6 +61,7 @@ export function registerReportRoutes(app: Hono<AppEnv>) {
       g.revenueCents += p.revenueCents;
       groups.set(p.group, g);
     }
+    const revenue = k.smoothieRevenue + k.shopRevenue + k.drinkRevenue;
     return c.json({
       days,
       from: range[0],
@@ -67,13 +71,15 @@ export function registerReportRoutes(app: Hono<AppEnv>) {
         smoothieRevenueCents: k.smoothieRevenue,
         shopUnits: k.shopUnits,
         shopRevenueCents: k.shopRevenue,
-        revenueCents: k.smoothieRevenue + k.shopRevenue,
+        drinkUnits: k.drinkUnits,
+        drinkRevenueCents: k.drinkRevenue,
+        revenueCents: revenue,
         tickets: k.tickets,
         marginCents: k.margin,
         // Share of revenue whose cost is known, so a margin on partial data is read as such.
-        marginCoveragePct: k.smoothieRevenue + k.shopRevenue ? Math.round((k.revenueWithCost / (k.smoothieRevenue + k.shopRevenue)) * 100) : 0,
+        marginCoveragePct: revenue ? Math.round((k.revenueWithCost / revenue) * 100) : 0,
       },
-      byDay: range.map((day) => ({ day, smoothieCents: dayMap.get(day)?.smoothie ?? 0, shopCents: dayMap.get(day)?.shop ?? 0 })),
+      byDay: range.map((day) => ({ day, smoothieCents: dayMap.get(day)?.smoothie ?? 0, shopCents: dayMap.get(day)?.shop ?? 0, drinkCents: dayMap.get(day)?.drinks ?? 0 })),
       byGroup: [...groups.values()].sort((a, b) => b.revenueCents - a.revenueCents),
       byProduct: products,
     });

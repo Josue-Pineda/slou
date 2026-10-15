@@ -82,11 +82,13 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
                   FROM sales s WHERE ${live}`),
       db.prepare(`SELECT COALESCE(SUM(CASE WHEN i.category = 'smoothie' AND i.is_reward = 0 THEN i.qty END), 0) AS smoothies,
                          COALESCE(SUM(CASE WHEN i.is_reward = 1 THEN i.qty END), 0) AS rewards,
-                         COALESCE(SUM(CASE WHEN i.category <> 'smoothie' THEN i.qty END), 0) AS merch
+                         COALESCE(SUM(CASE WHEN i.category = 'merch' THEN i.qty END), 0) AS merch,
+                         COALESCE(SUM(CASE WHEN i.category = 'other' THEN i.qty END), 0) AS drinks
                   FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE ${live}`),
       db.prepare(`SELECT date(s.created_at, '${off}') AS day,
                          COALESCE(SUM(CASE WHEN i.category = 'smoothie' THEN i.qty END), 0) AS smoothies,
-                         COALESCE(SUM(CASE WHEN i.category <> 'smoothie' THEN i.qty END), 0) AS merch
+                         COALESCE(SUM(CASE WHEN i.category = 'merch' THEN i.qty END), 0) AS merch,
+                         COALESCE(SUM(CASE WHEN i.category = 'other' THEN i.qty END), 0) AS drinks
                   FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE ${live} GROUP BY day`),
       db.prepare(`SELECT i.name, i.category, SUM(i.qty) AS qty, SUM(i.qty * i.unit_price_cents) AS revenue,
                          SUM(CASE WHEN i.is_reward = 1 THEN i.qty ELSE 0 END) AS rewards
@@ -111,7 +113,7 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
     type R = Record<string, number>;
     const k = kpi.results[0] as R;
     const it = items.results[0] as R;
-    const dayMap = new Map((byDay.results as { day: string; smoothies: number; merch: number }[]).map((d) => [d.day, d]));
+    const dayMap = new Map((byDay.results as { day: string; smoothies: number; merch: number; drinks: number }[]).map((d) => [d.day, d]));
     const hourMap = new Map((byHour.results as { hour: number; qty: number }[]).map((h) => [h.hour, h.qty]));
     const weekMap = new Map((signups.results as { week: string; n: number }[]).map((w) => [w.week, w.n]));
     const weeks = [...new Set(daysBack(today, 84).map(weekStart))];
@@ -133,9 +135,10 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
         smoothies: it.smoothies,
         rewardsRedeemed: it.rewards,
         merch: it.merch,
+        drinks: it.drinks,
         rewardsPending: (pending.results[0] as R).rewards,
       },
-      byDay: range.map((day) => ({ day, smoothies: dayMap.get(day)?.smoothies ?? 0, merch: dayMap.get(day)?.merch ?? 0 })),
+      byDay: range.map((day) => ({ day, smoothies: dayMap.get(day)?.smoothies ?? 0, merch: dayMap.get(day)?.merch ?? 0, drinks: dayMap.get(day)?.drinks ?? 0 })),
       byProduct: byProduct.results,
       byHour: Array.from({ length: 24 }, (_, h) => ({ hour: h, qty: hourMap.get(h) ?? 0 })).filter((h, _i, all) => {
         const used = all.filter((x) => x.qty > 0).map((x) => x.hour);

@@ -268,6 +268,11 @@ const coffee = await mk({ name: `Café ${run}`, category: "other", priceCents: 4
 check("a no-stamp drink: no stamps, no stock, grouped as Bebidas", coffee.earnsStamp === false && coffee.trackStock === false && coffee.group === "Bebidas", coffee);
 const coffeeSale = await sell(staff, { customerPublicId: beaUser?.publicId, items: [{ productId: coffee.id, qty: 2 }], paymentMethod: "cash" });
 check("selling it to a card-holder adds no stamps", coffeeSale.status === 200 && coffeeSale.body?.stampsAdded === 0 && coffeeSale.body.sale?.totalCents === 9000 && coffeeSale.body.member?.card?.balance === 2, coffeeSale.body);
+const drinksRep = await staff("GET", "/staff/reports?days=7&scope=drinks");
+const shopRep = await staff("GET", "/staff/reports?days=7&scope=shop");
+check("drinks have their own report, apart from the shop", drinksRep.body?.byProduct?.some((p) => p.id === coffee.id) && drinksRep.body.kpis.drinkUnits >= 2 && !shopRep.body?.byProduct?.some((p) => p.id === coffee.id), drinksRep.body?.kpis);
+const closeDrinks = (await staff("GET", "/staff/sales")).body?.totals;
+check("day close counts drinks apart from shop items", closeDrinks?.drinks >= 2, closeDrinks);
 
 
 // ---------- customer administration ----------

@@ -5,7 +5,7 @@ import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 interface DayClose {
   date: string;
   sales: Sale[];
-  totals: { cashCents: number; cardCents: number; totalCents: number; salesCount: number; voidedCount: number; smoothies: number; merch: number };
+  totals: { cashCents: number; cardCents: number; totalCents: number; salesCount: number; voidedCount: number; smoothies: number; merch: number; drinks: number };
 }
 
 const todayLocal = () => {
@@ -59,7 +59,7 @@ export default function Today({ user, onLogout }: { user: User; onLogout: () => 
           <div className="kpi feature"><span className="tag">Efectivo en caja</span><strong>{mxn(t.cashCents)}</strong><span className="muted">Debe coincidir con el cajón</span></div>
           <div className="kpi"><span className="tag">Tarjeta</span><strong>{mxn(t.cardCents)}</strong><span className="muted">Compara con la terminal</span></div>
           <div className="kpi"><span className="tag">Total vendido</span><strong>{mxn(t.totalCents)}</strong><span className="muted">{t.salesCount} ventas{t.voidedCount ? ` · ${t.voidedCount} canceladas` : ""}</span></div>
-          <div className="kpi"><span className="tag">Smoothies</span><strong>{t.smoothies}</strong><span className="muted">{t.merch} artículos</span></div>
+          <div className="kpi"><span className="tag">Smoothies</span><strong>{t.smoothies}</strong><span className="muted">{t.drinks ? `${t.drinks} bebidas · ` : ""}{t.merch} artículos</span></div>
         </div>
       ) : null}
       {data && data.sales.length === 0 ? <Empty title="Sin ventas este día">Las ventas aparecen aquí en cuanto se registran en Nueva venta.</Empty> : null}
