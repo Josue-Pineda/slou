@@ -4,7 +4,7 @@ import { Empty, Loading, Modal, staffNav, useDebounced, useToast, WorkBar } from
 import { CustomerForm, ImportCustomers, type CustomerFields } from "./CustomerAdmin";
 
 interface Row {
-  id: string; firstName: string; lastName: string; name: string; email: string; phone: string; createdAt: string; marketingOptIn: boolean; birthday: string | null;
+  id: string; publicId: string; firstName: string; lastName: string; name: string; email: string; phone: string; createdAt: string; marketingOptIn: boolean; birthday: string | null;
   referralSource?: string | null; favorite?: string | null; balance: number; rewardsAvailable?: number; smoothies: number; lastVisit: string | null;
 }
 interface Change { action: string; changes: Record<string, [unknown, unknown]> | null; createdAt: string; staffName: string }
@@ -20,6 +20,8 @@ const FILTERS = [
   { key: "inactive", label: "Sin venir 30+ días" },
   { key: "birthday", label: "Cumplen este mes" },
 ];
+// The sale screen opens with her card and the free-smoothie picker.
+const redeemHref = (r: { publicId: string }) => `/staff?canjear=${encodeURIComponent(r.publicId)}`;
 const REFERRAL: Record<string, string> = { instagram: "Instagram", recomendacion: "Recomendación", clase: "Toma clase en Slou", pasaba: "Pasaba por aquí", otro: "Otro" };
 const KIND: Record<string, string> = { stamp: "Sellos", redeem: "Canje", adjust: "Ajuste" };
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -27,7 +29,8 @@ const bday = (b: string | null) => (b ? `${Number(b.slice(3))} ${MONTHS[Number(b
 
 export default function Customers({ user, onLogout }: { user: User; onLogout: () => void }) {
   const toast = useToast();
-  const [filter, setFilter] = useState("all");
+  // "?filtro=premio" (from the home alert) opens the list on customers with a free smoothie.
+  const [filter, setFilter] = useState(() => (new URLSearchParams(location.search).get("filtro") === "premio" ? "reward" : "all"));
   const [q, setQ] = useState("");
   const query = useDebounced(q.trim());
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -41,7 +44,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
   const load = () => {
     setError(null);
     api<{ customers: Row[] }>(isAdmin ? `/admin/customers?filter=${filter}&q=${encodeURIComponent(query)}` : `/staff/customers?q=${encodeURIComponent(query)}`)
-      .then((r) => setRows(r.customers))
+      .then((r) => setRows(isAdmin || filter !== "reward" ? r.customers : r.customers.filter((c) => (c.rewardsAvailable ?? 0) > 0)))
       .catch((e) => setError(errorText(e)));
   };
   useEffect(load, [filter, query]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -112,7 +115,11 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
               <button key={f.key} role="radio" aria-checked={filter === f.key} className={filter === f.key ? "chip on" : "chip"} onClick={() => setFilter(f.key)}>{f.label}</button>
             ))}
           </div>
-        ) : null}
+        ) : (
+          <div className="chips">
+            <button className={filter === "reward" ? "chip on" : "chip"} onClick={() => setFilter(filter === "reward" ? "all" : "reward")}>🎁 Con premio</button>
+          </div>
+        )}
       </div>
       {error ? <p className="error">{error}</p> : null}
       {!rows && !error ? <Loading /> : null}
@@ -132,7 +139,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
                 <tr key={r.id} onClick={() => openRow(r)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && openRow(r)}>
                   <td><strong>{r.name}</strong><span className="muted block">{r.email}</span></td>
                   <td className="mono">{r.phone}</td>
-                  <td className="num">{r.balance}{(r.rewardsAvailable ?? 0) > 0 ? <span className="chip reward">Premio</span> : null}</td>
+                  <td className="num">{r.balance}{(r.rewardsAvailable ?? 0) > 0 ? <a className="chip reward redeem" href={redeemHref(r)} onClick={(e) => e.stopPropagation()}>🎁 Canjear</a> : null}</td>
                   <td className="num">{r.smoothies}</td>
                   <td>{r.lastVisit ? dateOf(r.lastVisit) : <span className="muted">Nunca</span>}</td>
                   {isAdmin ? (
@@ -159,6 +166,9 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
             <div><dt>Contacto</dt><dd className="mono">{open.row.phone}</dd></div>
             <div><dt>Correo</dt><dd>{open.row.email}</dd></div>
           </dl>
+          {(open.row.rewardsAvailable ?? 0) > 0 ? (
+            <a className="button primary reward-cta" href={redeemHref(open.row)}>🎁 Canjear smoothie gratis{(open.row.rewardsAvailable ?? 0) > 1 ? ` (tiene ${open.row.rewardsAvailable})` : ""}</a>
+          ) : null}
           <div className="head-actions">
             <button className="small" onClick={() => edit(open.row)}>Editar datos</button>
             {isAdmin ? <button className="small danger" onClick={() => remove(open.row)}>Borrar clienta</button> : null}

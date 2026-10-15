@@ -4,6 +4,7 @@ import { requireRole } from "./auth";
 import { now, randomToken, USER_COLUMNS, customerById, type UserRow } from "./db";
 import { cleanName, normalizeEmail, normalizePhone } from "./validate";
 import { CUSTOMER_SQL, type CustomerRow } from "./dashboard";
+import { STAMPS_PER_REWARD } from "./rules";
 
 // Reception registers and edits customers at the counter; deleting a customer
 // and bulk imports are admin-only. Every change lands in customer_changes.
@@ -50,7 +51,7 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
       .all<CustomerRow>();
     return c.json({
       customers: results.map((r) => ({
-        id: r.id, firstName: r.first_name, lastName: r.last_name, name: [r.first_name, r.last_name].filter(Boolean).join(" "),
+        id: r.id, publicId: r.public_id, rewardsAvailable: Math.floor(r.balance / STAMPS_PER_REWARD), firstName: r.first_name, lastName: r.last_name, name: [r.first_name, r.last_name].filter(Boolean).join(" "),
         email: r.email, phone: r.phone, createdAt: r.created_at, marketingOptIn: r.marketing_opt_in === 1,
         balance: r.balance, smoothies: r.smoothies, lastVisit: r.last_visit,
       })),

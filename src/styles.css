@@ -531,3 +531,9 @@ details.more[open] { display: flex; flex-direction: column; gap: 10px; }
 .client-tag { display: inline-block; min-height: 0 !important; padding: 2px 8px; margin-left: 6px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; background: var(--pass-mid); color: var(--muted); border: 1px solid var(--line); vertical-align: middle; }
 .client-tag.on { background: #e9e6f0; border-color: #d6d1e2; color: #4b4366; }
 .slot-time .client-tag { font-size: 12px; }
+.reward-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.reward-tile { min-height: 72px; border-radius: 16px; background: var(--surface); border: 2px solid var(--line); font-weight: 700; font-size: 17px; color: var(--ink); }
+.reward-tile.on { border-color: var(--cup); background: #f6e3d6; color: var(--cup-dark); }
+a.chip.reward.redeem { text-decoration: none; font-size: 12px; padding: 4px 10px; cursor: pointer; }
+a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
+.reward-actions { position: sticky; bottom: -20px; margin: 0 -20px -20px; padding: 12px 20px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--page); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }

@@ -134,7 +134,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       finance = { month, income: money[0].income, expenses: money[0].expenses, result: money[0].income - money[0].expenses, owed: owed.reduce((n, o) => n + o.owed, 0), fixedPending: fixed };
     }
     const rewardsPending = (rewards[0] as { n: number }).n;
-    if (rewardsPending) alerts.push({ tone: "info", text: `${rewardsPending} ${rewardsPending === 1 ? "clienta tiene" : "clientas tienen"} un smoothie gratis por canjear`, href: isAdmin ? "/admin/clientas" : "/staff/clientas", action: "Ver" });
+    if (rewardsPending) alerts.push({ tone: "info", text: `${rewardsPending} ${rewardsPending === 1 ? "clienta tiene" : "clientas tienen"} un smoothie gratis por canjear`, href: isAdmin ? "/admin/clientas?filtro=premio" : "/staff/clientas?filtro=premio", action: "Canjear" });
 
     return c.json({
       today,

@@ -375,6 +375,10 @@ const kDeal = kSum?.clients?.find((x) => x.id === "src-koltin");
 check("Koltin deal: expected = classes x rate, margin = income - teacher cost", kDeal && kDeal.expectedCents === kDeal.classes * 150000 && kDeal.marginCents === (kDeal.receivedCents || kDeal.expectedCents) - kDeal.teacherCents, kDeal);
 check("cost per student splits Estudio and Koltin", kSum?.groups?.some((g) => g.grp === "Koltin") && kSum.groups.some((g) => g.grp === "Estudio"), kSum?.groups);
 
+// ---------- reward shortcuts ----------
+const staffRow = (await staff("GET", `/staff/customers?q=ana-${run}`)).body?.customers?.[0];
+check("reception's list carries the card id and free smoothies, for the 'Canjear' link", staffRow?.publicId === anaUser.publicId && typeof staffRow.rewardsAvailable === "number", staffRow);
+
 // ---------- recovery & account ----------
 const rec = await staff("POST", "/staff/recovery", { publicId: anaUser.publicId });
 const token = rec.body?.url?.split("#")[1];

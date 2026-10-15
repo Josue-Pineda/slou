@@ -15,6 +15,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
   const [cart, setCart] = useState<Map<string, number>>(new Map());
   const [member, setMember] = useState<Member | null>(null);
   const [reward, setReward] = useState<string | null>(null); // product id of the free smoothie
+  const [rewardFor, setRewardFor] = useState<string | null>(null); // publicId whose reward picker is open
   const [pay, setPay] = useState<Pay | null>(null);
   const [received, setReceived] = useState("");
   // One id per ticket: a retry after a dropped connection can never record it twice.
@@ -31,6 +32,10 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
       .catch((e) => setLoadError(errorText(e)));
   }, []);
   useEffect(loadProducts, [loadProducts]);
+  // A customer with a free smoothie: the picker opens on its own, so it is never missed.
+  useEffect(() => {
+    if (member && member.card.rewardsAvailable > 0 && !reward) setRewardFor(member.publicId);
+  }, [member]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byId = useMemo(() => new Map((products ?? []).map((p) => [p.id, p])), [products]);
   const lines = [...cart].map(([id, qty]) => ({ product: byId.get(id)!, qty })).filter((l) => l.product);
@@ -86,6 +91,32 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
     setSaleId(crypto.randomUUID());
   };
 
+  // "/staff?canjear=<publicId>" from Clientas or the home alert: load her card straight away.
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("canjear");
+    if (!id) return;
+    history.replaceState(null, "", "/staff");
+    onScan(id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Hand over the free smoothie on its own (nothing else in the ticket): one tap.
+  const redeemNow = async (productId: string) => {
+    if (!member) return;
+    setBusy(true);
+    try {
+      const res = await api<{ sale: Sale; member: Member | null; stampsAdded: number }>("/staff/sales", {
+        method: "POST",
+        body: { saleId, customerPublicId: member.publicId, items: [], rewardProductId: productId },
+      });
+      setRewardFor(null);
+      setDone({ sale: res.sale, member: res.member, stamps: res.stampsAdded });
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const charge = async () => {
     setBusy(true);
     try {
@@ -126,8 +157,17 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
       <main className="work">
         {bar}
         <section className="panel done">
-          <p className="tag">Venta registrada</p>
-          <p className="done-total">{mxn(done.sale.totalCents)}</p>
+          {done.sale.items.some((i) => i.isReward) && done.sale.totalCents === 0 ? (
+            <>
+              <p className="tag">Premio entregado</p>
+              <p className="done-total">🎁 Smoothie gratis</p>
+            </>
+          ) : (
+            <>
+              <p className="tag">Venta registrada</p>
+              <p className="done-total">{mxn(done.sale.totalCents)}</p>
+            </>
+          )}
           <p className="muted">{PAYMENT_LABEL[done.sale.paymentMethod]} · {done.sale.items.map((i) => `${i.qty}× ${i.name}${i.isReward ? " (gratis)" : ""}`).join(", ")}</p>
           {m ? (
             <p className="done-stamps">
@@ -208,7 +248,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
             )}
             {member && member.card.rewardsAvailable > 0 ? (
               <div className="reward-box">
-                <p><strong>Tiene {member.card.rewardsAvailable} smoothie{member.card.rewardsAvailable > 1 ? "s" : ""} gratis.</strong> {reward ? "Se aplica en esta venta:" : "¿Lo usa ahora? Elige cuál:"}</p>
+                <p><strong>🎁 Tiene {member.card.rewardsAvailable} smoothie{member.card.rewardsAvailable > 1 ? "s" : ""} gratis.</strong> {reward ? "Se aplica en esta venta:" : "¿Lo usa ahora? Elige cuál:"}</p>
                 <div className="chips">
                   {smoothies.map((s) => (
                     <button key={s.id} className={reward === s.id ? "chip on" : "chip"} onClick={() => setReward(reward === s.id ? null : s.id)}>{s.name}</button>
@@ -288,6 +328,29 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
         <Modal title="Escanear tarjeta" onClose={() => setPicker(null)}>
           <Scanner onCard={onScan} />
           <button className="link" onClick={() => setPicker("search")}>No trae el celular: buscar por nombre</button>
+        </Modal>
+      ) : null}
+      {rewardFor && member && member.publicId === rewardFor ? (
+        <Modal title={`🎁 ${member.name?.split(" ")[0] ?? "Tu clienta"} tiene ${member.card.rewardsAvailable > 1 ? `${member.card.rewardsAvailable} smoothies gratis` : "un smoothie gratis"}`} onClose={() => setRewardFor(null)}>
+          <p className="muted">Completó sus {member.card.stampsPerReward} sellos. ¿Cuál quiere?</p>
+          <div className="reward-grid">
+            {smoothies.map((p) => (
+              <button key={p.id} className={reward === p.id ? "reward-tile on" : "reward-tile"} onClick={() => setReward(p.id)}>{p.name}</button>
+            ))}
+          </div>
+          <div className="reward-actions">
+          {reward ? (
+            lines.length === 0 ? (
+              <>
+                <button className="primary big" disabled={busy} onClick={() => redeemNow(reward)}>{busy ? "Entregando…" : `Entregar ${byId.get(reward)?.name} gratis`}</button>
+                <button className="secondary full" onClick={() => setRewardFor(null)}>También va a comprar algo más</button>
+              </>
+            ) : (
+              <button className="primary big" onClick={() => setRewardFor(null)}>Agregar {byId.get(reward)?.name} gratis al ticket</button>
+            )
+          ) : null}
+          <button className="link" onClick={() => { setReward(null); setRewardFor(null); }}>Ahora no, lo guarda para otra visita</button>
+          </div>
         </Modal>
       ) : null}
       {picker === "create" ? (
