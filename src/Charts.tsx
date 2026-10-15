@@ -9,13 +9,15 @@ export function BarChart(props: {
   height?: number;
   labelEvery?: number;
   ariaLabel: string;
+  format?: (v: number) => string;
 }) {
-  const { data, series, height = 180, labelEvery = 1, ariaLabel } = props;
+  const { data, series, height = 180, labelEvery = 1, ariaLabel, format = String } = props;
   const totals = data.map((d) => series.reduce((n, s) => n + (d.values[s.key] ?? 0), 0));
   const max = Math.max(1, ...totals);
-  const niceMax = max <= 5 ? max : Math.ceil(max / 5) * 5;
+  const mag = 10 ** Math.max(0, Math.floor(Math.log10(max)) - 1);
+  const niceMax = max <= 5 ? max : Math.ceil(max / (5 * mag)) * 5 * mag;
   const W = Math.max(320, data.length * 22);
-  const top = 14, bottom = 26, left = 30;
+  const top = 14, bottom = 26, left = Math.max(30, format(niceMax).length * 6.5 + 8);
   const plotH = height - top - bottom;
   const step = (W - left) / data.length;
   const barW = Math.max(4, Math.min(28, step * 0.62));
@@ -28,7 +30,7 @@ export function BarChart(props: {
         {ticks.map((t) => (
           <g key={t}>
             <line x1={left} x2={W} y1={y(t)} y2={y(t)} className="grid" />
-            <text x={left - 6} y={y(t) + 4} className="axis" textAnchor="end">{t}</text>
+            <text x={left - 6} y={y(t) + 4} className="axis" textAnchor="end">{format(t)}</text>
           </g>
         ))}
         {data.map((d, i) => {
@@ -41,7 +43,7 @@ export function BarChart(props: {
                 if (!v) return null;
                 const y0 = y(acc), y1 = y(acc + v);
                 acc += v;
-                return <rect key={s.key} x={x} y={y1} width={barW} height={Math.max(0, y0 - y1)} rx={2} fill={s.color}><title>{`${d.label}: ${v} ${s.label.toLowerCase()}`}</title></rect>;
+                return <rect key={s.key} x={x} y={y1} width={barW} height={Math.max(0, y0 - y1)} rx={2} fill={s.color}><title>{`${d.label}: ${format(v)} ${s.label.toLowerCase()}`}</title></rect>;
               })}
               {i % labelEvery === 0 ? <text x={x + barW / 2} y={height - 8} className="axis" textAnchor="middle">{d.label}</text> : null}
             </g>

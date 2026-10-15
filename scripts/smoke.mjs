@@ -269,6 +269,52 @@ const removed = await admin("DELETE", `/admin/customers/${sofiaId}`);
 check("admin deletes a customer: gone from list and QR dead", removed.status === 200 && (await staff("GET", `/staff/customers?q=sofia`)).body?.customers?.every((x) => x.id !== sofiaId) && (await staff("GET", `/staff/member/${sofiaPublic}`)).status === 404);
 check("a deleted customer's phone can register again", (await staff("POST", "/staff/customers", counter)).status === 200);
 
+// ---------- finance ----------
+// A random far-past month per run keeps the totals isolated from earlier runs.
+const fm = `${1200 + Math.floor(Math.random() * 700)}-0${1 + Math.floor(Math.random() * 9)}`;
+const mondayIn = (() => { for (let d = 1; d <= 7; d++) { const iso = `${fm}-0${d}`; if (new Date(`${iso}T00:00:00Z`).getUTCDay() === 1) return d; } })();
+const dayIn = (d) => `${fm}-${String(d).padStart(2, "0")}`;
+const mkTeacher = async (name, scheme, rateCents) => (await admin("POST", "/admin/finance/teachers", { name: `${name} ${run}`, scheme, rateCents })).body?.id;
+const meli = await mkTeacher("Meli", "per_class_tiered");
+const sof = await mkTeacher("Sof", "per_class_flat", 20000);
+const jess = await mkTeacher("Jess", "weekly_fixed", 355000);
+check("teachers are created with their pay scheme", meli && sof && jess);
+check("teacher names are unique", (await admin("POST", "/admin/finance/teachers", { name: `meli ${run}`, scheme: "per_class_tiered" })).status === 409);
+check("finance is admin-only", (await staff("GET", "/admin/finance/summary")).status === 403);
+const teach = (teacherId, date, people) => admin("POST", "/admin/finance/classes", { teacherId, date, time: "08:00", people });
+const k0 = await teach(meli, dayIn(10), 0), k2 = await teach(meli, dayIn(11), 2), k5 = await teach(meli, dayIn(12), 5);
+check("tiered pay follows attendance: 0 → $200, 2 → $250, 5 → $300", k0.body?.payCents === 20000 && k2.body?.payCents === 25000 && k5.body?.payCents === 30000, [k0.body, k2.body, k5.body]);
+check("tiered class needs the head count", (await admin("POST", "/admin/finance/classes", { teacherId: meli, date: dayIn(12) })).body?.error === "people_required");
+check("flat rate ignores attendance", (await teach(sof, dayIn(10), 6)).body?.payCents === 20000);
+const j1 = await teach(jess, dayIn(mondayIn), null), j2 = await teach(jess, dayIn(mondayIn + 2), null);
+check("weekly pay lands once per week", j1.body?.payCents === 355000 && j2.body?.payCents === 0, [j1.body, j2.body]);
+await admin("POST", `/admin/finance/classes/${j1.body.id}/void`);
+const jessClasses = (await admin("GET", `/admin/finance/classes?month=${fm}&teacherId=${jess}`)).body?.classes ?? [];
+check("voiding the paid class moves the week to her other class", jessClasses.find((x) => x.id === j2.body.id)?.payCents === 355000, jessClasses);
+const pay = await admin("POST", "/admin/finance/payments", { teacherId: meli, date: dayIn(15), amountCents: 50000, method: "transfer", paidFrom: "SLOU" });
+check("payment recorded", pay.status === 200, pay.body);
+const roster = (await admin("GET", `/admin/finance/teachers?month=${fm}`)).body;
+const meliRow = roster?.teachers?.find((x) => x.id === meli);
+check("teacher balance: earned − paid", meliRow?.earnedCents === 75000 && meliRow.paidCents === 50000 && meliRow.owedCents === 25000 && meliRow.people === 7, meliRow);
+check("tier table needs a 0 row", (await admin("PUT", "/admin/finance/tiers", { tiers: [{ minPeople: 1, rateCents: 100 }] })).body?.error === "tiers_need_zero");
+
+const inc = await admin("POST", "/admin/finance/income", { sourceId: "src-fitpass", period: fm, amountCents: 144000, visits: 18 });
+const bad = await admin("POST", "/admin/finance/income", { sourceId: "src-koltin", period: fm, amountCents: 999900 });
+await admin("POST", `/admin/finance/income/${bad.body.id}/void`);
+await admin("POST", "/admin/finance/income", { sourceId: "src-private", period: fm, amountCents: 160000 });
+await admin("POST", "/admin/finance/expenses", { recurringId: "rec-renta", period: fm, spentOn: dayIn(1), amountCents: 3800000, paidFrom: "SLOU" });
+await admin("POST", "/admin/finance/expenses", { category: "Insumos smoothies", concept: "Fresa", period: fm, spentOn: dayIn(4), amountCents: 24326, paidFrom: `Montse ${run}` });
+check("an expense needs a concept", (await admin("POST", "/admin/finance/expenses", { category: "Otros", period: fm, amountCents: 100, paidFrom: "SLOU" })).body?.error === "invalid_concept");
+const exp = (await admin("GET", `/admin/finance/expenses?month=${fm}`)).body;
+check("fixed expenses show as a paid checklist", inc.status === 200 && exp?.recurring?.find((r) => r.id === "rec-renta")?.paidCents === 3800000 && exp.recurring.find((r) => r.id === "rec-luz")?.paidCents === 0, exp?.recurring);
+check("who paid out of pocket becomes a suggestion", exp?.accounts?.[0] === "SLOU" && exp.accounts.includes(`Montse ${run}`), exp?.accounts);
+
+const sum = (await admin("GET", `/admin/finance/summary?month=${fm}`)).body;
+check("statement: income by source, voided rows left out", sum?.income?.platforms === 144000 && sum.income.other === 160000 && sum.income.counter === 0, sum?.income);
+check("statement: teachers by payments, fixed and variable apart", sum?.expenses?.teachers === 50000 && sum.expenses.fixed === 3800000 && sum.expenses.variable === 24326, sum?.expenses);
+check("statement: result and trend agree", sum?.result === 144000 + 160000 - (50000 + 3800000 + 24326) && sum.trend.at(-1).result === sum.result && sum.trend.length === 12, { result: sum?.result, last: sum?.trend?.at(-1) });
+check("statement: money out by account", sum?.paidFrom?.find((a) => a.account === `Montse ${run}`)?.cents === 24326, sum?.paidFrom);
+
 // ---------- recovery & account ----------
 const rec = await staff("POST", "/staff/recovery", { publicId: anaUser.publicId });
 const token = rec.body?.url?.split("#")[1];

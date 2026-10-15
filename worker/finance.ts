@@ -1,0 +1,491 @@
+import type { Context, Hono } from "hono";
+import type { AppEnv } from "./env";
+import { requireRole } from "./auth";
+import { now } from "./db";
+import { isDate, localToday, tz } from "./util";
+
+// Studio bookkeeping (admin-only): teachers and their pay, income by platform,
+// fixed and variable expenses, and the month's income statement.
+// Every list is by month (YYYY-MM). Nothing is deleted; mistakes are voided.
+
+type Ctx = Context<AppEnv>;
+const SCHEMES = ["per_class_tiered", "per_class_flat", "weekly_fixed"] as const;
+const METHODS = ["cash", "transfer"] as const;
+export const STUDIO_ACCOUNT = "SLOU";
+
+const isMonth = (v: unknown): v is string => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+const isCents = (v: unknown, min = 0): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= 100_000_000;
+const text = (v: unknown, max: number) => {
+  if (typeof v !== "string") return null;
+  const t = v.trim().replace(/\s+/g, " ");
+  return t.length >= 1 && t.length <= max ? t : null;
+};
+const optText = (v: unknown, max: number) => (v === undefined || v === null || v === "" ? null : text(v, max));
+const monthOf = (c: Ctx) => {
+  const m = c.req.query("month");
+  return isMonth(m) ? m : localToday(c.env).slice(0, 7);
+};
+const shiftMonth = (m: string, by: number) => {
+  const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)) - 1 + by, 1));
+  return d.toISOString().slice(0, 7);
+};
+// Monday..Sunday of the week a date falls in.
+const weekOf = (day: string) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  const mon = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86_400_000);
+  return [mon.toISOString().slice(0, 10), new Date(mon.getTime() + 6 * 86_400_000).toISOString().slice(0, 10)];
+};
+const bad = (c: Ctx, error: string, status: 400 | 404 | 409 = 400) => c.json({ error }, status);
+
+interface TeacherRow { id: string; name: string; pay_scheme: (typeof SCHEMES)[number]; rate_cents: number | null; active: number; balance_from: string }
+
+// What each teacher is owed: classes minus payments, both from her balance_from day.
+const OWED_SQL = `
+  COALESCE((SELECT SUM(pay_cents) FROM teacher_classes k WHERE k.teacher_id = t.id AND k.voided_at IS NULL AND k.class_date >= t.balance_from), 0)
+  - COALESCE((SELECT SUM(amount_cents) FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL AND p.paid_on >= t.balance_from), 0)`;
+
+export function registerFinanceRoutes(app: Hono<AppEnv>) {
+  const admin = requireRole("admin");
+
+  // ---------- teachers ----------
+
+  app.get("/admin/finance/teachers", admin, async (c) => {
+    const month = monthOf(c);
+    const db = c.env.DB;
+    const [teachers, tiers, accounts] = await db.batch([
+      db.prepare(
+        `SELECT t.id, t.name, t.pay_scheme AS scheme, t.rate_cents AS rateCents, t.active, t.balance_from AS balanceFrom,
+           COALESCE(m.classes, 0) AS classes, COALESCE(m.people, 0) AS people, COALESCE(m.earned, 0) AS earnedCents,
+           COALESCE(p.paid, 0) AS paidCents,
+           ${OWED_SQL} AS owedCents
+         FROM teachers t
+         LEFT JOIN (SELECT teacher_id, COUNT(*) classes, SUM(COALESCE(people, 0)) people, SUM(pay_cents) earned
+                    FROM teacher_classes WHERE voided_at IS NULL AND substr(class_date, 1, 7) = ?1 GROUP BY teacher_id) m ON m.teacher_id = t.id
+         LEFT JOIN (SELECT teacher_id, SUM(amount_cents) paid
+                    FROM teacher_payments WHERE voided_at IS NULL AND substr(paid_on, 1, 7) = ?1 GROUP BY teacher_id) p ON p.teacher_id = t.id
+         ORDER BY t.active DESC, t.name`,
+      ).bind(month),
+      db.prepare("SELECT min_people AS minPeople, rate_cents AS rateCents FROM pay_tiers ORDER BY min_people"),
+      accountsQuery(c),
+    ]);
+    return c.json({ month, teachers: teachers.results, tiers: tiers.results, accounts: accountNames(accounts.results) });
+  });
+
+  app.post("/admin/finance/teachers", admin, async (c) => {
+    const b = await c.req.json<{ name?: string; scheme?: string; rateCents?: number | null; balanceFrom?: string }>();
+    const name = text(b.name, 40);
+    if (b.balanceFrom !== undefined && b.balanceFrom !== "0000-01-01" && !isDate(b.balanceFrom)) return bad(c, "invalid_date");
+    const scheme = SCHEMES.find((s) => s === b.scheme);
+    if (!name) return bad(c, "invalid_name");
+    if (!scheme) return bad(c, "invalid_scheme");
+    if (scheme !== "per_class_tiered" && !isCents(b.rateCents, 1)) return bad(c, "invalid_rate");
+    const id = crypto.randomUUID();
+    const res = await c.env.DB.prepare(
+      "INSERT INTO teachers (id, name, pay_scheme, rate_cents, balance_from, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+    )
+      .bind(id, name, scheme, scheme === "per_class_tiered" ? null : b.rateCents, b.balanceFrom ?? "0000-01-01", c.get("user").id, now())
+      .run();
+    if (!res.meta.changes) return bad(c, "teacher_exists", 409);
+    return c.json({ id });
+  });
+
+  // A new rate applies to classes recorded from now on; past classes keep what they paid.
+  app.patch("/admin/finance/teachers/:id", admin, async (c) => {
+    const cur = await c.env.DB.prepare("SELECT * FROM teachers WHERE id = ?").bind(c.req.param("id")).first<TeacherRow>();
+    if (!cur) return bad(c, "teacher_not_found", 404);
+    const b = await c.req.json<{ name?: string; scheme?: string; rateCents?: number | null; active?: boolean; balanceFrom?: string }>();
+    if (b.balanceFrom !== undefined && b.balanceFrom !== "0000-01-01" && !isDate(b.balanceFrom)) return bad(c, "invalid_date");
+    const name = b.name === undefined ? cur.name : text(b.name, 40);
+    const scheme = b.scheme === undefined ? cur.pay_scheme : SCHEMES.find((s) => s === b.scheme);
+    if (!name) return bad(c, "invalid_name");
+    if (!scheme) return bad(c, "invalid_scheme");
+    const rate = scheme === "per_class_tiered" ? null : b.rateCents === undefined ? cur.rate_cents : b.rateCents;
+    if (scheme !== "per_class_tiered" && !isCents(rate, 1)) return bad(c, "invalid_rate");
+    try {
+      await c.env.DB.prepare("UPDATE teachers SET name = ?, pay_scheme = ?, rate_cents = ?, active = ?, balance_from = ? WHERE id = ?")
+        .bind(name, scheme, rate, b.active === undefined ? cur.active : b.active ? 1 : 0, b.balanceFrom ?? cur.balance_from, cur.id)
+        .run();
+    } catch (e) {
+      if (/UNIQUE/i.test(String(e))) return bad(c, "teacher_exists", 409);
+      throw e;
+    }
+    return c.json({ ok: true });
+  });
+
+  app.put("/admin/finance/tiers", admin, async (c) => {
+    const { tiers } = await c.req.json<{ tiers?: { minPeople: number; rateCents: number }[] }>();
+    if (!Array.isArray(tiers) || tiers.length === 0 || tiers.length > 10) return bad(c, "invalid_tiers");
+    const mins = new Set<number>();
+    for (const t of tiers) {
+      if (!Number.isInteger(t.minPeople) || t.minPeople < 0 || t.minPeople > 100 || mins.has(t.minPeople) || !isCents(t.rateCents)) return bad(c, "invalid_tiers");
+      mins.add(t.minPeople);
+    }
+    if (!mins.has(0)) return bad(c, "tiers_need_zero");
+    const db = c.env.DB;
+    await db.batch([
+      db.prepare("DELETE FROM pay_tiers"),
+      ...tiers.map((t) => db.prepare("INSERT INTO pay_tiers (min_people, rate_cents) VALUES (?, ?)").bind(t.minPeople, t.rateCents)),
+    ]);
+    return c.json({ ok: true });
+  });
+
+  // ---------- classes taught ----------
+
+  app.get("/admin/finance/classes", admin, async (c) => {
+    const month = monthOf(c);
+    const teacherId = c.req.query("teacherId") ?? "";
+    const { results } = await c.env.DB.prepare(
+      `SELECT k.id, k.teacher_id AS teacherId, t.name AS teacher, k.class_date AS date, k.class_time AS time, k.people,
+              k.pay_cents AS payCents, k.note, k.voided_at AS voidedAt
+       FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
+       WHERE substr(k.class_date, 1, 7) = ? AND (? = '' OR k.teacher_id = ?)
+       ORDER BY k.class_date DESC, k.class_time DESC LIMIT 500`,
+    )
+      .bind(month, teacherId, teacherId)
+      .all();
+    return c.json({ month, classes: results });
+  });
+
+  app.post("/admin/finance/classes", admin, async (c) => {
+    const b = await c.req.json<{ teacherId?: string; date?: string; time?: string; people?: number | null; note?: string }>();
+    const teacher = b.teacherId ? await c.env.DB.prepare("SELECT * FROM teachers WHERE id = ? AND active = 1").bind(b.teacherId).first<TeacherRow>() : null;
+    if (!teacher) return bad(c, "teacher_not_found", 404);
+    if (!isDate(b.date)) return bad(c, "invalid_date");
+    const time = optText(b.time, 10);
+    const people = b.people === undefined || b.people === null ? null : b.people;
+    if (people !== null && (!Number.isInteger(people) || people < 0 || people > 100)) return bad(c, "invalid_people");
+
+    let pay = 0;
+    if (teacher.pay_scheme === "per_class_tiered") {
+      if (people === null) return bad(c, "people_required");
+      const tier = await c.env.DB.prepare("SELECT rate_cents FROM pay_tiers WHERE min_people <= ? ORDER BY min_people DESC LIMIT 1")
+        .bind(people)
+        .first<{ rate_cents: number }>();
+      pay = tier?.rate_cents ?? 0;
+    } else if (teacher.pay_scheme === "per_class_flat") {
+      pay = teacher.rate_cents ?? 0;
+    } else {
+      // Weekly pay rides on the first class of the week; the others record 0.
+      const [mon, sun] = weekOf(b.date);
+      const already = await c.env.DB.prepare(
+        "SELECT 1 FROM teacher_classes WHERE teacher_id = ? AND voided_at IS NULL AND class_date BETWEEN ? AND ? AND pay_cents > 0 LIMIT 1",
+      )
+        .bind(teacher.id, mon, sun)
+        .first();
+      pay = already ? 0 : teacher.rate_cents ?? 0;
+    }
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare(
+      `INSERT INTO teacher_classes (id, teacher_id, class_date, class_time, people, pay_cents, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, teacher.id, b.date, time, people, pay, optText(b.note, 200), c.get("user").id, now())
+      .run();
+    return c.json({ id, payCents: pay });
+  });
+
+  app.post("/admin/finance/classes/:id/void", admin, async (c) => {
+    const k = await c.env.DB.prepare(
+      `SELECT k.id, k.teacher_id, k.class_date, k.pay_cents, t.pay_scheme FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
+       WHERE k.id = ? AND k.voided_at IS NULL`,
+    )
+      .bind(c.req.param("id"))
+      .first<{ id: string; teacher_id: string; class_date: string; pay_cents: number; pay_scheme: string }>();
+    if (!k) return bad(c, "not_found", 404);
+    const db = c.env.DB;
+    const stmts = [db.prepare("UPDATE teacher_classes SET voided_at = ? WHERE id = ?").bind(now(), k.id)];
+    // A weekly teacher keeps her week if she taught another class in it: the pay moves there.
+    if (k.pay_scheme === "weekly_fixed" && k.pay_cents > 0) {
+      const [mon, sun] = weekOf(k.class_date);
+      stmts.push(
+        db.prepare(
+          `UPDATE teacher_classes SET pay_cents = ? WHERE id = (
+             SELECT id FROM teacher_classes WHERE teacher_id = ? AND voided_at IS NULL AND id <> ? AND class_date BETWEEN ? AND ?
+             ORDER BY class_date, created_at LIMIT 1)`,
+        ).bind(k.pay_cents, k.teacher_id, k.id, mon, sun),
+      );
+    }
+    await db.batch(stmts);
+    return c.json({ ok: true });
+  });
+
+  // ---------- payments to teachers ----------
+
+  app.get("/admin/finance/payments", admin, async (c) => {
+    const month = monthOf(c);
+    const { results } = await c.env.DB.prepare(
+      `SELECT p.id, p.teacher_id AS teacherId, t.name AS teacher, p.paid_on AS date, p.amount_cents AS amountCents,
+              p.method, p.paid_from AS paidFrom, p.note, p.voided_at AS voidedAt
+       FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id
+       WHERE substr(p.paid_on, 1, 7) = ? ORDER BY p.paid_on DESC, p.created_at DESC`,
+    )
+      .bind(month)
+      .all();
+    return c.json({ month, payments: results });
+  });
+
+  app.post("/admin/finance/payments", admin, async (c) => {
+    const b = await c.req.json<{ teacherId?: string; date?: string; amountCents?: number; method?: string; paidFrom?: string; note?: string }>();
+    const teacher = b.teacherId ? await c.env.DB.prepare("SELECT id FROM teachers WHERE id = ?").bind(b.teacherId).first() : null;
+    if (!teacher) return bad(c, "teacher_not_found", 404);
+    if (!isDate(b.date)) return bad(c, "invalid_date");
+    if (!isCents(b.amountCents, 1)) return bad(c, "invalid_amount");
+    const method = METHODS.find((m) => m === b.method);
+    if (!method) return bad(c, "invalid_method");
+    const paidFrom = text(b.paidFrom, 40);
+    if (!paidFrom) return bad(c, "invalid_paid_from");
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare(
+      `INSERT INTO teacher_payments (id, teacher_id, paid_on, amount_cents, method, paid_from, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, b.teacherId, b.date, b.amountCents, method, paidFrom, optText(b.note, 200), c.get("user").id, now())
+      .run();
+    return c.json({ id });
+  });
+
+  // ---------- income ----------
+
+  app.get("/admin/finance/income", admin, async (c) => {
+    const month = monthOf(c);
+    const db = c.env.DB;
+    const [sources, entries, prev] = await db.batch([
+      db.prepare("SELECT id, name, kind, visit_rate_cents AS visitRateCents, active FROM income_sources ORDER BY kind DESC, name"),
+      db.prepare(
+        `SELECT e.id, e.source_id AS sourceId, s.name AS source, s.kind, e.period, e.received_on AS receivedOn, e.amount_cents AS amountCents,
+                e.visits, e.note, e.voided_at AS voidedAt
+         FROM income_entries e JOIN income_sources s ON s.id = e.source_id
+         WHERE e.period = ? ORDER BY s.kind DESC, s.name, e.created_at`,
+      ).bind(month),
+      // Same month a year back is too sparse here; compare with the previous month.
+      db.prepare(
+        `SELECT source_id AS sourceId, SUM(amount_cents) AS amountCents FROM income_entries
+         WHERE voided_at IS NULL AND period = ? GROUP BY source_id`,
+      ).bind(shiftMonth(month, -1)),
+    ]);
+    return c.json({ month, sources: sources.results, entries: entries.results, previous: prev.results });
+  });
+
+  app.post("/admin/finance/income", admin, async (c) => {
+    const b = await c.req.json<{ sourceId?: string; period?: string; receivedOn?: string | null; amountCents?: number; visits?: number | null; note?: string }>();
+    const source = b.sourceId ? await c.env.DB.prepare("SELECT id FROM income_sources WHERE id = ?").bind(b.sourceId).first() : null;
+    if (!source) return bad(c, "source_not_found", 404);
+    if (!isMonth(b.period)) return bad(c, "invalid_period");
+    if (b.receivedOn && !isDate(b.receivedOn)) return bad(c, "invalid_date");
+    if (!isCents(b.amountCents)) return bad(c, "invalid_amount");
+    if (b.visits !== undefined && b.visits !== null && (!Number.isInteger(b.visits) || b.visits < 0)) return bad(c, "invalid_visits");
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare(
+      `INSERT INTO income_entries (id, source_id, period, received_on, amount_cents, visits, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, b.sourceId, b.period, b.receivedOn || null, b.amountCents, b.visits ?? null, optText(b.note, 200), c.get("user").id, now())
+      .run();
+    return c.json({ id });
+  });
+
+  app.post("/admin/finance/sources", admin, async (c) => {
+    const b = await c.req.json<{ name?: string; kind?: string; visitRateCents?: number | null }>();
+    const name = text(b.name, 40);
+    if (!name) return bad(c, "invalid_name");
+    if (b.kind !== "platform" && b.kind !== "other") return bad(c, "invalid_kind");
+    if (b.visitRateCents !== undefined && b.visitRateCents !== null && !isCents(b.visitRateCents, 1)) return bad(c, "invalid_rate");
+    const id = crypto.randomUUID();
+    const res = await c.env.DB.prepare("INSERT INTO income_sources (id, name, kind, visit_rate_cents, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+      .bind(id, name, b.kind, b.visitRateCents ?? null, now())
+      .run();
+    if (!res.meta.changes) return bad(c, "source_exists", 409);
+    return c.json({ id });
+  });
+
+  // ---------- expenses ----------
+
+  app.get("/admin/finance/expenses", admin, async (c) => {
+    const month = monthOf(c);
+    const db = c.env.DB;
+    const [recurring, entries, categories, accounts] = await db.batch([
+      db.prepare(
+        `SELECT r.id, r.name, r.expected_cents AS expectedCents, r.active,
+                (SELECT COALESCE(SUM(amount_cents), 0) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidCents,
+                (SELECT amount_cents FROM expenses e WHERE e.recurring_id = r.id AND e.voided_at IS NULL AND e.period < ?1 ORDER BY e.period DESC LIMIT 1) AS lastCents
+         FROM recurring_expenses r ORDER BY r.active DESC, r.name`,
+      ).bind(month),
+      db.prepare(
+        `SELECT id, kind, recurring_id AS recurringId, category, concept, period, spent_on AS spentOn, amount_cents AS amountCents,
+                paid_from AS paidFrom, note, voided_at AS voidedAt
+         FROM expenses WHERE period = ? ORDER BY kind, COALESCE(spent_on, period) DESC, created_at DESC`,
+      ).bind(month),
+      db.prepare("SELECT DISTINCT category FROM expenses WHERE kind = 'variable' ORDER BY category"),
+      accountsQuery(c),
+    ]);
+    return c.json({
+      month,
+      recurring: recurring.results,
+      entries: entries.results,
+      categories: (categories.results as { category: string }[]).map((r) => r.category),
+      accounts: accountNames(accounts.results),
+    });
+  });
+
+  app.post("/admin/finance/expenses", admin, async (c) => {
+    const b = await c.req.json<{ recurringId?: string; category?: string; concept?: string; period?: string; spentOn?: string | null; amountCents?: number; paidFrom?: string; note?: string }>();
+    if (!isMonth(b.period)) return bad(c, "invalid_period");
+    if (b.spentOn && !isDate(b.spentOn)) return bad(c, "invalid_date");
+    if (!isCents(b.amountCents, 1)) return bad(c, "invalid_amount");
+    const paidFrom = text(b.paidFrom, 40);
+    if (!paidFrom) return bad(c, "invalid_paid_from");
+    let kind: "fixed" | "variable", category: string | null, concept: string | null, recurringId: string | null = null;
+    if (b.recurringId) {
+      const r = await c.env.DB.prepare("SELECT id, name FROM recurring_expenses WHERE id = ?").bind(b.recurringId).first<{ id: string; name: string }>();
+      if (!r) return bad(c, "not_found", 404);
+      [kind, category, concept, recurringId] = ["fixed", "Gastos fijos", optText(b.concept, 80) ?? r.name, r.id];
+    } else {
+      [kind, category, concept] = ["variable", text(b.category, 40), text(b.concept, 80)];
+    }
+    if (!category) return bad(c, "invalid_category");
+    if (!concept) return bad(c, "invalid_concept");
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare(
+      `INSERT INTO expenses (id, kind, recurring_id, category, concept, period, spent_on, amount_cents, paid_from, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, kind, recurringId, category, concept, b.period, b.spentOn || null, b.amountCents, paidFrom, optText(b.note, 200), c.get("user").id, now())
+      .run();
+    return c.json({ id });
+  });
+
+  app.post("/admin/finance/recurring", admin, async (c) => {
+    const b = await c.req.json<{ name?: string; expectedCents?: number | null }>();
+    const name = text(b.name, 60);
+    if (!name) return bad(c, "invalid_name");
+    if (b.expectedCents !== undefined && b.expectedCents !== null && !isCents(b.expectedCents, 1)) return bad(c, "invalid_amount");
+    const id = crypto.randomUUID();
+    const res = await c.env.DB.prepare("INSERT INTO recurring_expenses (id, name, expected_cents, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
+      .bind(id, name, b.expectedCents ?? null, now())
+      .run();
+    if (!res.meta.changes) return bad(c, "recurring_exists", 409);
+    return c.json({ id });
+  });
+
+  app.patch("/admin/finance/recurring/:id", admin, async (c) => {
+    const b = await c.req.json<{ expectedCents?: number | null; active?: boolean }>();
+    if (b.expectedCents !== undefined && b.expectedCents !== null && !isCents(b.expectedCents, 1)) return bad(c, "invalid_amount");
+    const res = await c.env.DB.prepare(
+      `UPDATE recurring_expenses SET expected_cents = CASE WHEN ?1 THEN ?2 ELSE expected_cents END,
+         active = COALESCE(?3, active) WHERE id = ?4`,
+    )
+      .bind(b.expectedCents !== undefined ? 1 : 0, b.expectedCents ?? null, b.active === undefined ? null : b.active ? 1 : 0, c.req.param("id"))
+      .run();
+    if (!res.meta.changes) return bad(c, "not_found", 404);
+    return c.json({ ok: true });
+  });
+
+  // Voiding works the same for every money table: the row stays, marked.
+  const VOIDABLE: Record<string, string> = { payments: "teacher_payments", income: "income_entries", expenses: "expenses" };
+  app.post("/admin/finance/:table/:id/void", admin, async (c) => {
+    const table = VOIDABLE[c.req.param("table")];
+    if (!table) return bad(c, "not_found", 404);
+    const res = await c.env.DB.prepare(`UPDATE ${table} SET voided_at = ? WHERE id = ? AND voided_at IS NULL`).bind(now(), c.req.param("id")).run();
+    if (!res.meta.changes) return bad(c, "not_found", 404);
+    return c.json({ ok: true });
+  });
+
+  // ---------- income statement ----------
+
+  app.get("/admin/finance/summary", admin, async (c) => {
+    const month = monthOf(c);
+    const first = shiftMonth(month, -11);
+    const off = tz(c.env);
+    const db = c.env.DB;
+    const saleMonth = `strftime('%Y-%m', s.created_at, '${off}')`;
+    const [platforms, counter, teacherPay, earned, expenses, fromAccounts, trendIn, trendSales, trendOut, owed] = await db.batch([
+      db.prepare(
+        `SELECT s.name, s.kind, COALESCE(SUM(e.amount_cents), 0) AS cents, SUM(e.visits) AS visits
+         FROM income_entries e JOIN income_sources s ON s.id = e.source_id
+         WHERE e.voided_at IS NULL AND e.period = ? GROUP BY s.id ORDER BY cents DESC`,
+      ).bind(month),
+      db.prepare(
+        `SELECT i.category, COALESCE(SUM(i.qty * i.unit_price_cents), 0) AS cents, SUM(i.qty) AS units
+         FROM sale_items i JOIN sales s ON s.id = i.sale_id
+         WHERE s.voided_at IS NULL AND ${saleMonth} = ? GROUP BY i.category`,
+      ).bind(month),
+      db.prepare(
+        `SELECT t.name, SUM(p.amount_cents) AS cents FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id
+         WHERE p.voided_at IS NULL AND substr(p.paid_on, 1, 7) = ? GROUP BY t.id ORDER BY cents DESC`,
+      ).bind(month),
+      db.prepare(
+        `SELECT t.name, COUNT(*) AS classes, SUM(COALESCE(k.people, 0)) AS people, SUM(k.pay_cents) AS cents
+         FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
+         WHERE k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ? GROUP BY t.id ORDER BY cents DESC`,
+      ).bind(month),
+      db.prepare(
+        `SELECT kind, category, concept, SUM(amount_cents) AS cents FROM expenses
+         WHERE voided_at IS NULL AND period = ? GROUP BY kind, CASE WHEN kind = 'fixed' THEN concept ELSE category END ORDER BY kind, cents DESC`,
+      ).bind(month),
+      db.prepare(
+        `SELECT paid_from AS account, SUM(cents) AS cents FROM (
+           SELECT paid_from, amount_cents AS cents FROM teacher_payments WHERE voided_at IS NULL AND substr(paid_on, 1, 7) = ?1
+           UNION ALL SELECT paid_from, amount_cents FROM expenses WHERE voided_at IS NULL AND period = ?1
+         ) GROUP BY paid_from ORDER BY cents DESC`,
+      ).bind(month),
+      db.prepare(
+        `SELECT e.period AS month, SUM(CASE WHEN s.kind = 'platform' THEN e.amount_cents ELSE 0 END) AS platforms,
+                SUM(CASE WHEN s.kind = 'other' THEN e.amount_cents ELSE 0 END) AS other
+         FROM income_entries e JOIN income_sources s ON s.id = e.source_id
+         WHERE e.voided_at IS NULL AND e.period BETWEEN ? AND ? GROUP BY e.period`,
+      ).bind(first, month),
+      db.prepare(
+        `SELECT ${saleMonth} AS month, SUM(s.total_cents) AS sales FROM sales s
+         WHERE s.voided_at IS NULL AND ${saleMonth} BETWEEN ? AND ? GROUP BY month`,
+      ).bind(first, month),
+      db.prepare(
+        `SELECT month, SUM(teachers) AS teachers, SUM(fixed) AS fixed, SUM(variable) AS variable FROM (
+           SELECT substr(paid_on, 1, 7) AS month, amount_cents AS teachers, 0 AS fixed, 0 AS variable FROM teacher_payments WHERE voided_at IS NULL
+           UNION ALL SELECT period, 0, CASE WHEN kind = 'fixed' THEN amount_cents ELSE 0 END, CASE WHEN kind = 'variable' THEN amount_cents ELSE 0 END
+             FROM expenses WHERE voided_at IS NULL
+         ) WHERE month BETWEEN ? AND ? GROUP BY month`,
+      ).bind(first, month),
+      db.prepare(`SELECT COALESCE(SUM(MAX(0, owed)), 0) AS cents FROM (SELECT ${OWED_SQL} AS owed FROM teachers t WHERE t.active = 1)`),
+    ]);
+
+    const sum = (rows: unknown[], key = "cents") => (rows as Record<string, number>[]).reduce((n, r) => n + (r[key] ?? 0), 0);
+    const platformRows = (platforms.results as { kind: string }[]).filter((r) => r.kind === "platform");
+    const otherRows = (platforms.results as { kind: string }[]).filter((r) => r.kind === "other");
+    const fixedRows = (expenses.results as { kind: string }[]).filter((r) => r.kind === "fixed");
+    const variableRows = (expenses.results as { kind: string }[]).filter((r) => r.kind === "variable");
+    const income = { platforms: sum(platformRows), counter: sum(counter.results), other: sum(otherRows) };
+    const spend = { teachers: sum(teacherPay.results), fixed: sum(fixedRows), variable: sum(variableRows) };
+    const totalIn = income.platforms + income.counter + income.other;
+    const totalOut = spend.teachers + spend.fixed + spend.variable;
+
+    const byMonth = (rows: unknown[]) => new Map((rows as { month: string }[]).map((r) => [r.month, r as unknown as Record<string, number>]));
+    const ins = byMonth(trendIn.results), sales = byMonth(trendSales.results), outs = byMonth(trendOut.results);
+    const trend = Array.from({ length: 12 }, (_, i) => {
+      const m = shiftMonth(first, i);
+      const a = ins.get(m), s = sales.get(m), o = outs.get(m);
+      const inc = (a?.platforms ?? 0) + (a?.other ?? 0) + (s?.sales ?? 0);
+      const out = (o?.teachers ?? 0) + (o?.fixed ?? 0) + (o?.variable ?? 0);
+      return { month: m, platforms: a?.platforms ?? 0, other: a?.other ?? 0, counter: s?.sales ?? 0, teachers: o?.teachers ?? 0, fixed: o?.fixed ?? 0, variable: o?.variable ?? 0, income: inc, expenses: out, result: inc - out };
+    });
+
+    return c.json({
+      month,
+      income: { ...income, total: totalIn, platforms_detail: platforms.results.filter((r) => (r as { kind: string }).kind === "platform"), other_detail: otherRows, counter_detail: counter.results },
+      expenses: { ...spend, total: totalOut, teachers_detail: teacherPay.results, fixed_detail: fixedRows, variable_detail: variableRows },
+      result: totalIn - totalOut,
+      margin: totalIn ? Math.round(((totalIn - totalOut) / totalIn) * 100) : null,
+      earnedByTeacher: earned.results,
+      teachersOwedCents: (owed.results[0] as { cents: number }).cents,
+      paidFrom: fromAccounts.results,
+      trend,
+    });
+  });
+}
+
+// Accounts money left from: the studio's, plus anyone who has paid before.
+function accountsQuery(c: Ctx) {
+  return c.env.DB.prepare(
+    `SELECT paid_from AS name FROM teacher_payments UNION SELECT paid_from FROM expenses ORDER BY name`,
+  );
+}
+const accountNames = (rows: unknown[]) => [STUDIO_ACCOUNT, ...(rows as { name: string }[]).map((r) => r.name).filter((n) => n !== STUDIO_ACCOUNT)];

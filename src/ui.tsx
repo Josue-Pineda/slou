@@ -44,7 +44,7 @@ export interface NavItem { href: string; label: string }
 export function WorkBar({ title, user, nav, onLogout }: { title: string; user: string; nav: NavItem[]; onLogout?: () => void }) {
   const raw = location.pathname.replace(/\/$/, "") || "/";
   // A product page lights up the Products tab.
-  const here = raw.startsWith("/staff/productos/") ? "/staff/productos" : raw;
+  const here = raw.startsWith("/staff/productos/") ? "/staff/productos" : raw.startsWith("/admin/finanzas") ? "/admin/finanzas" : raw;
   return (
     <header className="workbar">
       <div className="workbar-top">
@@ -73,6 +73,7 @@ export const staffNav = (isAdmin: boolean): NavItem[] => [
   ...(isAdmin
     ? [
         { href: "/admin", label: "Dashboard" },
+        { href: "/admin/finanzas", label: "Finanzas" },
         { href: "/admin/equipo", label: "Equipo" },
       ]
     : []),

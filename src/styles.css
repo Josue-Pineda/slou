@@ -359,3 +359,45 @@ select.narrow { width: auto; min-width: 200px; }
 .changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .hint.strong { color: var(--text); font-weight: 600; }
 .warn { font-size: 13px; margin: 0; padding: 8px 12px; border-radius: 10px; background: #f6e3d6; border: 1px solid #e8c7b0; color: var(--cup-dark); }
+
+/* ---------- finanzas ---------- */
+.month-pick { display: flex; align-items: center; gap: 10px; }
+.month-pick strong { min-width: 150px; text-align: center; }
+.subtabs { display: flex; gap: 8px; flex-wrap: wrap; margin: -4px 0 16px; }
+.subtabs a { text-decoration: none; }
+.section-actions { margin-bottom: 16px; }
+.kpi.negative strong { color: var(--danger); }
+.chart-grid.two { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.statement-table td, .statement-table th { padding: 7px 10px; }
+.statement-table tr.group th { text-align: left; font-family: var(--mono); font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; font-size: 12px; padding-top: 16px; border-bottom: 1px solid var(--line); }
+.statement-table tr.strong td { font-weight: 600; }
+.statement-table tr.indent td:first-child { padding-left: 26px; color: var(--muted); }
+.statement-table tr.subtotal td { font-weight: 700; border-top: 1px solid var(--line); }
+.statement-table tr.result td { font-size: 18px; font-weight: 800; border-top: 2px solid var(--ink); padding-top: 12px; }
+.statement-table tr.result.negative td, td.neg, .neg { color: var(--danger); }
+.pos { color: #3d7a4a; }
+tr.on td { background: var(--pass-mid); }
+tr.voided td { color: var(--muted); text-decoration: line-through; }
+tr.voided td:last-child { text-decoration: none; }
+.teacher-grid, .source-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.teacher header { display: flex; justify-content: space-between; align-items: baseline; }
+.teacher.off { opacity: 0.6; }
+.owed { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); }
+.owed.due { background: #f6e3d6; border-color: #e8c7b0; color: var(--cup-dark); }
+.owed strong { font-size: 18px; }
+.source { text-align: left; cursor: pointer; gap: 6px; font: inherit; color: inherit; }
+.source strong { font-size: 22px; }
+.source:not(.done) strong { color: var(--muted); font-size: 16px; font-weight: 600; }
+.source:hover { border-color: var(--ink); }
+.checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.checklist li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.checklist .check { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-weight: 800; flex: none; }
+.checklist li.done .check { background: var(--ink); border-color: var(--ink); color: var(--pass-mid); }
+.checklist .grow { flex: 1; min-width: 0; }
+.product-form select { width: 100%; }
+@media (max-width: 560px) { .month-pick strong { min-width: 0; } }
+.statement-table td { background: transparent; }
+.teacher .facts { grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.teacher .small-note { text-align: left; margin: 0; }
+.teacher dd { font-weight: 600; }
+.owed .block.small { font-size: 12px; font-weight: 400; }
