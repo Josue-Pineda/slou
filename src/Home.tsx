@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, errorText, mxn, type User } from "./api";
-import { Loading, staffNav, WorkBar } from "./ui";
+import { Loading, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 
 // Admin home: what matters today and this month on one screen, with the
 // alerts that used to wait until someone went looking. Details are one tap away.
 
-export interface HomeAlert { tone: "warn" | "info"; text: string; href: string; action: string }
+// `post`: the alert's action can be done right here (e.g. confirm a payment); otherwise it links to `href`.
+export interface HomeAlert { tone: "warn" | "info"; text: string; href: string; action: string; post?: string }
 export interface HomeData {
   today: string;
   sales: { sales: number; cents: number };
@@ -14,15 +15,33 @@ export interface HomeData {
   finance: null | { month: string; income: number; expenses: number; result: number; owed: number; fixedPending: { name: string; lastCents: number | null }[] };
 }
 
-export function Alerts({ alerts, max }: { alerts: HomeAlert[]; max?: number }) {
+export function Alerts({ alerts, max, onDone }: { alerts: HomeAlert[]; max?: number; onDone?: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
   const shown = max ? alerts.slice(0, max) : alerts;
+  const run = async (a: HomeAlert) => {
+    setBusy(a.post!);
+    try {
+      await api(a.post!, { method: "POST", body: {} });
+      toast("Listo, marcado como pagado");
+      onDone?.();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setBusy(null);
+    }
+  };
   if (!shown.length) return null;
   return (
     <ul className="alerts" aria-label="Avisos">
       {shown.map((a, i) => (
         <li key={i} className={`alert-row ${a.tone}`}>
           <span>{a.text}</span>
-          <a className="button small" href={a.href}>{a.action}</a>
+          {a.post ? (
+            <button className="small" disabled={busy === a.post} onClick={() => run(a)}>{a.action}</button>
+          ) : (
+            <a className="button small" href={a.href}>{a.action}</a>
+          )}
         </li>
       ))}
     </ul>
@@ -33,9 +52,11 @@ export function Alerts({ alerts, max }: { alerts: HomeAlert[]; max?: number }) {
 // still need their head count. Everything else lives on the home screen.
 export function StaffAlerts() {
   const [alerts, setAlerts] = useState<HomeAlert[]>([]);
-  useEffect(() => {
+  const load = useCallback(() => {
     api<HomeData>("/staff/home").then((d) => setAlerts(d.alerts.filter((a) => a.href === "/staff/clases"))).catch(() => {});
   }, []);
+  useEffect(load, [load]);
+  useRefreshOnReturn(load);
   return <Alerts alerts={alerts} max={1} />;
 }
 
@@ -47,7 +68,9 @@ const greeting = () => {
 export default function Home({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [d, setD] = useState<HomeData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { api<HomeData>("/staff/home").then(setD).catch((e) => setError(errorText(e))); }, []);
+  const load = useCallback(() => { api<HomeData>("/staff/home").then(setD).catch((e) => setError(errorText(e))); }, []);
+  useEffect(load, [load]);
+  useRefreshOnReturn(load);
   const monthLabel = d?.finance ? new Date(`${d.finance.month}-15T12:00:00`).toLocaleDateString("es-MX", { month: "long" }) : "";
 
   return (
@@ -63,7 +86,7 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
       {!d && !error ? <Loading /> : null}
       {d ? (
         <>
-          <Alerts alerts={d.alerts} />
+          <Alerts alerts={d.alerts} onDone={load} />
           {!d.alerts.length ? <p className="all-clear">✓ Todo al día: no hay pendientes.</p> : null}
 
           <h2 className="tag section-title">Hoy</h2>

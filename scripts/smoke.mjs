@@ -392,8 +392,17 @@ const leaseRow = async () => (await admin("GET", `/admin/finance/expenses?month=
 const unpaid = await leaseRow();
 check("a booked cost with a deadline waits for 'Ya se pagó'", unpaid?.dueDay === 1 && unpaid.unconfirmedId && !unpaid.paidOn, unpaid);
 const homeAlerts = (await admin("GET", "/staff/home")).body?.alerts ?? [];
-check("home warns about the unconfirmed deadline", homeAlerts.some((a) => a.text.startsWith(`Local ${run}`) && /venc/.test(a.text)), homeAlerts.map((a) => a.text));
-await admin("POST", `/admin/finance/expenses/${unpaid.unconfirmedId}/paid`, {});
+const leaseAlert = homeAlerts.find((a) => a.text.startsWith(`Local ${run}`));
+check("home warns about the unconfirmed deadline, with the action in place", leaseAlert && /venc/.test(leaseAlert.text) && leaseAlert.post === `/admin/finance/expenses/${unpaid.unconfirmedId}/paid`, homeAlerts.map((a) => a.text));
+await admin("POST", leaseAlert.post, {});
+// Regression: a cost registered by hand without a payment date (like the Excel
+// import) is paid. The list and the home alert must agree on that.
+const water = await admin("POST", "/admin/finance/recurring", { name: `Agua ${run}`, expectedCents: 30000 });
+await admin("PATCH", `/admin/finance/recurring/${water.body.id}`, { dueDay: 1 });
+await admin("POST", "/admin/finance/expenses", { recurringId: water.body.id, period: curMonth, amountCents: 30000, paidFrom: "SLOU" });
+const waterRow = (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body?.recurring?.find((r) => r.id === water.body.id);
+const waterAlert = ((await admin("GET", "/staff/home")).body?.alerts ?? []).find((a) => a.text.startsWith(`Agua ${run}`));
+check("a payment registered without a date clears both the list and the home alert", waterRow?.paidCents === 30000 && !waterRow.unconfirmedId && !waterAlert, { waterRow, waterAlert });
 const paidLease = await leaseRow();
 const homeAfter = (await admin("GET", "/staff/home")).body?.alerts ?? [];
 check("after 'Ya se pagó' it shows the date and the alert goes away", paidLease?.paidOn && !paidLease.unconfirmedId && !homeAfter.some((a) => a.text.startsWith(`Local ${run}`)), paidLease);

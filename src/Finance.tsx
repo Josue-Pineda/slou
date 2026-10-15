@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorText, mxn, pesos, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
-import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
+import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 
 // Studio bookkeeping, replacing the "Pagos maestras" spreadsheet. Four views
 // share one month: Resumen (income statement), Maestras, Ingresos, Gastos.
@@ -60,6 +60,7 @@ function useLoad<T>(path: string | null) {
     api<T>(path).then(setData).catch((e) => setError(errorText(e)));
   }, [path]);
   useEffect(load, [load]);
+  useRefreshOnReturn(load);
   return { data, error, reload: load };
 }
 

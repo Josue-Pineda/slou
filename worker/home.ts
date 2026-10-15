@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { isDate, localToday, tz } from "./util";
-import { autoExpenses, dueIn, OWED_SQL, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
+import { autoExpenses, dueIn, OWED_SQL, settledIn, unconfirmedIn, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
 import { STAMPS_PER_REWARD } from "./rules";
 
 // Reception's day (today's classes, by timetable) and the home page with alerts.
@@ -101,10 +101,9 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
           ).bind(month),
           // Fixed costs with a deadline whose payment this month is not confirmed yet.
           db.prepare(
-            `SELECT r.name, r.due_day AS dueDay, COALESCE(
+            `SELECT r.name, r.due_day AS dueDay, ${unconfirmedIn("?1")} AS unconfirmedId, COALESCE(
                 (SELECT e.amount_cents FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL LIMIT 1), r.expected_cents) AS cents
-             FROM recurring_expenses r WHERE r.active = 1 AND r.due_day IS NOT NULL AND ${dueIn("?1")}
-               AND NOT EXISTS (SELECT 1 FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL AND e.spent_on IS NOT NULL)`,
+             FROM recurring_expenses r WHERE r.active = 1 AND r.due_day IS NOT NULL AND ${dueIn("?1")} AND NOT ${settledIn("?1")}`,
           ).bind(month),
           // Platforms that paid two months ago but have nothing for last month yet.
           db.prepare(
@@ -121,7 +120,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
     const [sales, classes, lowStock, rewards] = res.map((r) => r.results);
     const k = classes[0] as { scheduled: number; recorded: number | null; overdue: number | null };
 
-    type Alert = { tone: "warn" | "info"; text: string; href: string; action: string };
+    type Alert = { tone: "warn" | "info"; text: string; href: string; action: string; post?: string };
     const alerts: Alert[] = [];
     if (k.overdue) alerts.push({ tone: "warn", text: `${k.overdue} ${k.overdue === 1 ? "clase de hoy ya pasó y no se ha registrado" : "clases de hoy ya pasaron y no se han registrado"}`, href: "/staff/clases", action: "Registrar" });
     // One alert per kind, not per item: a long list would push everything else off a phone screen.
@@ -133,7 +132,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
     if (isAdmin) {
       const [money, owed, fixed, deadlines, missing] = res.slice(base.length).map((r) => r.results) as [
         { income: number; expenses: number }[], { name: string; owed: number }[], { name: string; lastCents: number | null }[],
-        { name: string; dueDay: number; cents: number | null }[], { name: string }[],
+        { name: string; dueDay: number; unconfirmedId: string | null; cents: number | null }[], { name: string }[],
       ];
       const day = Number(today.slice(8));
       const pesos = (cents: number) => (cents / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
@@ -143,7 +142,8 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
           tone: "warn",
           text: `${d.name}${d.cents ? ` de ${pesos(d.cents)}` : ""} ${day > d.dueDay ? `venció el día ${d.dueDay}` : day === d.dueDay ? "vence hoy" : `vence el día ${d.dueDay}`}`,
           href: `/admin/finanzas/gastos?mes=${month}`,
-          action: "Marcar pagada",
+          // Booked by the app: confirm right here. Not booked yet: go register it.
+          ...(d.unconfirmedId ? { action: "Ya se pagó", post: `/admin/finance/expenses/${d.unconfirmedId}/paid` } : { action: "Registrar pago" }),
         });
       }
       if (fixed.length && day >= 5) alerts.push({ tone: "warn", text: `Gastos fijos sin registrar este mes: ${fixed.map((f) => f.name).join(", ")}`, href: `/admin/finanzas/gastos?mes=${month}`, action: "Ir a gastos" });

@@ -21,6 +21,19 @@ const text = (v: unknown, max: number) => {
   return t.length >= 1 && t.length <= max ? t : null;
 };
 const optText = (v: unknown, max: number) => (v === undefined || v === null || v === "" ? null : text(v, max));
+// The single definition of "this fixed cost is paid for month m", shared by the
+// expenses list and the home alerts so they can never disagree. A row the app
+// booked by itself (AUTO_NOTE) counts only once someone confirms the payment
+// date; any row registered by a person (by hand or imported) is paid already.
+export const AUTO_NOTE = "Automático";
+export const settledIn = (m: string) =>
+  `EXISTS (SELECT 1 FROM expenses e WHERE e.recurring_id = r.id AND e.period = ${m} AND e.voided_at IS NULL
+     AND (e.spent_on IS NOT NULL OR COALESCE(e.note, '') <> '${AUTO_NOTE}'))`;
+// The app-booked row still waiting for "Ya se pagó", if any.
+export const unconfirmedIn = (m: string) =>
+  `(SELECT e.id FROM expenses e WHERE e.recurring_id = r.id AND e.period = ${m} AND e.voided_at IS NULL
+     AND e.note = '${AUTO_NOTE}' AND e.spent_on IS NULL AND NOT ${settledIn(m)} LIMIT 1)`;
+
 // SQL: is recurring row `r` due in month `m` (both 'YYYY-MM' expressions)?
 // Monthly ones always are; every-N ones when the month distance to cycle_from is a multiple of N.
 const monthIndex = (m: string) => `(CAST(substr(${m}, 1, 4) AS INTEGER) * 12 + CAST(substr(${m}, 6, 2) AS INTEGER))`;
@@ -39,7 +52,7 @@ export function autoExpenses(c: Ctx) {
      INSERT INTO expenses (id, kind, recurring_id, category, concept, period, spent_on, amount_cents, paid_from, note, created_by, created_at)
      SELECT lower(hex(randomblob(16))), 'fixed', r.id, 'Gastos fijos', r.name, m.p, NULL, r.expected_cents,
             COALESCE((SELECT x.paid_from FROM expenses x WHERE x.recurring_id = r.id ORDER BY x.created_at DESC LIMIT 1), ?2),
-            'Automático', ?3, ?4
+            '${AUTO_NOTE}', ?3, ?4
      FROM recurring_expenses r JOIN m ON m.p >= r.auto_from AND m.p <= ?1
      WHERE r.active = 1 AND r.auto_from IS NOT NULL AND r.expected_cents > 0 AND ${dueIn("m.p")}
        AND NOT EXISTS (SELECT 1 FROM expenses e WHERE e.recurring_id = r.id AND e.period = m.p)`,
@@ -354,7 +367,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       db.prepare(
         `SELECT r.id, r.name, r.expected_cents AS expectedCents, r.active, r.auto_from AS autoFrom,
                 r.every_months AS everyMonths, r.cycle_from AS cycleFrom, ${dueIn("?1")} AS due, r.due_day AS dueDay,
-                (SELECT e.id FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL AND e.note = 'Automático' AND e.spent_on IS NULL LIMIT 1) AS unconfirmedId,
+                ${unconfirmedIn("?1")} AS unconfirmedId,
                 (SELECT MAX(e.spent_on) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidOn,
                 (SELECT COALESCE(SUM(amount_cents), 0) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidCents,
                 (SELECT amount_cents FROM expenses e WHERE e.recurring_id = r.id AND e.voided_at IS NULL AND e.period < ?1 ORDER BY e.period DESC LIMIT 1) AS lastCents

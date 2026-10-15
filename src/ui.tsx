@@ -208,3 +208,22 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     </div>
   );
 }
+
+// Re-runs `load` whenever the screen comes back into view: the browser's Back
+// button can restore a page from its cache (pageshow.persisted) and a tab or
+// app switch leaves it hidden, so pending items would otherwise show stale
+// state after the action was done somewhere else.
+export function useRefreshOnReturn(load: () => void) {
+  const ref = useRef(load);
+  ref.current = load;
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) ref.current(); };
+    const onVisible = () => { if (document.visibilityState === "visible") ref.current(); };
+    window.addEventListener("pageshow", onShow);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("pageshow", onShow);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+}
