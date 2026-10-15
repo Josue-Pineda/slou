@@ -514,3 +514,6 @@ a.kpi.link-card:hover { border-color: var(--ink); }
 .hour-grid .chip { justify-content: center; text-align: center; padding-left: 4px; padding-right: 4px; }
 @media (min-width: 700px) { .hour-grid { grid-template-columns: repeat(8, 1fr); } }
 .seg.kind { flex-wrap: wrap; }
+.owed.saved { background: #e6efe7; border-color: #c9dccc; color: var(--ok); }
+.savings { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: #e6efe7; border: 1px solid #c9dccc; display: flex; flex-direction: column; gap: 4px; }
+.savings p { margin: 0; }

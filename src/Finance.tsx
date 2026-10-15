@@ -130,6 +130,7 @@ interface SummaryData {
   margin: number | null;
   earnedByTeacher: { name: string; classes: number; people: number; cents: number }[];
   teachersOwedCents: number;
+  partnerSavings: { name: string; classes: number; cents: number }[];
   paidFrom: { account: string; cents: number }[];
   trend: { month: string; platforms: number; counter: number; other: number; teachers: number; fixed: number; variable: number; income: number; expenses: number; result: number }[];
 }
@@ -194,6 +195,14 @@ function Summary({ month }: { month: string }) {
               <tr className={d.result >= 0 ? "result" : "result negative"}><td>Resultado</td><td className="num">{money(d.result)}</td></tr>
             </tbody>
           </table>
+          {d.partnerSavings.length ? (
+            <div className="savings">
+              <span className="tag">Ahorro por clases de socias</span>
+              {d.partnerSavings.map((r) => (
+                <p key={r.name}><strong>{money(r.cents)}</strong> · {r.name} dio {r.classes} {r.classes === 1 ? "clase" : "clases"} sin cobrar. Si cobrara como las demás, el resultado sería <strong>{money(d.result - r.cents)}</strong>.</p>
+              ))}
+            </div>
+          ) : null}
           <p className="muted hint">Sueldos = lo que se pagó en el mes. Las ventas del mostrador se suman solas desde Nueva venta.</p>
         </section>
       )}
@@ -265,7 +274,7 @@ function Line({ label, cents, note, strong, indent }: { label: string; cents: nu
 // ---------------------------------------------------------------- Maestras
 
 type Scheme = "per_class_tiered" | "per_class_flat" | "weekly_fixed";
-interface Teacher { id: string; name: string; scheme: Scheme; rateCents: number | null; active: number; balanceFrom: string; classes: number; people: number; earnedCents: number; paidCents: number; owedCents: number }
+interface Teacher { id: string; name: string; scheme: Scheme; rateCents: number | null; active: number; balanceFrom: string; savedCents: number | null; savedAllCents: number | null; classes: number; people: number; earnedCents: number; paidCents: number; owedCents: number }
 interface Tier { minPeople: number; rateCents: number }
 interface ClassRow { id: string; teacherId: string; teacher: string; date: string; time: string | null; people: number | null; cancelled?: number; payCents: number; note: string | null; voidedAt: string | null }
 interface PaymentRow { id: string; teacherId: string; teacher: string; date: string; amountCents: number; method: string; paidFrom: string; note: string | null; voidedAt: string | null }
@@ -338,14 +347,20 @@ function Teachers({ month }: { month: string }) {
                 <div><dt>Ganó</dt><dd>{money(x.earnedCents)}</dd></div>
                 <div><dt>Se le pagó</dt><dd>{money(x.paidCents)}</dd></div>
               </dl>
-              <div className={x.owedCents > 0 ? "owed due" : "owed"}>
+              {x.savedCents !== null ? (
+                <div className="owed saved">
+                  <span>Ahorro este mes<span className="muted block small">si cobrara como las demás · acumulado {money(x.savedAllCents ?? 0)}</span></span>
+                  <strong>{money(x.savedCents)}</strong>
+                </div>
+              ) : null}
+              {x.savedCents !== null ? null : <div className={x.owedCents > 0 ? "owed due" : "owed"}>
                 <span>{x.owedCents > 0 ? "Se le debe" : x.owedCents < 0 ? "Pagado por adelantado" : "Al corriente"}{x.balanceFrom > "0000-01-01" ? <span className="muted block small">desde el {dayLabel(x.balanceFrom)}</span> : null}</span>
                 <strong>{money(Math.abs(x.owedCents))}</strong>
-              </div>
+              </div>}
               {x.active ? (
                 <div className="head-actions">
                   <button className="small" onClick={() => setModal({ kind: "class", teacher: x })}>+ Clase</button>
-                  <button className="small primary" onClick={() => setModal({ kind: "pay", teacher: x })} disabled={x.owedCents <= 0 && x.scheme !== "weekly_fixed"}>Pagar</button>
+                  {x.savedCents === null ? <button className="small primary" onClick={() => setModal({ kind: "pay", teacher: x })} disabled={x.owedCents <= 0 && x.scheme !== "weekly_fixed"}>Pagar</button> : null}
                 </div>
               ) : null}
             </article>

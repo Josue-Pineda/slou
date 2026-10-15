@@ -352,6 +352,13 @@ const many = await admin("POST", "/admin/finance/schedule", { teacherId: brania,
 const again2 = await admin("POST", "/admin/finance/schedule", { teacherId: brania, weekdays: [1, 3, 5], times: ["07:00", "08:00"] });
 check("days x hours land in one call, and repeating adds nothing", many.body?.added === 6 && again2.body?.added === 0, [many.body, again2.body]);
 check("her class records at $0", (await admin("POST", "/admin/finance/classes", { teacherId: brania, date: dayIn(10), people: 5 })).body?.payCents === 0);
+await admin("POST", "/admin/finance/classes", { teacherId: brania, date: dayIn(11), people: 0 });
+await admin("POST", "/admin/finance/classes", { teacherId: brania, date: dayIn(12), cancelled: true });
+const braniaRow = (await admin("GET", `/admin/finance/teachers?month=${fm}`)).body?.teachers?.find((x) => x.id === brania);
+check("partner savings: her classes valued at the standard rate ($200 + $100 + $0)", braniaRow?.savedCents === 30000 && braniaRow.savedAllCents === 30000 && braniaRow.owedCents === 0, braniaRow);
+const savedSum = (await admin("GET", `/admin/finance/summary?month=${fm}`)).body?.partnerSavings?.find((r) => r.name === `Brania ${run}`);
+check("statement shows the partner savings, cancelled class not counted", savedSum?.cents === 30000 && savedSum.classes === 2, savedSum);
+check("paid teachers carry no savings figure", (await admin("GET", `/admin/finance/teachers?month=${fm}`)).body?.teachers?.find((x) => x.id === meli)?.savedCents === null);
 
 // ---------- recovery & account ----------
 const rec = await staff("POST", "/staff/recovery", { publicId: anaUser.publicId });

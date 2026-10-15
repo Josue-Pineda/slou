@@ -40,6 +40,12 @@ const bad = (c: Ctx, error: string, status: 400 | 404 | 409 = 400) => c.json({ e
 interface TeacherRow { id: string; name: string; pay_scheme: (typeof SCHEMES)[number]; rate_cents: number | null; active: number; balance_from: string }
 
 // What each teacher is owed: classes minus payments, both from her balance_from day.
+// What a class would pay under the studio's attendance table: used to value
+// classes taught for free by a partner (cancelled ones are worth $0).
+const STANDARD_PAY_SQL = (k: string) => `CASE WHEN ${k}.cancelled = 1 THEN 0 ELSE COALESCE(
+  (SELECT rate_cents FROM pay_tiers WHERE min_people <= COALESCE(${k}.people, 1) ORDER BY min_people DESC LIMIT 1), 0) END`;
+const UNPAID = "t.pay_scheme = 'per_class_flat' AND COALESCE(t.rate_cents, 0) = 0";
+
 export const OWED_SQL = `
   COALESCE((SELECT SUM(pay_cents) FROM teacher_classes k WHERE k.teacher_id = t.id AND k.voided_at IS NULL AND k.class_date >= t.balance_from), 0)
   - COALESCE((SELECT SUM(amount_cents) FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL AND p.paid_on >= t.balance_from), 0)`;
@@ -59,7 +65,11 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
         `SELECT t.id, t.name, t.pay_scheme AS scheme, t.rate_cents AS rateCents, t.active, t.balance_from AS balanceFrom,
            COALESCE(m.classes, 0) AS classes, COALESCE(m.people, 0) AS people, COALESCE(m.earned, 0) AS earnedCents,
            COALESCE(p.paid, 0) AS paidCents,
-           ${OWED_SQL} AS owedCents
+           ${OWED_SQL} AS owedCents,
+           CASE WHEN ${UNPAID} THEN (SELECT COALESCE(SUM(${STANDARD_PAY_SQL("k")}), 0) FROM teacher_classes k
+             WHERE k.teacher_id = t.id AND k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ?1) END AS savedCents,
+           CASE WHEN ${UNPAID} THEN (SELECT COALESCE(SUM(${STANDARD_PAY_SQL("k")}), 0) FROM teacher_classes k
+             WHERE k.teacher_id = t.id AND k.voided_at IS NULL) END AS savedAllCents
          FROM teachers t
          LEFT JOIN (SELECT teacher_id, SUM(1 - cancelled) classes, SUM(COALESCE(people, 0)) people, SUM(pay_cents) earned
                     FROM teacher_classes WHERE voided_at IS NULL AND substr(class_date, 1, 7) = ?1 GROUP BY teacher_id) m ON m.teacher_id = t.id
@@ -395,7 +405,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const off = tz(c.env);
     const db = c.env.DB;
     const saleMonth = `strftime('%Y-%m', s.created_at, '${off}')`;
-    const [platforms, counter, teacherPay, earned, expenses, fromAccounts, trendIn, trendSales, trendOut, owed] = await db.batch([
+    const [platforms, counter, teacherPay, earned, expenses, fromAccounts, trendIn, trendSales, trendOut, owed, saved] = await db.batch([
       db.prepare(
         `SELECT s.name, s.kind, COALESCE(SUM(e.amount_cents), 0) AS cents, SUM(e.visits) AS visits
          FROM income_entries e JOIN income_sources s ON s.id = e.source_id
@@ -443,6 +453,11 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
          ) WHERE month BETWEEN ? AND ? GROUP BY month`,
       ).bind(first, month),
       db.prepare(`SELECT COALESCE(SUM(MAX(0, owed)), 0) AS cents FROM (SELECT ${OWED_SQL} AS owed FROM teachers t WHERE t.active = 1)`),
+      db.prepare(
+        `SELECT t.name, SUM(1 - k.cancelled) AS classes, SUM(${STANDARD_PAY_SQL("k")}) AS cents
+         FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
+         WHERE k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ? AND ${UNPAID} GROUP BY t.id HAVING cents > 0 ORDER BY cents DESC`,
+      ).bind(month),
     ]);
 
     const sum = (rows: unknown[], key = "cents") => (rows as Record<string, number>[]).reduce((n, r) => n + (r[key] ?? 0), 0);
@@ -472,6 +487,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       result: totalIn - totalOut,
       margin: totalIn ? Math.round(((totalIn - totalOut) / totalIn) * 100) : null,
       earnedByTeacher: earned.results,
+      // Classes partners taught for free, valued at the standard rate: money the studio did not spend.
+      partnerSavings: saved.results,
       teachersOwedCents: (owed.results[0] as { cents: number }).cents,
       paidFrom: fromAccounts.results,
       trend,
