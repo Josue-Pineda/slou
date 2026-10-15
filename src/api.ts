@@ -160,7 +160,7 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_concept: "Escribe el concepto del gasto.",
   recurring_exists: "Ya existe ese gasto fijo.",
   kind_required: "Elige si es smoothie o producto de tienda.",
-  kind_locked: "Este producto ya tiene ventas; su tipo ya no se puede cambiar.",
+  kind_locked: "Este producto ya tiene ventas: solo administración puede cambiar su tipo.",
   invalid_category: "Elige si es smoothie o producto de tienda.",
   empty_import: "El archivo no tiene filas.",
   import_too_large: "Máximo 1,000 clientas por archivo. Divídelo en partes.",

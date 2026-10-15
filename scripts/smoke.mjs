@@ -228,8 +228,25 @@ check("the type change is in the product history", cocoaDetail.body?.everSold ==
 check("a missing type is rejected", (await staff("POST", "/staff/catalog", { name: `Sin tipo ${run}`, priceCents: 100 })).body?.error === "invalid_category");
 await sell(staff, { items: [{ productId: cocoa.id, qty: 1 }], paymentMethod: "cash" });
 const locked = await staff("PATCH", `/staff/catalog/${cocoa.id}`, { category: "merch" });
-check("once sold, the type is locked", locked.status === 409 && locked.body?.error === "kind_locked", locked.body);
-check("a locked product still takes other edits", (await staff("PATCH", `/staff/catalog/${cocoa.id}`, { priceCents: 12500 })).body?.product?.priceCents === 12500);
+check("once sold, reception cannot change the type", locked.status === 403 && locked.body?.error === "kind_locked", locked.body);
+check("a sold product still takes other edits", (await staff("PATCH", `/staff/catalog/${cocoa.id}`, { priceCents: 12500 })).body?.product?.priceCents === 12500);
+
+// A smoothie set up as merch by mistake, already sold to a card-holder.
+const bea = client();
+const beaUser = (await register(bea, { firstName: "Bea", phone: phone(7), email: `bea-${run}@slou.test` })).body?.user;
+const wrong = await mk({ name: `Matcha ${run}`, category: "merch", group: "Bebidas", priceCents: 9000, initialStock: 10 });
+const beaSale = await sell(staff, { customerPublicId: beaUser?.publicId, items: [{ productId: wrong.id, qty: 2 }], paymentMethod: "cash" });
+check("sold as merch: no stamps", beaSale.body?.stampsAdded === 0, beaSale.body);
+const wrongDetail = await admin("GET", `/staff/catalog/${wrong.id}`);
+check("detail previews the missing stamps", wrongDetail.body?.soldToMembers?.units === 2 && wrongDetail.body.soldToMembers.customers === 1, wrongDetail.body?.soldToMembers);
+const relabel = await admin("PATCH", `/staff/catalog/${wrong.id}`, { category: "smoothie", grantStamps: true });
+check("admin fixes the type after sales and the missing stamps are given", relabel.status === 200 && relabel.body?.product?.category === "smoothie" && relabel.body.stampsGranted === 2, relabel.body);
+const beaMe = await bea("GET", "/me");
+check("the customer keeps the sale and gets her stamps", beaMe.body?.card?.balance === 2 && beaMe.body.history?.totalSmoothies === 2, beaMe.body?.card ?? beaMe.body);
+const back = await admin("PATCH", `/staff/catalog/${wrong.id}`, { category: "merch" });
+check("switching back keeps stamps already given", back.status === 200 && back.body.stampsGranted === 0 && (await bea("GET", "/me")).body?.card?.balance === 2, back.body);
+const reflip = await admin("PATCH", `/staff/catalog/${wrong.id}`, { category: "smoothie", grantStamps: true });
+check("flipping to smoothie again gives nothing twice", reflip.body?.stampsGranted === 0 && (await bea("GET", "/me")).body?.card?.balance === 2, reflip.body);
 
 // ---------- customer administration ----------
 const counter = { firstName: "Sofía", lastName: "Ruiz", phone: phone(5), email: `sofia-${run}@slou.test`, marketingOptIn: true };

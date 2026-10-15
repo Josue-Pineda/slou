@@ -537,3 +537,7 @@ details.more[open] { display: flex; flex-direction: column; gap: 10px; }
 a.chip.reward.redeem { text-decoration: none; font-size: 12px; padding: 4px 10px; cursor: pointer; }
 a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .reward-actions { position: sticky; bottom: -20px; margin: 0 -20px -20px; padding: 12px 20px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--page); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.product-form div.warn { display: flex; flex-direction: column; gap: 8px; }
+.product-form div.warn p { margin: 0; }
+.product-form label.check { flex-direction: row; align-items: center; gap: 10px; font-size: 15px; min-height: 44px; }
+.product-form label.check input { width: 22px; height: 22px; accent-color: var(--ink); flex: none; }

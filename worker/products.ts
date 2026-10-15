@@ -52,6 +52,18 @@ const cleanText = (v: unknown, max: number) => {
 };
 const isMoney = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 10_000_000;
 
+// Per card-holder sale that includes this product: the stamps it should have
+// earned if the product were a smoothie, minus the ones it already got. Counting
+// against what the sale already holds makes a repeated type flip give nothing twice.
+const MISSING_STAMPS = `
+  SELECT s.id AS sale_id, s.customer_id,
+         (SELECT COALESCE(SUM(x.qty), 0) FROM sale_items x
+           WHERE x.sale_id = s.id AND x.is_reward = 0 AND (x.category = 'smoothie' OR x.product_id = ?1))
+       - (SELECT COALESCE(SUM(e.qty), 0) FROM stamp_events e WHERE e.sale_id = s.id AND e.kind IN ('stamp', 'adjust')) AS missing
+  FROM sales s
+  WHERE s.voided_at IS NULL AND s.customer_id IS NOT NULL AND s.customer_id <> s.staff_id
+    AND EXISTS (SELECT 1 FROM sale_items i WHERE i.sale_id = s.id AND i.product_id = ?1 AND i.is_reward = 0)`;
+
 async function loadProduct(c: Context<AppEnv>, id: string) {
   return c.env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id = ?`).bind(id).first<ProductRow>();
 }
@@ -117,17 +129,20 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
     const id = c.req.param("id");
     const cur = await loadProduct(c, id);
     if (!cur) return c.json({ error: "product_not_found" }, 404);
-    const b = await c.req.json<{ name?: string; category?: string; group?: string | null; priceCents?: number; costCents?: number | null; active?: boolean; sort?: number }>();
+    const b = await c.req.json<{ name?: string; category?: string; group?: string | null; priceCents?: number; costCents?: number | null; active?: boolean; sort?: number; grantStamps?: boolean }>();
 
     const next = { ...cur };
-    // The type decides stamps and stock, and every sale line copies it. So it can
-    // only be fixed while the product has never been sold (not even a voided sale).
-    const neverSold = "NOT EXISTS (SELECT 1 FROM sale_items WHERE product_id = ?)";
+    // The type decides stamps and stock, and every sale line copies it. A product
+    // that was set up with the wrong type can still be fixed after it sold: the
+    // past lines are relabeled too (sales stay with the same customers), but only
+    // an admin can do it because it rewrites what reports and cards show.
     let kindChange = false;
+    let sold = false;
     if (b.category !== undefined && b.category !== cur.category) {
       const category = CATEGORIES.find((k) => k === b.category);
       if (!category) return c.json({ error: "invalid_category" }, 400);
-      if (await c.env.DB.prepare(`SELECT 1 WHERE NOT ${neverSold}`).bind(id).first()) return c.json({ error: "kind_locked" }, 409);
+      sold = !!(await c.env.DB.prepare("SELECT 1 FROM sale_items WHERE product_id = ? LIMIT 1").bind(id).first());
+      if (sold && c.get("user").role !== "admin") return c.json({ error: "kind_locked" }, 403);
       next.category = category;
       next.earns_stamp = category === "smoothie" ? 1 : 0;
       next.track_stock = category === "merch" ? 1 : 0;
@@ -169,25 +184,41 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
       ["active", cur.active, next.active],
     ];
     const user = c.get("user");
-    // With a type change, every statement re-checks "never sold" so a sale that
-    // lands between the check above and this batch makes the whole edit a no-op.
-    const guard = kindChange ? neverSold : "1";
-    const guardBind = kindChange ? [id] : [];
+    const at = now();
+    const db = c.env.DB;
     const stmts = [
-      c.env.DB.prepare(
+      db.prepare(
         `UPDATE products SET name = ?, category = ?, group_name = ?, price_cents = ?, cost_cents = ?, earns_stamp = ?, track_stock = ?, active = ?, sort = ?
-         WHERE id = ? AND ${guard}`,
-      ).bind(next.name, next.category, next.group_name, next.price_cents, next.cost_cents, next.earns_stamp, next.track_stock, next.active, next.sort, id, ...guardBind),
+         WHERE id = ?`,
+      ).bind(next.name, next.category, next.group_name, next.price_cents, next.cost_cents, next.earns_stamp, next.track_stock, next.active, next.sort, id),
       ...fields
         .filter(([, a, z]) => a !== z)
         .map(([field, a, z]) =>
-          c.env.DB.prepare(`INSERT INTO product_changes (id, product_id, field, old_value, new_value, staff_id, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`)
-            .bind(crypto.randomUUID(), id, field, a === null ? null : String(a), z === null ? null : String(z), user.id, now(), ...guardBind),
+          db.prepare("INSERT INTO product_changes (id, product_id, field, old_value, new_value, staff_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .bind(crypto.randomUUID(), id, field, a === null ? null : String(a), z === null ? null : String(z), user.id, at),
         ),
     ];
-    const [updated] = await c.env.DB.batch(stmts);
-    if (updated.meta.changes === 0) return c.json({ error: "kind_locked" }, 409);
-    return c.json({ product: productView((await loadProduct(c, id))!) });
+    let stampsGranted = 0;
+    if (kindChange && sold) {
+      // Past lines take the corrected type, so smoothie counts and reports follow.
+      stmts.push(db.prepare("UPDATE sale_items SET category = ? WHERE product_id = ?").bind(next.category, id));
+      // Becoming a smoothie: give the stamps those purchases should have earned,
+      // one adjustment per sale and tied to it, so voiding that sale later takes
+      // them back like any other. Stamps already given are never taken away.
+      if (next.category === "smoothie" && b.grantStamps !== false) {
+        // Runs before the relabel in the same batch; MISSING_STAMPS counts this product either way.
+        stmts.splice(stmts.length - 1, 0,
+          db.prepare(
+            `INSERT INTO stamp_events (id, user_id, qty, kind, staff_id, sale_id, note, created_at)
+             SELECT lower(hex(randomblob(16))), customer_id, missing, 'adjust', ?2, sale_id, ?3, ?4 FROM (${MISSING_STAMPS}) WHERE missing > 0`,
+          ).bind(id, user.id, `Sellos de ${next.name}: se registró como otro tipo`, at),
+        );
+        const n = await db.prepare(`SELECT COALESCE(SUM(missing), 0) AS n FROM (${MISSING_STAMPS}) WHERE missing > 0`).bind(id).first<{ n: number }>();
+        stampsGranted = n?.n ?? 0;
+      }
+    }
+    await db.batch(stmts);
+    return c.json({ product: productView((await loadProduct(c, id))!), stampsGranted });
   });
 
   // Restock (+n) or count correction (±n, with a note). Never an overwrite.
@@ -240,7 +271,9 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
                          COALESCE(u.first_name, u.email) AS staffName
                   FROM product_changes pc JOIN users u ON u.id = pc.staff_id
                   WHERE pc.product_id = ? ORDER BY pc.created_at DESC LIMIT 100`).bind(id),
-      db.prepare("SELECT EXISTS (SELECT 1 FROM sale_items WHERE product_id = ?) AS any").bind(id),
+      db.prepare(`SELECT EXISTS (SELECT 1 FROM sale_items WHERE product_id = ?1) AS any,
+          (SELECT COALESCE(SUM(missing), 0) FROM (${MISSING_STAMPS}) WHERE missing > 0) AS memberUnits,
+          (SELECT COUNT(DISTINCT customer_id) FROM (${MISSING_STAMPS}) WHERE missing > 0) AS members`).bind(id),
     ]);
     const s = stats.results[0] as Record<string, number | string | null>;
     const perDay = (s.units30 as number) / 30;
@@ -248,8 +281,10 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
     const end = Date.parse(`${today}T00:00:00Z`);
     return c.json({
       product: productView(product),
-      // The type can still be fixed only while this is false.
+      // Once sold, only an admin can fix the type (past lines are relabeled too).
       everSold: (sold.results[0] as { any: number }).any === 1,
+      // Card-holders who bought it: the stamps they would get if it became a smoothie.
+      soldToMembers: { units: (sold.results[0] as { memberUnits: number }).memberUnits, customers: (sold.results[0] as { members: number }).members },
       stats: {
         units7: s.units7,
         units30: s.units30,
