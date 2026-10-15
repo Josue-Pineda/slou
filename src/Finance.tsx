@@ -886,12 +886,13 @@ function SourceForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
 
 // ---------------------------------------------------------------- Gastos
 
-interface Recurring { id: string; name: string; expectedCents: number | null; active: number; autoFrom: string | null; everyMonths: number; cycleFrom: string | null; due: number; paidCents: number; lastCents: number | null }
+interface Recurring { id: string; name: string; expectedCents: number | null; active: number; autoFrom: string | null; everyMonths: number; cycleFrom: string | null; due: number; dueDay: number | null; unconfirmedId: string | null; paidOn: string | null; paidCents: number; lastCents: number | null }
 interface ExpenseRow { id: string; kind: "fixed" | "variable"; recurringId: string | null; category: string; concept: string; period: string; spentOn: string | null; amountCents: number; paidFrom: string; note: string | null; voidedAt: string | null }
 const BASE_CATEGORIES = ["Insumos smoothies", "Tienda", "Limpieza", "Decoración", "Mantenimiento", "Publicidad", "Otros"];
 
 function Expenses({ month }: { month: string }) {
   const voidRow = useVoid();
+  const act = useAction();
   const { data, error, reload } = useLoad<{ recurring: Recurring[]; entries: ExpenseRow[]; categories: string[]; accounts: string[] }>(`/admin/finance/expenses?month=${month}`);
   const [modal, setModal] = useState<null | { kind: "fixed"; item: Recurring } | { kind: "variable" } | { kind: "recurring" } | { kind: "adjust"; item: Recurring }>(null);
   if (error) return <p className="error">{error}</p>;
@@ -900,7 +901,10 @@ function Expenses({ month }: { month: string }) {
   const fixedTotal = live.filter((e) => e.kind === "fixed").reduce((n, e) => n + e.amountCents, 0);
   const variableTotal = live.filter((e) => e.kind === "variable").reduce((n, e) => n + e.amountCents, 0);
   const recurring = data.recurring.filter((r) => r.active);
-  const pending = recurring.filter((r) => !r.paidCents && !r.autoFrom && r.due);
+  // Automatic only from its start month; before that it behaves like a manual one.
+  const isAuto = (r: Recurring) => !!r.autoFrom && r.autoFrom <= month;
+  const pending = recurring.filter((r) => (!r.paidCents && !isAuto(r) && r.due) || (r.unconfirmedId && r.dueDay));
+  const markPaid = (id: string) => act(() => api(`/admin/finance/expenses/${id}/paid`, { method: "POST", body: {} }), "Marcado como pagado", reload);
   const categories = [...new Set([...BASE_CATEGORIES, ...data.categories])];
   const byCategory = [...live.filter((e) => e.kind === "variable").reduce((m, e) => m.set(e.category, (m.get(e.category) ?? 0) + e.amountCents), new Map<string, number>())]
     .map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
@@ -926,17 +930,19 @@ function Expenses({ month }: { month: string }) {
               <li key={r.id} className={r.paidCents ? "is-paid" : ""}>
                 <span className="check" aria-hidden>{r.paidCents ? "✓" : ""}</span>
                 <span className="grow">
-                  <strong>{r.name}</strong>{r.autoFrom ? <span className="chip auto">Automático</span> : null}
+                  <strong>{r.name}</strong>{isAuto(r) ? <span className="chip auto">Automático</span> : r.autoFrom ? <span className="chip auto">Automático desde {monthName(r.autoFrom, { month: "long" })}</span> : null}
                   <span className="muted block">
-                    {r.autoFrom
-                      ? r.paidCents ? `${money(r.paidCents)} · se registra solo cada mes` : `${money(r.expectedCents ?? 0)} · anulado este mes`
+                    {isAuto(r)
+                      ? r.unconfirmedId && r.dueDay ? `${money(r.paidCents)} · vence el día ${r.dueDay}`
+                      : r.paidCents ? `${money(r.paidCents)} · ${r.paidOn ? `pagado el ${dayLabel(r.paidOn)}` : "se registra solo cada mes"}` : `${money(r.expectedCents ?? 0)} · anulado este mes`
                       : r.paidCents ? `Pagado ${money(r.paidCents)}${r.everyMonths > 1 ? ` · cubre ${r.everyMonths} meses` : ""}`
                       : !r.due ? `${EVERY[r.everyMonths] ?? `Cada ${r.everyMonths} meses`} · toca en ${monthName(nextDue(month, r), { month: "long" })}`
                       : hint ? `Normalmente ${money(hint)}` : "Sin monto de referencia"}
                   </span>
                 </span>
                 <button className="link small" onClick={() => setModal({ kind: "adjust", item: r })}>Ajustar</button>
-                {!r.autoFrom ? <button className={r.paidCents || !r.due ? "small ghost" : "small primary"} onClick={() => setModal({ kind: "fixed", item: r })}>{r.paidCents ? "Agregar otro" : "Registrar pago"}</button> : null}
+                {r.unconfirmedId && r.dueDay ? <button className="small primary" onClick={() => markPaid(r.unconfirmedId!)}>Ya se pagó</button> : null}
+                {!isAuto(r) ? <button className={r.paidCents || !r.due ? "small ghost" : "small primary"} onClick={() => setModal({ kind: "fixed", item: r })}>{r.paidCents ? "Agregar otro" : "Registrar pago"}</button> : null}
               </li>
             );
           })}
@@ -1038,15 +1044,18 @@ function RecurringForm({ onClose, onSaved }: { onClose: () => void; onSaved: () 
 // next month booked; to fix the current one, void it and register it by hand.
 function RecurringAdjust({ item, onClose, onSaved }: { item: Recurring; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const [f, setF] = useState({ amount: item.expectedCents != null ? String(item.expectedCents / 100) : "", auto: !!item.autoFrom, every: item.everyMonths });
+  const [f, setF] = useState({ amount: item.expectedCents != null ? String(item.expectedCents / 100) : "", auto: !!item.autoFrom, every: item.everyMonths, dueDay: item.dueDay ? String(item.dueDay) : "" });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    act(() => api(`/admin/finance/recurring/${item.id}`, { method: "PATCH", body: { expectedCents: centsOrNull(f.amount), auto: f.auto, ...(f.every !== item.everyMonths ? { everyMonths: f.every } : {}) } }), "Gasto fijo actualizado", onSaved);
+    act(() => api(`/admin/finance/recurring/${item.id}`, { method: "PATCH", body: { expectedCents: centsOrNull(f.amount), auto: f.auto, dueDay: f.dueDay ? Number(f.dueDay) : null, ...(f.every !== item.everyMonths ? { everyMonths: f.every } : {}) } }), "Gasto fijo actualizado", onSaved);
   };
   return (
     <Modal title={item.name} onClose={onClose}>
       <form className="product-form" onSubmit={submit}>
-        <label><span className="tag">Monto mensual</span><input inputMode="decimal" placeholder="$" required={f.auto} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        <div className="form-row">
+          <label><span className="tag">Monto</span><input inputMode="decimal" placeholder="$" required={f.auto} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+          <label><span className="tag">Se paga a más tardar el día <span className="muted">(opcional)</span></span><input type="number" inputMode="numeric" min={1} max={31} placeholder="Ej. 10" value={f.dueDay} onChange={(e) => setF({ ...f, dueDay: e.target.value })} /></label>
+        </div>
         <div className="seg" role="radiogroup" aria-label="Cada cuánto llega">
           {[1, 2].map((n) => <button key={n} type="button" role="radio" aria-checked={f.every === n} className={f.every === n ? "on" : ""} onClick={() => setF({ ...f, every: n })}>{EVERY[n]}</button>)}
         </div>

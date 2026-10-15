@@ -384,6 +384,20 @@ const bim = await admin("PATCH", `/admin/finance/recurring/${soft.body.id}`, { e
 const softNow = (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body?.recurring?.find((r) => r.id === soft.body.id);
 check("switching to bimonthly anchors on the last paid month", bim.status === 200 && softNow?.everyMonths === 2 && softNow.cycleFrom === curMonth, softNow);
 
+const rentNov = (await admin("GET", "/admin/finance/expenses?month=2026-11")).body?.recurring?.find((r) => r.id === "rec-renta");
+check("rent: 22,480.80 fixed from November, due on the 10th", rentNov?.expectedCents === 2248080 && rentNov.autoFrom === "2026-11" && rentNov.dueDay === 10, rentNov);
+const lease = await admin("POST", "/admin/finance/recurring", { name: `Local ${run}`, expectedCents: 100000, auto: true });
+await admin("PATCH", `/admin/finance/recurring/${lease.body.id}`, { dueDay: 1 });
+const leaseRow = async () => (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body?.recurring?.find((r) => r.id === lease.body.id);
+const unpaid = await leaseRow();
+check("a booked cost with a deadline waits for 'Ya se pagó'", unpaid?.dueDay === 1 && unpaid.unconfirmedId && !unpaid.paidOn, unpaid);
+const homeAlerts = (await admin("GET", "/staff/home")).body?.alerts ?? [];
+check("home warns about the unconfirmed deadline", homeAlerts.some((a) => a.text.startsWith(`Local ${run}`) && /venc/.test(a.text)), homeAlerts.map((a) => a.text));
+await admin("POST", `/admin/finance/expenses/${unpaid.unconfirmedId}/paid`, {});
+const paidLease = await leaseRow();
+const homeAfter = (await admin("GET", "/staff/home")).body?.alerts ?? [];
+check("after 'Ya se pagó' it shows the date and the alert goes away", paidLease?.paidOn && !paidLease.unconfirmedId && !homeAfter.some((a) => a.text.startsWith(`Local ${run}`)), paidLease);
+
 // ---------- timetable & reception's day ----------
 const todayIso = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 10); // studio local day (UTC-6)
 const weekday = ((new Date(`${todayIso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;

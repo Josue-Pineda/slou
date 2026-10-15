@@ -82,8 +82,10 @@ export interface History {
 export const CATEGORY_LABEL: Record<Category, string> = { smoothie: "Smoothies", merch: "Ropa y artículos", other: "Otros" };
 export const PAYMENT_LABEL = { card: "Tarjeta", cash: "Efectivo", free: "Gratis" } as const;
 
-const moneyFmt = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 2, minimumFractionDigits: 0 });
-export const mxn = (cents: number) => moneyFmt.format(cents / 100);
+// Whole pesos without decimals; with centavos always two digits ($22,480.80, never $22,480.8).
+const wholeFmt = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
+const centsFmt = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const mxn = (cents: number) => (cents % 100 === 0 ? wholeFmt : centsFmt).format(cents / 100);
 
 export const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
 export const dateOf = (iso: string) => new Date(iso).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
@@ -165,6 +167,7 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_time: "Revisa la hora.",
   free_sale_payment: "Una venta gratis (premio) no tiene método de pago.",
   invalid_every_months: "Elige cada cuánto llega.",
+  invalid_due_day: "El día de pago va del 1 al 31.",
   auto_needs_amount: "Para registrarlo solo cada mes, pon el monto.",
   kind_locked: "Este producto ya tiene ventas: solo administración puede cambiar su tipo.",
   invalid_category: "Elige si es smoothie o producto de tienda.",

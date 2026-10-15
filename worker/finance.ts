@@ -353,7 +353,9 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const [recurring, entries, categories, accounts] = await db.batch([
       db.prepare(
         `SELECT r.id, r.name, r.expected_cents AS expectedCents, r.active, r.auto_from AS autoFrom,
-                r.every_months AS everyMonths, r.cycle_from AS cycleFrom, ${dueIn("?1")} AS due,
+                r.every_months AS everyMonths, r.cycle_from AS cycleFrom, ${dueIn("?1")} AS due, r.due_day AS dueDay,
+                (SELECT e.id FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL AND e.note = 'Automático' AND e.spent_on IS NULL LIMIT 1) AS unconfirmedId,
+                (SELECT MAX(e.spent_on) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidOn,
                 (SELECT COALESCE(SUM(amount_cents), 0) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidCents,
                 (SELECT amount_cents FROM expenses e WHERE e.recurring_id = r.id AND e.voided_at IS NULL AND e.period < ?1 ORDER BY e.period DESC LIMIT 1) AS lastCents
          FROM recurring_expenses r ORDER BY r.active DESC, r.name`,
@@ -417,7 +419,9 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   });
 
   app.patch("/admin/finance/recurring/:id", admin, async (c) => {
-    const b = await c.req.json<{ expectedCents?: number | null; active?: boolean; auto?: boolean; everyMonths?: number }>();
+    const b = await c.req.json<{ expectedCents?: number | null; active?: boolean; auto?: boolean; everyMonths?: number; dueDay?: number | null }>();
+    if (b.dueDay !== undefined && b.dueDay !== null && !(Number.isInteger(b.dueDay) && b.dueDay >= 1 && b.dueDay <= 31)) return bad(c, "invalid_due_day");
+    if (b.dueDay !== undefined) await c.env.DB.prepare("UPDATE recurring_expenses SET due_day = ? WHERE id = ?").bind(b.dueDay, c.req.param("id")).run();
     if (b.expectedCents !== undefined && b.expectedCents !== null && !isCents(b.expectedCents, 1)) return bad(c, "invalid_amount");
     if (b.everyMonths !== undefined && !(Number.isInteger(b.everyMonths) && b.everyMonths >= 1 && b.everyMonths <= 12)) return bad(c, "invalid_every_months");
     if (b.everyMonths !== undefined) {
@@ -440,6 +444,16 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       .bind(b.expectedCents !== undefined ? 1 : 0, b.expectedCents ?? null, b.active === undefined ? null : b.active ? 1 : 0, c.req.param("id"),
         b.auto === undefined ? null : b.auto ? 1 : 0, localToday(c.env).slice(0, 7))
       .run();
+    if (!res.meta.changes) return bad(c, "not_found", 404);
+    return c.json({ ok: true });
+  });
+
+  // An automatic month is booked without a date; this records the day it was actually paid.
+  app.post("/admin/finance/expenses/:id/paid", admin, async (c) => {
+    const b = await c.req.json<{ date?: string }>();
+    const date = b.date ?? localToday(c.env);
+    if (!isDate(date)) return bad(c, "invalid_date");
+    const res = await c.env.DB.prepare("UPDATE expenses SET spent_on = ? WHERE id = ? AND voided_at IS NULL").bind(date, c.req.param("id")).run();
     if (!res.meta.changes) return bad(c, "not_found", 404);
     return c.json({ ok: true });
   });

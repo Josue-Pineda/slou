@@ -99,6 +99,13 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
                AND NOT EXISTS (SELECT 1 FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL)
              ORDER BY r.name`,
           ).bind(month),
+          // Fixed costs with a deadline whose payment this month is not confirmed yet.
+          db.prepare(
+            `SELECT r.name, r.due_day AS dueDay, COALESCE(
+                (SELECT e.amount_cents FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL LIMIT 1), r.expected_cents) AS cents
+             FROM recurring_expenses r WHERE r.active = 1 AND r.due_day IS NOT NULL AND ${dueIn("?1")}
+               AND NOT EXISTS (SELECT 1 FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL AND e.spent_on IS NOT NULL)`,
+          ).bind(month),
           // Platforms that paid two months ago but have nothing for last month yet.
           db.prepare(
             `SELECT s.name FROM income_sources s
@@ -124,10 +131,21 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
 
     let finance = null;
     if (isAdmin) {
-      const [money, owed, fixed, missing] = res.slice(base.length).map((r) => r.results) as [
-        { income: number; expenses: number }[], { name: string; owed: number }[], { name: string; lastCents: number | null }[], { name: string }[],
+      const [money, owed, fixed, deadlines, missing] = res.slice(base.length).map((r) => r.results) as [
+        { income: number; expenses: number }[], { name: string; owed: number }[], { name: string; lastCents: number | null }[],
+        { name: string; dueDay: number; cents: number | null }[], { name: string }[],
       ];
       const day = Number(today.slice(8));
+      const pesos = (cents: number) => (cents / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
+      // From five days before the deadline until it is confirmed as paid.
+      for (const d of deadlines.filter((d) => day >= d.dueDay - 5)) {
+        alerts.push({
+          tone: "warn",
+          text: `${d.name}${d.cents ? ` de ${pesos(d.cents)}` : ""} ${day > d.dueDay ? `venció el día ${d.dueDay}` : day === d.dueDay ? "vence hoy" : `vence el día ${d.dueDay}`}`,
+          href: `/admin/finanzas/gastos?mes=${month}`,
+          action: "Marcar pagada",
+        });
+      }
       if (fixed.length && day >= 5) alerts.push({ tone: "warn", text: `Gastos fijos sin registrar este mes: ${fixed.map((f) => f.name).join(", ")}`, href: `/admin/finanzas/gastos?mes=${month}`, action: "Ir a gastos" });
       if (missing.length && day >= 5) alerts.push({ tone: "warn", text: `Sin registrar lo que pagó en el mes pasado: ${missing.map((m) => m.name).join(", ")}`, href: `/admin/finanzas/ingresos?mes=${prev}`, action: "Registrar" });
       const mxn = (cents: number) => (cents / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
