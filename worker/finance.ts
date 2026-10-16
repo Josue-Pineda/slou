@@ -303,9 +303,11 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   // paid last time so a one-tap payment can reuse it.
   app.get("/admin/finance/payroll", admin, async (c) => {
     const db = c.env.DB;
-    const [teachers, recent] = await db.batch([
+    const today = localToday(c.env);
+    const weekday = ((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+    const [teachers, recent, slots, extras] = await db.batch([
       db.prepare(
-        `SELECT t.id, t.name, t.balance_from AS balanceFrom, ${OWED_SQL} AS owedCents,
+        `SELECT t.id, t.name, t.balance_from AS balanceFrom, t.pay_scheme AS scheme, t.rate_cents AS rateCents, ${OWED_SQL} AS owedCents,
            (SELECT p.method FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastMethod,
            (SELECT p.paid_from FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastPaidFrom,
            (SELECT MAX(p.paid_on) FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL) AS lastPaidOn,
@@ -317,8 +319,24 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
          FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id WHERE p.voided_at IS NULL
          ORDER BY p.created_at DESC LIMIT 12`,
       ),
+      // Today's timetable with what was recorded for each slot (the one who taught it may be a substitute).
+      db.prepare(
+        `SELECT s.class_time AS time, COALESCE(k.teacher_id, s.teacher_id) AS teacherId, src.name AS client,
+                k.id AS classId, k.people, k.cancelled, k.pay_cents AS payCents
+         FROM class_schedule s
+         LEFT JOIN teacher_classes k ON k.schedule_id = s.id AND k.class_date = ?1 AND k.voided_at IS NULL
+         LEFT JOIN income_sources src ON src.id = s.source_id
+         WHERE s.active = 1 AND s.weekday = ?2 ORDER BY s.class_time`,
+      ).bind(today, weekday),
+      db.prepare(
+        `SELECT k.class_time AS time, k.teacher_id AS teacherId, src.name AS client, k.id AS classId, k.people, k.cancelled, k.pay_cents AS payCents
+         FROM teacher_classes k LEFT JOIN income_sources src ON src.id = k.source_id
+         WHERE k.class_date = ?1 AND k.schedule_id IS NULL AND k.voided_at IS NULL ORDER BY k.class_time`,
+      ).bind(today),
     ]);
-    type T = { id: string; name: string; balanceFrom: string; owedCents: number; lastMethod: string | null; lastPaidFrom: string | null; lastPaidOn: string | null; paidSince: number };
+    type Slot = { time: string | null; teacherId: string; client: string | null; classId: string | null; people: number | null; cancelled: number | null; payCents: number | null };
+    const todays = [...(slots.results as Slot[]), ...(extras.results as Slot[])].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
+    type T = { id: string; name: string; balanceFrom: string; scheme: string; rateCents: number | null; owedCents: number; lastMethod: string | null; lastPaidFrom: string | null; lastPaidOn: string | null; paidSince: number };
     const rows = teachers.results as T[];
     const owing = rows.filter((t) => t.owedCents > 0);
     const classes = owing.length
@@ -330,7 +348,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
         ).bind(JSON.stringify(owing.map((t) => t.id))).all<{ teacherId: string; date: string; time: string | null; people: number | null; cancelled: number; payCents: number }>()).results
       : [];
     return c.json({
-      today: localToday(c.env),
+      today,
       teachers: rows.map((t) => {
         // Payments settle the oldest classes first; what is left is unpaid.
         let covered = t.paidSince;
@@ -341,9 +359,15 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
           unpaid.push({ ...k, partialCents: covered > 0 ? k.payCents - covered : null });
           covered = 0;
         }
+        const list = t.owedCents > 0 ? unpaid : [];
+        // Split of what she is owed: classes before today vs today's (payments cover the oldest first).
+        const previousCents = list.filter((k) => k.date < today).reduce((n, k) => n + (k.partialCents ?? k.payCents), 0);
         return {
-          id: t.id, name: t.name, owedCents: t.owedCents, lastMethod: t.lastMethod ?? "transfer", lastPaidFrom: t.lastPaidFrom ?? STUDIO_ACCOUNT,
-          lastPaidOn: t.lastPaidOn, unpaid: t.owedCents > 0 ? unpaid : [],
+          id: t.id, name: t.name, owedCents: t.owedCents, previousCents, todayCents: Math.max(0, t.owedCents - previousCents),
+          lastMethod: t.lastMethod ?? "transfer", lastPaidFrom: t.lastPaidFrom ?? STUDIO_ACCOUNT, lastPaidOn: t.lastPaidOn, unpaid: list,
+          // Rate known before the headcount (flat per class); null when it depends on attendance or is weekly.
+          perClassCents: t.scheme === "per_class_flat" ? t.rateCents : null,
+          todayClasses: todays.filter((k) => k.teacherId === t.id).map(({ teacherId: _, ...k }) => k),
         };
       }),
       recent: recent.results,

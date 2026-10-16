@@ -8,12 +8,18 @@ import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar 
 
 type Method = "transfer" | "cash";
 interface Unpaid { date: string; time: string | null; people: number | null; cancelled: number; payCents: number; partialCents: number | null }
-interface Row { id: string; name: string; owedCents: number; lastMethod: Method; lastPaidFrom: string; lastPaidOn: string | null; unpaid: Unpaid[] }
+interface TodayClass { time: string | null; client: string | null; classId: string | null; people: number | null; cancelled: number | null; payCents: number | null }
+interface Row {
+  id: string; name: string; owedCents: number; previousCents: number; todayCents: number;
+  lastMethod: Method; lastPaidFrom: string; lastPaidOn: string | null; unpaid: Unpaid[];
+  perClassCents: number | null; todayClasses: TodayClass[];
+}
 interface Recent { id: string; teacher: string; date: string; amountCents: number; method: Method; paidFrom: string }
 interface Payroll { today: string; teachers: Row[]; recent: Recent[] }
 
 const METHOD: Record<Method, string> = { transfer: "Transferencia", cash: "Efectivo" };
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" });
+const longDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
 const hour = (t: string | null) => (t ? `${Number(t.slice(0, 2)) % 12 || 12}${Number(t.slice(0, 2)) < 12 ? " am" : " pm"}` : "");
 
 export default function PayrollPage({ user, onLogout }: { user: User; onLogout: () => void }) {
@@ -53,7 +59,17 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
   };
 
   const owing = (d?.teachers.filter((t) => t.owedCents > 0) ?? []).sort((a, b) => b.owedCents - a.owedCents);
-  const upToDate = d?.teachers.filter((t) => t.owedCents <= 0) ?? [];
+  const todayRows = (d?.teachers.filter((t) => t.todayClasses.length) ?? []).sort((a, b) => (a.todayClasses[0].time ?? "").localeCompare(b.todayClasses[0].time ?? ""));
+  const previousRows = (d?.teachers.filter((t) => t.previousCents > 0) ?? []).sort((a, b) => b.previousCents - a.previousCents);
+  const upToDate = d?.teachers.filter((t) => t.owedCents <= 0 && !t.todayClasses.length) ?? [];
+  const now = new Date().toTimeString().slice(0, 5);
+  const MethodSeg = ({ r }: { r: Row }) => (
+    <div className="seg compact" role="radiogroup" aria-label={`Forma de pago para ${r.name}`}>
+      {(["transfer", "cash"] as const).map((x) => (
+        <button key={x} role="radio" aria-checked={methodOf(r) === x} className={methodOf(r) === x ? "on" : ""} onClick={() => setMethod({ ...method, [r.id]: x })}>{METHOD[x]}</button>
+      ))}
+    </div>
+  );
   const total = owing.reduce((n, t) => n + t.owedCents, 0);
 
   return (
@@ -69,46 +85,94 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
       {error ? <p className="error">{error}</p> : null}
       {!d && !error ? <Loading /> : null}
 
-      {d && !owing.length ? <Empty title="✓ Nadie tiene pagos pendientes">Cuando se registren clases, aquí aparece cuánto se le debe a cada maestra.</Empty> : null}
+      {d && !owing.length && !todayRows.length ? <Empty title="✓ Nadie tiene pagos pendientes">Cuando se registren clases, aquí aparece cuánto se le debe a cada maestra.</Empty> : null}
 
-      <div className="pay-list">
-        {owing.map((r) => {
-          const m = methodOf(r);
-          const classes = r.unpaid.length;
-          return (
-            <article key={r.id} className="panel pay-row">
-              <div className="pay-main">
-                <div className="pay-who">
-                  <h2>{r.name}</h2>
-                  <button className="link small" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>
-                    {classes} {classes === 1 ? "clase" : "clases"} sin pagar{classes ? ` · desde ${day(r.unpaid[0].date)}` : ""} {open === r.id ? "▴" : "▾"}
-                  </button>
-                </div>
-                <strong className="pay-amount">{mxn(r.owedCents)}</strong>
-              </div>
-              {open === r.id ? (
-                <ul className="pay-classes">
-                  {r.unpaid.map((k, i) => (
-                    <li key={i}><span>{day(k.date)} {hour(k.time)}</span><span className="muted">{k.cancelled ? "cancelada" : k.people != null ? `${k.people} ${k.people === 1 ? "persona" : "personas"}` : ""}</span><span>{mxn(k.partialCents ?? k.payCents)}{k.partialCents ? <span className="muted"> (resto)</span> : null}</span></li>
-                  ))}
-                </ul>
-              ) : null}
-              <div className="pay-actions">
-                <div className="seg compact" role="radiogroup" aria-label={`Forma de pago para ${r.name}`}>
-                  {(["transfer", "cash"] as const).map((x) => (
-                    <button key={x} role="radio" aria-checked={m === x} className={m === x ? "on" : ""} onClick={() => setMethod({ ...method, [r.id]: x })}>{METHOD[x]}</button>
-                  ))}
-                </div>
-                <button className="link small" onClick={() => setOther(r)}>Otro monto</button>
-                <button className="primary pay-btn" disabled={!!busy} onClick={() => pay([{ row: r, cents: r.owedCents, method: m, paidFrom: r.lastPaidFrom }])}>
-                  {busy === r.id ? "Registrando…" : `Pagar ${mxn(r.owedCents)}`}
-                </button>
-              </div>
-              <p className="muted small-note">Sale de {r.lastPaidFrom}{r.lastPaidOn ? ` · último pago ${day(r.lastPaidOn)}` : ""}</p>
-            </article>
-          );
-        })}
-      </div>
+      {d && todayRows.length ? (
+        <section className="pay-section">
+          <h2 className="tag section-title">Hoy · {longDay(d.today)}</h2>
+          <div className="pay-list">
+            {todayRows.map((r) => {
+              const pending = r.todayClasses.filter((k) => !k.classId);
+              const late = pending.filter((k) => k.time && k.time < now);
+              const payCents = r.previousCents > 0 ? r.owedCents : r.todayCents;
+              return (
+                <article key={r.id} className="panel pay-row">
+                  <div className="pay-main">
+                    <div className="pay-who">
+                      <h2>{r.name}</h2>
+                      <span className="muted small-note">{r.todayClasses.length} {r.todayClasses.length === 1 ? "clase" : "clases"} hoy{pending.length ? ` · ${pending.length} por dar` : ""}</span>
+                    </div>
+                    <strong className="pay-amount">{mxn(r.todayCents)}</strong>
+                  </div>
+                  <ul className="pay-classes">
+                    {r.todayClasses.map((k, i) => (
+                      <li key={i}>
+                        <span>{hour(k.time) || "Extra"}{k.client ? <span className="client-tag on">{k.client}</span> : null}</span>
+                        <span className={!k.classId && k.time && k.time < now ? "due-text" : "muted"}>
+                          {k.classId ? (k.cancelled ? "Cancelada" : `✓ ${k.people ?? 0} ${k.people === 1 ? "persona" : "personas"}`) : k.time && k.time < now ? "Sin registrar" : "Por dar"}
+                        </span>
+                        <span>{k.classId ? mxn(k.payCents ?? 0) : r.perClassCents ? `≈ ${mxn(r.perClassCents)}` : "—"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {late.length ? <a className="link small" href="/staff/clases">Registrar {late.length === 1 ? "la clase" : `las ${late.length} clases`} que ya pasaron</a> : null}
+                  {r.previousCents > 0 ? <p className="due-text small-note">Además debe {mxn(r.previousCents)} de días anteriores</p> : null}
+                  {payCents > 0 ? (
+                    <div className="pay-actions">
+                      <MethodSeg r={r} />
+                      <button className="link small" onClick={() => setOther(r)}>Otro monto</button>
+                      <button className="primary pay-btn" disabled={!!busy} onClick={() => pay([{ row: r, cents: payCents, method: methodOf(r), paidFrom: r.lastPaidFrom }])}>
+                        {busy === r.id ? "Registrando…" : r.previousCents > 0 ? `Pagar todo · ${mxn(payCents)}` : `Pagar lo de hoy · ${mxn(payCents)}`}
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="muted small-note">{pending.length ? "Se podrá pagar en cuanto se registre la clase." : "Lo de hoy ya está pagado."}</p>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {previousRows.length ? (
+        <section className="pay-section">
+          <h2 className="tag section-title">De días anteriores</h2>
+          <div className="pay-list">
+            {previousRows.map((r) => {
+              const old = r.unpaid.filter((k) => k.date < (d?.today ?? ""));
+              return (
+                <article key={r.id} className="panel pay-row">
+                  <div className="pay-main">
+                    <div className="pay-who">
+                      <h2>{r.name}</h2>
+                      <button className="link small" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>
+                        {old.length} {old.length === 1 ? "clase" : "clases"} sin pagar{old.length ? ` · desde ${day(old[0].date)}` : ""} {open === r.id ? "▴" : "▾"}
+                      </button>
+                    </div>
+                    <strong className="pay-amount">{mxn(r.previousCents)}</strong>
+                  </div>
+                  {open === r.id ? (
+                    <ul className="pay-classes">
+                      {old.map((k, i) => (
+                        <li key={i}><span>{day(k.date)} {hour(k.time)}</span><span className="muted">{k.cancelled ? "cancelada" : k.people != null ? `${k.people} ${k.people === 1 ? "persona" : "personas"}` : ""}</span><span>{mxn(k.partialCents ?? k.payCents)}{k.partialCents ? <span className="muted"> (resto)</span> : null}</span></li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  <div className="pay-actions">
+                    <MethodSeg r={r} />
+                    <button className="link small" onClick={() => setOther(r)}>Otro monto</button>
+                    <button className="primary pay-btn" disabled={!!busy} onClick={() => pay([{ row: r, cents: r.previousCents, method: methodOf(r), paidFrom: r.lastPaidFrom }])}>
+                      {busy === r.id ? "Registrando…" : `Pagar ${mxn(r.previousCents)}`}
+                    </button>
+                  </div>
+                  <p className="muted small-note">Sale de {r.lastPaidFrom}{r.lastPaidOn ? ` · último pago ${day(r.lastPaidOn)}` : ""}</p>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       {upToDate.length ? (
         <p className="muted up-to-date">✓ Al corriente: {upToDate.map((t) => `${t.name}${t.lastPaidOn ? ` (${day(t.lastPaidOn)})` : ""}`).join(", ")}</p>

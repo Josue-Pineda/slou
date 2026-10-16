@@ -566,3 +566,6 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .pay-row .pay-who h2 { text-transform: none; font-family: inherit; letter-spacing: -0.01em; font-size: 20px; color: var(--ink); }
 .pay-row .small-note { text-align: left; margin: 0; }
 .pay-row .pay-who .link { text-align: left; padding: 0; }
+.pay-section { margin-bottom: 8px; }
+.pay-section > .section-title { margin: 8px 0 10px; }
+.pay-classes .client-tag { margin-left: 6px; }

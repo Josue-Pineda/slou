@@ -431,7 +431,11 @@ const slot = dayView.body?.slots?.find((x) => x.teacherId === meli && x.time ===
 check("reception sees today's slot, unrecorded", slot && slot.classId === null, dayView.body?.slots?.slice(0, 3));
 const homeBefore = await staff("GET", "/staff/home");
 check("home flags the slot as overdue for reception, with no finance block", homeBefore.body?.classes?.overdue >= 1 && homeBefore.body.finance === null && homeBefore.body.alerts.some((a) => a.href === "/staff/clases"), homeBefore.body);
+const rollBefore = (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli);
+check("payroll 'Hoy': today's slot shows as not given yet, nothing owed for today", rollBefore?.todayClasses?.some((k) => k.time === slotTime && k.classId === null) && rollBefore.todayCents === 0 && rollBefore.previousCents === 20000, rollBefore);
 const rec1 = await staff("POST", "/staff/classes", { scheduleId: slot.slotId, teacherId: meli, date: todayIso, people: 3 });
+const rollAfter = (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli);
+check("payroll 'Hoy': once recorded, today's pay is apart from previous days", rollAfter?.todayClasses?.find((k) => k.time === slotTime)?.people === 3 && rollAfter.todayCents === 20000 && rollAfter.previousCents === 20000 && rollAfter.owedCents === 40000, rollAfter);
 check("reception records a class without seeing its pay", rec1.status === 200 && rec1.body?.id && !("payCents" in rec1.body), rec1.body);
 check("the same slot cannot be recorded twice", (await staff("POST", "/staff/classes", { scheduleId: slot.slotId, teacherId: meli, date: todayIso, people: 3 })).body?.error === "class_already_recorded");
 const after = (await staff("GET", "/staff/classes/day")).body?.slots?.find((x) => x.slotId === slot.slotId);
