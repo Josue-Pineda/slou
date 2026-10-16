@@ -297,6 +297,93 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     return c.json({ id });
   });
 
+  // ---------- payroll: the "Pagar maestras" screen ----------
+  // Who is owed what right now (all-time balance, not one month), which classes
+  // are still unpaid (payments cover the oldest classes first), and how she was
+  // paid last time so a one-tap payment can reuse it.
+  app.get("/admin/finance/payroll", admin, async (c) => {
+    const db = c.env.DB;
+    const [teachers, recent] = await db.batch([
+      db.prepare(
+        `SELECT t.id, t.name, t.balance_from AS balanceFrom, ${OWED_SQL} AS owedCents,
+           (SELECT p.method FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastMethod,
+           (SELECT p.paid_from FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastPaidFrom,
+           (SELECT MAX(p.paid_on) FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL) AS lastPaidOn,
+           COALESCE((SELECT SUM(amount_cents) FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL AND p.paid_on >= t.balance_from), 0) AS paidSince
+         FROM teachers t WHERE t.active = 1 AND NOT (${UNPAID}) ORDER BY t.name`,
+      ),
+      db.prepare(
+        `SELECT p.id, p.teacher_id AS teacherId, t.name AS teacher, p.paid_on AS date, p.amount_cents AS amountCents, p.method, p.paid_from AS paidFrom
+         FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id WHERE p.voided_at IS NULL
+         ORDER BY p.created_at DESC LIMIT 12`,
+      ),
+    ]);
+    type T = { id: string; name: string; balanceFrom: string; owedCents: number; lastMethod: string | null; lastPaidFrom: string | null; lastPaidOn: string | null; paidSince: number };
+    const rows = teachers.results as T[];
+    const owing = rows.filter((t) => t.owedCents > 0);
+    const classes = owing.length
+      ? (await db.prepare(
+          `SELECT k.teacher_id AS teacherId, k.class_date AS date, k.class_time AS time, k.people, k.cancelled, k.pay_cents AS payCents
+           FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
+           WHERE k.voided_at IS NULL AND k.class_date >= t.balance_from AND k.teacher_id IN (SELECT value FROM json_each(?))
+           ORDER BY k.class_date, k.class_time`,
+        ).bind(JSON.stringify(owing.map((t) => t.id))).all<{ teacherId: string; date: string; time: string | null; people: number | null; cancelled: number; payCents: number }>()).results
+      : [];
+    return c.json({
+      today: localToday(c.env),
+      teachers: rows.map((t) => {
+        // Payments settle the oldest classes first; what is left is unpaid.
+        let covered = t.paidSince;
+        const unpaid = [];
+        for (const k of classes.filter((k) => k.teacherId === t.id)) {
+          if (covered >= k.payCents && k.payCents > 0) { covered -= k.payCents; continue; }
+          if (k.payCents === 0) continue;
+          unpaid.push({ ...k, partialCents: covered > 0 ? k.payCents - covered : null });
+          covered = 0;
+        }
+        return {
+          id: t.id, name: t.name, owedCents: t.owedCents, lastMethod: t.lastMethod ?? "transfer", lastPaidFrom: t.lastPaidFrom ?? STUDIO_ACCOUNT,
+          lastPaidOn: t.lastPaidOn, unpaid: t.owedCents > 0 ? unpaid : [],
+        };
+      }),
+      recent: recent.results,
+    });
+  });
+
+  // Several payments in one go ("Pagar a todas"), one statement; returns their ids for "Deshacer".
+  app.post("/admin/finance/payments/batch", admin, async (c) => {
+    const b = await c.req.json<{ date?: string; payments?: { teacherId?: string; amountCents?: number; method?: string; paidFrom?: string }[] }>();
+    const date = b.date ?? localToday(c.env);
+    if (!isDate(date)) return bad(c, "invalid_date");
+    if (!Array.isArray(b.payments) || !b.payments.length || b.payments.length > 30) return bad(c, "invalid_amount");
+    const rows = [];
+    for (const p of b.payments) {
+      const method = METHODS.find((m) => m === p.method);
+      const paidFrom = text(p.paidFrom, 40);
+      if (typeof p.teacherId !== "string" || !isCents(p.amountCents, 1) || !method || !paidFrom) return bad(c, "invalid_amount");
+      rows.push({ id: crypto.randomUUID(), teacherId: p.teacherId, amountCents: p.amountCents, method, paidFrom });
+    }
+    // All or nothing: check every teacher before writing a single payment.
+    const ids = [...new Set(rows.map((r) => r.teacherId))];
+    const found = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM teachers WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).first<{ n: number }>();
+    if (found?.n !== ids.length) return bad(c, "teacher_not_found", 404);
+    await c.env.DB.prepare(
+      `INSERT INTO teacher_payments (id, teacher_id, paid_on, amount_cents, method, paid_from, note, created_by, created_at)
+       SELECT j.value ->> 'id', j.value ->> 'teacherId', ?, j.value ->> 'amountCents', j.value ->> 'method', j.value ->> 'paidFrom', NULL, ?, ?
+       FROM json_each(?) j`,
+    ).bind(date, c.get("user").id, now(), JSON.stringify(rows)).run();
+    return c.json({ ids: rows.map((r) => r.id) });
+  });
+
+  // Undo of a one-tap or batch payment.
+  app.post("/admin/finance/payments/void-batch", admin, async (c) => {
+    const b = await c.req.json<{ ids?: string[] }>();
+    if (!Array.isArray(b.ids) || !b.ids.length || b.ids.length > 30) return bad(c, "not_found", 404);
+    await c.env.DB.prepare("UPDATE teacher_payments SET voided_at = ? WHERE voided_at IS NULL AND id IN (SELECT value FROM json_each(?))")
+      .bind(now(), JSON.stringify(b.ids)).run();
+    return c.json({ ok: true });
+  });
+
   // ---------- income ----------
 
   app.get("/admin/finance/income", admin, async (c) => {

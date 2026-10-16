@@ -19,6 +19,7 @@ import Team from "./Team";
 import { ToastProvider } from "./ui";
 import Privacy from "./Privacy";
 import StaffHome from "./StaffHome";
+import PayrollPage from "./Payroll";
 
 export default function App() {
   const path = window.location.pathname;
@@ -72,6 +73,7 @@ export default function App() {
       return work(<Finance {...props} section={section} />);
     }
     if (path === "/admin/ventas") return work(<Dashboard {...props} />);
+    if (path === "/admin/pagos") return work(<PayrollPage {...props} />);
     if (path.startsWith("/admin")) return work(<Home {...props} />);
   }
   if (staffArea)

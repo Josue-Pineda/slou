@@ -392,7 +392,7 @@ function Teachers({ month }: { month: string }) {
     <>
       <div className="head-actions section-actions">
         <button className="primary" onClick={() => setModal({ kind: "class" })} disabled={!active.length}>Registrar clase</button>
-        <button onClick={() => setModal({ kind: "pay" })} disabled={!active.length}>Registrar pago</button>
+        <a className="button" href="/admin/pagos">Pagar maestras</a>
         <button className="ghost small" onClick={() => setModal({ kind: "teacher" })}>Agregar maestra</button>
         <button onClick={() => setModal({ kind: "schedule" })} disabled={!active.length}>Horario semanal</button>
         <button className="ghost small" onClick={() => setModal({ kind: "tiers" })}>Tarifa por asistencia</button>

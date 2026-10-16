@@ -149,7 +149,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       if (fixed.length && day >= 5) alerts.push({ tone: "warn", text: `Gastos fijos sin registrar este mes: ${fixed.map((f) => f.name).join(", ")}`, href: `/admin/finanzas/gastos?mes=${month}`, action: "Ir a gastos" });
       if (missing.length && day >= 5) alerts.push({ tone: "warn", text: `Sin registrar lo que pagó en el mes pasado: ${missing.map((m) => m.name).join(", ")}`, href: `/admin/finanzas/ingresos?mes=${prev}`, action: "Registrar" });
       const mxn = (cents: number) => (cents / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
-      if (owed.length) alerts.push({ tone: "info", text: `Por pagar a maestras: ${list(owed.map((o) => `${o.name} ${mxn(o.owed)}`), 3)}`, href: `/admin/finanzas/maestras?mes=${month}`, action: "Pagar" });
+      if (owed.length) alerts.push({ tone: "info", text: `Por pagar a maestras: ${list(owed.map((o) => `${o.name} ${mxn(o.owed)}`), 3)}`, href: "/admin/pagos", action: "Pagar" });
       finance = { month, income: money[0].income, expenses: money[0].expenses, result: money[0].income - money[0].expenses, owed: owed.reduce((n, o) => n + o.owed, 0), fixedPending: fixed };
     }
     const rewardsPending = (rewards[0] as { n: number }).n;

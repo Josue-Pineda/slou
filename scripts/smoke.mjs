@@ -343,6 +343,18 @@ check("payment recorded", pay.status === 200, pay.body);
 const roster = (await admin("GET", `/admin/finance/teachers?month=${fm}`)).body;
 const meliRow = roster?.teachers?.find((x) => x.id === meli);
 check("teacher balance: earned − paid", meliRow?.earnedCents === 50000 && meliRow.paidCents === 30000 && meliRow.owedCents === 20000 && meliRow.people === 7 && meliRow.classes === 3, meliRow);
+// ---------- "Pagar maestras" (payroll) ----------
+check("reception cannot open payroll", (await staff("GET", "/admin/finance/payroll")).status === 403);
+const roll = (await admin("GET", "/admin/finance/payroll")).body;
+const meliRoll = roll?.teachers?.find((x) => x.id === meli);
+check("payroll: what she is owed, with the unpaid classes adding up to it", meliRoll?.owedCents === 20000 && meliRoll.unpaid.reduce((n, k) => n + (k.partialCents ?? k.payCents), 0) === 20000 && meliRoll.lastMethod === "transfer" && meliRoll.lastPaidFrom === "SLOU", meliRoll);
+const quick = await admin("POST", "/admin/finance/payments/batch", { payments: [{ teacherId: meli, amountCents: 20000, method: "cash", paidFrom: "SLOU" }] });
+const afterQuick = (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli);
+check("one-tap payment settles her and remembers the method", quick.body?.ids?.length === 1 && afterQuick?.owedCents === 0 && afterQuick.lastMethod === "cash" && afterQuick.unpaid.length === 0, afterQuick);
+await admin("POST", "/admin/finance/payments/void-batch", { ids: quick.body.ids });
+check("'Deshacer' brings the balance back", (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli)?.owedCents === 20000);
+check("a batch with a bad row records nothing", (await admin("POST", "/admin/finance/payments/batch", { payments: [{ teacherId: meli, amountCents: 100, method: "cash", paidFrom: "SLOU" }, { teacherId: "nope", amountCents: 100, method: "cash", paidFrom: "SLOU" }] })).status === 404
+  && (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli)?.owedCents === 20000);
 check("tier table needs a 0 row", (await admin("PUT", "/admin/finance/tiers", { tiers: [{ minPeople: 1, rateCents: 100 }] })).body?.error === "tiers_need_zero");
 
 const inc = await admin("POST", "/admin/finance/income", { sourceId: "src-fitpass", period: fm, amountCents: 144000, visits: 18 });

@@ -108,7 +108,7 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
                 </a>
                 <a className="kpi link-card" href="/admin/finanzas/ingresos"><span className="tag">Ingresos</span><strong>{mxn(d.finance.income)}</strong><span className="muted">Plataformas, mostrador y otros</span></a>
                 <a className="kpi link-card" href="/admin/finanzas/gastos"><span className="tag">Gastos</span><strong>{mxn(d.finance.expenses)}</strong><span className="muted">{d.finance.fixedPending.length ? `${d.finance.fixedPending.length} fijos por pagar` : "Fijos al día"}</span></a>
-                <a className="kpi link-card" href="/admin/finanzas/maestras"><span className="tag">Por pagar a maestras</span><strong>{mxn(d.finance.owed)}</strong><span className="muted">Clases dadas sin pagar</span></a>
+                <a className={d.finance.owed ? "kpi link-card due" : "kpi link-card"} href="/admin/pagos"><span className="tag">Por pagar a maestras</span><strong>{mxn(d.finance.owed)}</strong><span className="muted">{d.finance.owed ? "Toca para pagar" : "Al corriente"}</span></a>
               </div>
             </>
           ) : null}
@@ -116,6 +116,7 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
           <h2 className="tag section-title">Accesos rápidos</h2>
           <div className="quick">
             <a className="button primary" href="/staff">Nueva venta</a>
+            <a className="button primary" href="/admin/pagos">Pagar maestras</a>
             <a className="button" href="/staff/clases">Registrar clases</a>
             <a className="button" href="/admin/finanzas/gastos">Registrar gasto</a>
             <a className="button" href="/admin/finanzas/ingresos">Registrar ingreso</a>

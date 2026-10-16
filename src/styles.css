@@ -548,3 +548,21 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .quick-dates .chip.on { background: var(--ink); color: var(--page); }
 .chip.auto { margin-left: 8px; font-size: 12px; background: var(--soft, #f3ece4); color: var(--muted); vertical-align: middle; }
 .checklist .link.small { margin-right: 4px; }
+/* Pagar maestras */
+.pay-list { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); margin-bottom: 16px; }
+.pay-row { display: flex; flex-direction: column; gap: 10px; }
+.pay-main { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.pay-who h2 { margin: 0 0 2px; font-size: 20px; }
+.pay-amount { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+.pay-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pay-actions .pay-btn { margin-left: auto; min-height: 48px; padding: 0 20px; font-size: 16px; }
+.pay-classes { list-style: none; margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--page); display: grid; gap: 6px; font-size: 14px; }
+.pay-classes li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; }
+.pay-confirm { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.pay-confirm li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.pay-confirm li.total { border-bottom: 0; font-size: 18px; }
+.up-to-date { margin: 0 0 16px; }
+@media (max-width: 600px) { .pay-actions .pay-btn { width: 100%; margin-left: 0; } }
+.pay-row .pay-who h2 { text-transform: none; font-family: inherit; letter-spacing: -0.01em; font-size: 20px; color: var(--ink); }
+.pay-row .small-note { text-align: left; margin: 0; }
+.pay-row .pay-who .link { text-align: left; padding: 0; }
