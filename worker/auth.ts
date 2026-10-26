@@ -75,7 +75,9 @@ export function requireRole(min: Role): MiddlewareHandler<AppEnv> {
 // State-changing requests must come from our own origin. Together with
 // SameSite=Lax cookies this closes cross-site request forgery.
 export const sameOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+  // Google's redirect sign-in posts from accounts.google.com; it carries its own
+  // double-submit CSRF token instead (checked in the route).
+  if (c.req.method !== "GET" && c.req.method !== "HEAD" && !c.req.path.endsWith("/auth/google/redirect")) {
     const origin = c.req.header("Origin");
     if (!origin || origin !== new URL(c.req.url).origin) return c.json({ error: "bad_origin" }, 403);
   }

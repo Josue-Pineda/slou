@@ -31,6 +31,7 @@ export interface Member {
 export interface Config {
   studioName: string;
   googleClientId: string | null;
+  googleRedirect?: boolean;
   devLogin: boolean;
   stampsPerReward: number;
   turnstileSiteKey: string | null;

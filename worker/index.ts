@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { AppEnv } from "./env";
+import { getCookie } from "hono/cookie";
 import { endSession, requireRole, sameOrigin, SESSION_DAYS, startSession, verifyGoogleCredential } from "./auth";
 import { balanceOf, now, randomToken, roleFor, sha256, toSessionUser, upsertGoogleUser, USER_COLUMNS, customerById, customerByPublicId, type UserRow } from "./db";
 import { cleanName, normalizeEmail, normalizePhone } from "./validate";
@@ -50,6 +51,8 @@ app.get("/config", (c) =>
   c.json({
     studioName: c.env.STUDIO_NAME,
     googleClientId: c.env.GOOGLE_CLIENT_ID || null,
+    // Installed app (home screen): sign in by redirect. Needs the redirect URI in the Google OAuth client.
+    googleRedirect: c.env.GOOGLE_LOGIN_REDIRECT === "1",
     devLogin: devLoginEnabled(c),
     stampsPerReward: STAMPS_PER_REWARD,
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? c.env.TURNSTILE_SITE_KEY : null,
@@ -75,6 +78,26 @@ app.post("/auth/google", async (c) => {
     return c.json({ error: "invalid_credential" }, 401);
   }
   return staffLogin(c, profile);
+});
+
+// The same sign-in for the app installed on the iPad: popups don't come back to
+// a home-screen app on iOS, so Google posts the credential here as a form and
+// the browser lands on "/", which opens Negocio or Mostrador by role.
+app.post("/auth/google/redirect", async (c) => {
+  if (!c.env.GOOGLE_CLIENT_ID) return c.redirect("/staff", 303);
+  const form = await c.req.parseBody();
+  const csrf = typeof form.g_csrf_token === "string" ? form.g_csrf_token : "";
+  if (!csrf || csrf !== getCookie(c, "g_csrf_token") || typeof form.credential !== "string") return c.redirect("/staff", 303);
+  let profile;
+  try {
+    profile = await verifyGoogleCredential(form.credential, c.env.GOOGLE_CLIENT_ID);
+  } catch {
+    return c.redirect("/staff", 303);
+  }
+  if ((await roleFor(c.env, profile.email)) === "customer") return c.redirect("/staff", 303);
+  const row = await upsertGoogleUser(c.env, profile);
+  await startSession(c, row.id, SESSION_DAYS.staff);
+  return c.redirect("/", 303);
 });
 
 // Local-only stand-in for the Google button, with the same staff-only rule.

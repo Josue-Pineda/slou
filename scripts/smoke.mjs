@@ -570,6 +570,13 @@ const fu_claim = await register(fu_claimer, { firstName: "Lucía", lastName: `F$
 check("a Fitune contact registering with the same phone and email claims her row", fu_claim.status === 200 && fu_claim.body?.user?.id === fu_lucia.userId, fu_claim.body);
 check("someone else cannot fu_claim it with only the phone", (await register(client(), { firstName: "X", phone: phone(9), email: `otra-${run}@slou.test` })).status === 409);
 
+// ---------- installable app (iPad home screen) ----------
+const ip_manifest = await fetch(`${BASE}/manifest.webmanifest`).then((r) => r.json()).catch(() => null);
+check("web app manifest: standalone, starts at / with the SLOU icons", ip_manifest?.display === "standalone" && ip_manifest.start_url === "/" && ip_manifest.icons?.length >= 3);
+check("home-screen icon is served", (await fetch(`${BASE}/apple-touch-icon.png`)).headers.get("content-type")?.includes("image/png"));
+const ip_redirect = await fetch(`${BASE}/api/auth/google/redirect`, { method: "POST", redirect: "manual", headers: { origin: "https://accounts.google.com", "content-type": "application/x-www-form-urlencoded" }, body: "credential=x&g_csrf_token=a" });
+check("Google redirect sign-in: not blocked by the origin check, but a bad CSRF token signs nobody in", ip_redirect.status === 303 && ip_redirect.headers.get("location")?.endsWith("/staff") && !ip_redirect.headers.get("set-cookie")?.includes("session"), ip_redirect.status);
+
 // Fitune's real CSV downloads: English/Metabase column names, and the contacts report.
 const { toFituneRows: fx_rows } = await import("../src/fitune.ts");
 const fx_att = fx_rows([["Fecha y hora marcada", "Status Type", "Contact", "Email", "Mobile", "Fecha y hora de clase", "Class", "Pricing Option"],

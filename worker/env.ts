@@ -1,6 +1,7 @@
 export interface Env {
   DB: D1Database;
   GOOGLE_CLIENT_ID: string;
+  GOOGLE_LOGIN_REDIRECT?: string;
   ADMIN_EMAILS: string;
   STUDIO_NAME: string;
   DEV_LOGIN?: string;

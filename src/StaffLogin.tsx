@@ -38,8 +38,11 @@ export default function StaffLogin(props: { config: Config; onLogin: () => void;
     if (!config.googleClientId || notice) return;
     loadGoogleScript()
       .then(() => {
+        // On the home-screen app Google's popup can't return to us; use its redirect flow there.
+        const installed = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
         window.google!.accounts.id.initialize({
           client_id: config.googleClientId!,
+          ...(installed && config.googleRedirect ? { ux_mode: "redirect", login_uri: `${location.origin}/api/auth/google/redirect` } : {}),
           callback: async ({ credential }) => {
             try {
               await api("/auth/google", { method: "POST", body: { credential } });

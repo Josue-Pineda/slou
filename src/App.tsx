@@ -56,12 +56,16 @@ export default function App() {
 
   const role = me.user.role;
   // Admins start on Negocio, reception on Mostrador. Only when entering (after
-  // signing in, a bookmark, the home-screen icon), so an admin can still open
-  // the Mostrador tab from inside the app.
+  // signing in, a bookmark, the home-screen icon, whose start_url is "/"), so an
+  // admin can still open the Mostrador tab from inside the app.
   const entering = justLoggedIn.current || !document.referrer || new URL(document.referrer).origin !== location.origin;
   if (role === "admin" && entering && (path === "/" || path === "/staff")) {
     justLoggedIn.current = false;
     location.replace("/admin");
+    return <main className="center muted">Cargando…</main>;
+  }
+  if (role === "staff" && entering && path === "/") {
+    location.replace("/staff");
     return <main className="center muted">Cargando…</main>;
   }
   justLoggedIn.current = false;
