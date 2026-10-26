@@ -17,6 +17,6 @@ Fuente: preferencias del sitio en Fitune (Website y App → Preferencias, `admin
 ## Preferencias de horario en Fitune (base para las reservas de la Fase 2)
 
 - Tipo de horario: vista de calendario. Intervalo: semana. Se muestran todos los días.
-- En cada clase se ve: personal o instructora, ubicación, tipo de actividad y precio. La imagen principal de la actividad no se muestra.
+- En cada clase se ve: personal o instructora, ubicación y tipo de actividad. No se muestran ni la imagen principal de la actividad ni el precio.
 - Filtros disponibles: ubicaciones, tipo de lugar, clases e instructora.
 - Idioma por defecto: español.
