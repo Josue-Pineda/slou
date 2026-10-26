@@ -20,6 +20,7 @@ import { ToastProvider } from "./ui";
 import Privacy from "./Privacy";
 import StaffHome from "./StaffHome";
 import PayrollPage from "./Payroll";
+import SchedulePage from "./ScheduleBoard";
 import Messages from "./Messages";
 
 export default function App() {
@@ -90,6 +91,7 @@ export default function App() {
       return work(<Finance {...props} section={section} />);
     }
     if (path === "/admin/ventas") return work(<Dashboard {...props} />);
+    if (path === "/admin/horario") return work(<SchedulePage {...props} />);
     if (path === "/admin/pagos") return work(<PayrollPage {...props} />);
     if (path.startsWith("/admin")) return work(<Home {...props} />);
   }

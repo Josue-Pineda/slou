@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ScheduleBoard } from "./ScheduleBoard";
 import { api, errorText, mxn, pesos, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
 import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
@@ -8,12 +7,7 @@ import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar 
 // share one month: Resumen (income statement), Maestras, Ingresos, Gastos.
 
 type Section = "resumen" | "maestras" | "ingresos" | "gastos";
-const SECTIONS: { key: Section; label: string; href: string }[] = [
-  { key: "resumen", label: "Resumen", href: "/admin/finanzas" },
-  { key: "maestras", label: "Maestras", href: "/admin/finanzas/maestras" },
-  { key: "ingresos", label: "Ingresos", href: "/admin/finanzas/ingresos" },
-  { key: "gastos", label: "Gastos", href: "/admin/finanzas/gastos" },
-];
+const TITLE: Record<Section, string> = { resumen: "Resumen del mes", maestras: "Nómina del mes", ingresos: "Ingresos", gastos: "Gastos" };
 
 const todayLocal = () => new Date().toLocaleDateString("en-CA");
 const shift = (m: string, by: number) => {
@@ -103,18 +97,13 @@ export default function Finance({ user, onLogout, section }: { user: User; onLog
     <main className="work">
       <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
       <div className="page-head">
-        <h1>Finanzas</h1>
+        <h1>{TITLE[section]}</h1>
         <div className="month-pick" aria-label="Mes">
           <button className="small ghost" onClick={() => setMonth(shift(month, -1))} aria-label="Mes anterior">‹</button>
           <strong>{Cap(monthName(month))}</strong>
           <button className="small ghost" onClick={() => setMonth(shift(month, 1))} aria-label="Mes siguiente" disabled={isCurrent}>›</button>
         </div>
       </div>
-      <nav className="subtabs" aria-label="Finanzas">
-        {SECTIONS.map((s) => (
-          <a key={s.key} href={`${s.href}?mes=${month}`} className={s.key === section ? "chip on" : "chip"} aria-current={s.key === section ? "page" : undefined}>{s.label}</a>
-        ))}
-      </nav>
       {section === "resumen" ? <Summary month={month} /> : null}
       {section === "maestras" ? <Teachers month={month} /> : null}
       {section === "ingresos" ? <Income month={month} /> : null}
@@ -395,10 +384,9 @@ function Teachers({ month }: { month: string }) {
         <button className="primary" onClick={() => setModal({ kind: "class" })} disabled={!active.length}>Registrar clase</button>
         <a className="button" href="/admin/pagos">Pagar maestras</a>
         <button className="ghost small" onClick={() => setModal({ kind: "teacher" })}>Agregar maestra</button>
-        <button onClick={() => setModal({ kind: "schedule" })} disabled={!active.length}>Horario semanal</button>
+        <a className="button" href="/admin/horario">Horario semanal</a>
         <button className="ghost small" onClick={() => setModal({ kind: "tiers" })}>Tarifa por asistencia</button>
       </div>
-      {modal?.kind === "schedule" ? <ScheduleBoard teachers={active} onClose={() => setModal(null)} /> : null}
 
       <div className="kpis">
         <div className="kpi feature"><span className="tag">Pagado a maestras en {monthName(month, { month: "long" })}</span><strong>{money(totals.paid)}</strong><span className="muted">{totals.classes} clases registradas</span></div>

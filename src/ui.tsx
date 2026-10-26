@@ -46,18 +46,11 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 export const Loading = ({ text = "Cargando…" }: { text?: string }) => <p className="loading muted">{text}</p>;
 
 // ---------- work-area chrome (reception & admin) ----------
-// Two levels: a few groups (bottom bar on iPad and phone, top on a computer)
-// and the screens of the current group as tabs.
-type GroupKey = "mostrador" | "tienda" | "negocio";
-export interface NavItem { href: string; label: string; group: GroupKey }
+// A side menu grouped by section, like Fitune: fixed on a computer and an iPad
+// in landscape, a drawer behind ☰ on narrower screens.
+export interface NavItem { href: string; label: string; section: string }
 
-const GROUPS: { key: GroupKey; label: string; icon: ReactNode }[] = [
-  { key: "mostrador", label: "Mostrador", icon: <path d="M6 8h12l-1.2 11.2a2 2 0 0 1-2 1.8H9.2a2 2 0 0 1-2-1.8L6 8Zm1-3h10M9 5l1-2h4l1 2" /> },
-  { key: "tienda", label: "Tienda", icon: <path d="M5 8h14l-1 12H6L5 8Zm4 0V6a3 3 0 0 1 6 0v2" /> },
-  { key: "negocio", label: "Negocio", icon: <path d="M4 20V10m6 10V4m6 16v-7m4 7H2" /> },
-];
-
-// The tab that owns the current page: exact match or the longest prefix.
+// The item that owns the current page: exact match or the longest prefix.
 function activeItem(nav: NavItem[]) {
   const here = location.pathname.replace(/\/$/, "") || "/";
   return nav.filter((n) => here === n.href || here.startsWith(`${n.href}/`)).sort((a, b) => b.href.length - a.href.length)[0];
@@ -65,64 +58,72 @@ function activeItem(nav: NavItem[]) {
 
 export function WorkBar({ title, user, nav, onLogout }: { title: string; user: string; nav: NavItem[]; onLogout?: () => void }) {
   const current = activeItem(nav);
-  const group = current?.group ?? "mostrador";
-  const groups = GROUPS.filter((g) => nav.some((n) => n.group === g.key));
-  const items = nav.filter((n) => n.group === group);
+  const [open, setOpen] = useState(false);
   const home = nav.some((n) => n.href === "/admin") ? "/admin" : "/staff";
-  const firstOf = (g: GroupKey) => nav.find((n) => n.group === g)!.href;
+  const sections = [...new Set(nav.map((n) => n.section))];
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
   return (
     <>
-      <header className="workbar">
-        <div className="workbar-top">
-          <a href={home} className="workbar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
-          <nav className="groups-top" aria-label="Áreas">
-            {groups.map((g) => (
-              <a key={g.key} href={firstOf(g.key)} className={g.key === group ? "on" : ""} aria-current={g.key === group ? "true" : undefined}>{g.label}</a>
-            ))}
-          </nav>
+      <header className="topbar">
+        <button className="menu-btn" aria-label="Abrir menú" aria-expanded={open} onClick={() => setOpen(true)}>☰</button>
+        <a href={home} className="workbar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
+        <span className="topbar-here">{current?.label ?? ""}</span>
+      </header>
+      {open ? <div className="sidebar-scrim" onClick={() => setOpen(false)} /> : null}
+      <aside className={open ? "sidebar open" : "sidebar"} aria-label="Menú">
+        <a href={home} className="sidebar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
+        <nav className="sidebar-nav">
+          {sections.map((sec) => (
+            <div key={sec || "top"} className="side-section">
+              {sec ? <span className="side-title">{sec}</span> : null}
+              {nav.filter((n) => n.section === sec).map((n) => (
+                <a key={n.href} href={n.href} className={current?.href === n.href ? "side-link on" : "side-link"} aria-current={current?.href === n.href ? "page" : undefined}>{n.label}</a>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="sidebar-foot">
           <span className="tag who">{title} · {user}</span>
           {onLogout ? <button className="link" onClick={onLogout}>Salir</button> : null}
         </div>
-        <nav className="tabs" aria-label="Secciones">
-          {items.map((n) => (
-            <a key={n.href} href={n.href} className={current?.href === n.href ? "tab on" : "tab"} aria-current={current?.href === n.href ? "page" : undefined}>
-              {n.label}
-            </a>
-          ))}
-        </nav>
-      </header>
-      {groups.length > 1 ? (
-        <nav className="bottombar" aria-label="Áreas">
-          {groups.map((g) => (
-            <a key={g.key} href={firstOf(g.key)} className={g.key === group ? "on" : ""} aria-current={g.key === group ? "true" : undefined}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">{g.icon}</svg>
-              <span>{g.label}</span>
-            </a>
-          ))}
-        </nav>
-      ) : null}
+      </aside>
     </>
   );
 }
 
+// One place per screen. Nómina holds everything about paying teachers (week,
+// month and timetable); its totals feed Finanzas as "Sueldos".
 export const staffNav = (isAdmin: boolean): NavItem[] => [
-  { href: "/staff", label: "Nueva venta", group: "mostrador" },
-  { href: "/staff/clases", label: "Clases", group: "mostrador" },
-  { href: "/staff/hoy", label: "Ventas de hoy", group: "mostrador" },
-  { href: isAdmin ? "/admin/clientas" : "/staff/clientas", label: "Clientas", group: "mostrador" },
-  { href: "/staff/mensajes", label: "Seguimiento", group: "mostrador" },
-  { href: "/staff/productos", label: "Productos", group: "tienda" },
-  { href: "/staff/inventario", label: "Inventario", group: "tienda" },
-  { href: "/staff/reportes", label: "Reportes", group: "tienda" },
+  ...(isAdmin ? [{ href: "/admin", label: "Inicio", section: "" }] : []),
+  { href: "/staff", label: "Nueva venta", section: "Mostrador" },
+  { href: "/staff/hoy", label: "Ventas del día", section: "Mostrador" },
+  { href: "/staff/clases", label: "Registrar clases", section: "Mostrador" },
+  { href: isAdmin ? "/admin/clientas" : "/staff/clientas", label: "Clientas", section: "Clientas" },
+  { href: "/staff/mensajes", label: "Seguimiento", section: "Clientas" },
   ...(isAdmin
-    ? ([
-        { href: "/admin", label: "Inicio", group: "negocio" },
-        { href: "/admin/pagos", label: "Pagar maestras", group: "negocio" },
-        { href: "/admin/finanzas", label: "Finanzas", group: "negocio" },
-        { href: "/admin/ventas", label: "Estadísticas", group: "negocio" },
-        { href: "/admin/equipo", label: "Equipo", group: "negocio" },
-      ] as NavItem[])
+    ? [
+        { href: "/admin/pagos", label: "Pago semanal", section: "Nómina" },
+        { href: "/admin/finanzas/maestras", label: "Mes por maestra", section: "Nómina" },
+        { href: "/admin/horario", label: "Horario semanal", section: "Nómina" },
+      ]
     : []),
+  { href: "/staff/productos", label: "Productos y paquetes", section: "Tienda" },
+  { href: "/staff/inventario", label: "Inventario", section: "Tienda" },
+  ...(isAdmin
+    ? [
+        { href: "/admin/finanzas", label: "Resumen del mes", section: "Finanzas" },
+        { href: "/admin/finanzas/ingresos", label: "Ingresos", section: "Finanzas" },
+        { href: "/admin/finanzas/gastos", label: "Gastos", section: "Finanzas" },
+        { href: "/admin/ventas", label: "Estadísticas", section: "Reportes" },
+      ]
+    : []),
+  { href: "/staff/reportes", label: "Reporte de tienda", section: "Reportes" },
+  ...(isAdmin ? [{ href: "/admin/equipo", label: "Equipo", section: "Ajustes" }] : []),
 ];
 
 // ---------- debounced search with explicit states ----------

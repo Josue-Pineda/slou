@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, errorText } from "./api";
-import { Loading, useToast } from "./ui";
+import { Loading, staffNav, useToast, WorkBar } from "./ui";
+import type { User } from "./api";
 
 // The weekly timetable as a board, for admins. Drag a class to another day or
 // hour, drop a teacher on a class to give it to her, drop a teacher on an empty
@@ -20,7 +21,7 @@ const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX
 const ampm = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}${t.slice(2) === ":00" ? "" : t.slice(2)} ${h < 12 ? "am" : "pm"}`; };
 const liveOn = (s: Slot, d: string) => (!s.startsOn || s.startsOn <= d) && (!s.endsOn || s.endsOn >= d);
 
-export function ScheduleBoard({ teachers, onClose }: { teachers: TeacherLite[]; onClose: () => void }) {
+export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
   const toast = useToast();
   const [data, setData] = useState<{ slots: Slot[]; clients: Client[] } | null>(null);
   const [from, setFrom] = useState(today());
@@ -101,11 +102,10 @@ export function ScheduleBoard({ teachers, onClose }: { teachers: TeacherLite[]; 
   return (
     <section className="panel schedule-board" aria-label="Horario semanal">
       <div className="board-head">
-        <h2>Horario semanal</h2>
+        <h1>Horario semanal</h1>
         <label className="board-from"><span className="tag">Ver y cambiar a partir de</span>
           <input type="date" min={today()} value={from} onChange={(e) => setFrom(e.target.value || today())} />
         </label>
-        <button className="small" onClick={onClose}>Cerrar</button>
       </div>
       <p className="muted hint">
         Arrastra una clase a otro día u hora · suelta una maestra sobre una clase para dársela o sobre una hora vacía para agregar · arrastra a 🗑 para quitar.
@@ -158,5 +158,19 @@ export function ScheduleBoard({ teachers, onClose }: { teachers: TeacherLite[]; 
       )}
       {picked ? <p className="board-picked">{picked.kind === "slot" ? "Clase seleccionada: toca otra hora para moverla o 🗑 para quitarla." : `${nameOf(picked.id)} seleccionada: toca una clase para dársela o una hora vacía para agregarle clase.`} <button className="link" onClick={() => setPicked(null)}>Cancelar</button></p> : null}
     </section>
+  );
+}
+
+// Nómina → Horario semanal: the board on its own page.
+export default function SchedulePage({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const [teachers, setTeachers] = useState<TeacherLite[] | null>(null);
+  useEffect(() => {
+    api<{ teachers: (TeacherLite & { active: boolean })[] }>("/admin/finance/teachers").then((r) => setTeachers(r.teachers.filter((t) => t.active))).catch(() => setTeachers([]));
+  }, []);
+  return (
+    <main className="work">
+      <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
+      {teachers ? <ScheduleBoard teachers={teachers} /> : <Loading />}
+    </main>
   );
 }

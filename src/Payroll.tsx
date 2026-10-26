@@ -21,6 +21,9 @@ interface Board { today: string; week: { start: string; end: string; days: strin
 const METHOD: Record<Method, string> = { transfer: "Transferencia", cash: "Efectivo" };
 const hour = (t: string | null) => (t ? new Date(`2000-01-01T${t}:00`).toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" }) : "Sin hora");
 const persons = (n: number) => `${n} ${n === 1 ? "persona" : "personas"}`;
+// How full the class was: 6 beds in the studio.
+const BEDS = 6;
+const filled = (n: number) => `${n}/${BEDS}${n >= BEDS ? " · llena" : n === 0 ? " · vacía" : ""}`;
 // "0 personas → $100 · 1 o más → $200"
 const tierText = (tiers: Board["tiers"]) =>
   tiers.map((t, i) => {
@@ -31,10 +34,10 @@ const tierText = (tiers: Board["tiers"]) =>
 // Why a class pays what it pays.
 const why = (r: Row, k: Item) =>
   k.cancelled ? "cancelada"
-  : r.partner ? (k.people != null ? persons(k.people) : "socia")
+  : r.partner ? (k.people != null ? filled(k.people) : "socia")
   : r.scheme === "weekly_fixed" ? (k.payCents ? "sueldo de la semana" : "incluida en el sueldo")
-  : r.scheme === "per_class_flat" ? `${k.people != null ? `${persons(k.people)} · ` : ""}tarifa fija`
-  : k.people != null ? persons(k.people) : "";
+  : r.scheme === "per_class_flat" ? `${k.people != null ? `${filled(k.people)} · ` : ""}tarifa fija`
+  : k.people != null ? filled(k.people) : "";
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" });
 const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
 const shift = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -87,7 +90,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
       <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
       <div className="page-head">
         <div>
-          <h1>Pagar maestras</h1>
+          <h1>Nómina semanal</h1>
           {d ? <p className="muted">Se paga al cierre de cada semana (lunes a domingo){d.tiers.length ? <> · Tabulador: {tierText(d.tiers)}</> : null}</p> : null}
         </div>
         {d ? (

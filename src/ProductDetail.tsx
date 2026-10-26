@@ -31,7 +31,7 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
   const toast = useToast();
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [edit, setEdit] = useState<{ category: string; name: string; group: string; price: string; cost: string; grantStamps?: boolean } | null>(null);
+  const [edit, setEdit] = useState<{ category: string; name: string; group: string; price: string; cost: string; grantStamps?: boolean; credits?: string; days?: string } | null>(null);
   const [stock, setStock] = useState<{ kind: "restock" | "adjust"; qty: string; note: string } | null>(null);
   const [tab, setTab] = useState<"moves" | "changes">("moves");
 
@@ -56,6 +56,7 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
           group: edit.category === "smoothie" ? undefined : edit.group || null,
           priceCents: pesos(edit.price),
           costCents: edit.cost.trim() ? pesos(edit.cost) : null,
+          ...(d.product.package ? { package: { credits: edit.credits?.trim() ? Number(edit.credits) : null, days: Number(edit.days) } } : {}),
         },
       });
       toast(r.stampsGranted ? `Cambios guardados · ${r.stampsGranted} ${r.stampsGranted === 1 ? "sello entregado" : "sellos entregados"} a quienes lo compraron` : "Cambios guardados");
@@ -104,7 +105,7 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
               <h1>{p.name}</h1>
             </div>
             <div className="head-actions">
-              <button onClick={() => setEdit(edit ? null : { category: p.category, name: p.name, group: p.category === "smoothie" ? "" : p.group, price: String(p.priceCents / 100), cost: p.costCents != null ? String(p.costCents / 100) : "" })}>Editar</button>
+              <button onClick={() => setEdit(edit ? null : { category: p.category, name: p.name, group: p.category === "smoothie" ? "" : p.group, price: String(p.priceCents / 100), cost: p.costCents != null ? String(p.costCents / 100) : "", credits: p.package?.credits != null ? String(p.package.credits) : "", days: p.package ? String(p.package.days) : "" })}>Editar</button>
               {p.trackStock ? <button onClick={() => setStock({ kind: "restock", qty: "", note: "" })}>Registrar entrada</button> : null}
               {p.trackStock ? <button onClick={() => setStock({ kind: "adjust", qty: "", note: "" })}>Ajustar conteo</button> : null}
               <button className="link" onClick={toggle}>{p.active ? "Ocultar de ventas" : "Mostrar en ventas"}</button>
@@ -113,7 +114,7 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
 
           {edit ? (
             <form className="panel product-form" onSubmit={save}>
-              {d.everSold && user.role !== "admin" ? (
+              {p.package ? null : d.everSold && user.role !== "admin" ? (
                 <p className="muted hint">Tipo: <strong>{KIND_LABEL[p.category]}</strong>. Ya tiene ventas; si el tipo está mal, pide a administración que lo corrija.</p>
               ) : (
                 <div className="seg kind" role="radiogroup" aria-label="Tipo de producto">
@@ -141,8 +142,14 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
                 {edit.category !== "smoothie" ? <label><span className="tag">Grupo</span><input value={edit.group} onChange={(e) => setEdit({ ...edit, group: e.target.value })} /></label> : null}
                 <label><span className="tag">Precio de venta</span><input required inputMode="decimal" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} /></label>
                 <label><span className="tag">Costo</span><input inputMode="decimal" placeholder="Opcional" value={edit.cost} onChange={(e) => setEdit({ ...edit, cost: e.target.value })} /></label>
+                {p.package ? (
+                  <>
+                    <label><span className="tag">Clases <span className="muted">(vacío = ilimitado)</span></span><input inputMode="numeric" placeholder="Ilimitado" value={edit.credits ?? ""} onChange={(e) => setEdit({ ...edit, credits: e.target.value })} /></label>
+                    <label><span className="tag">Vigencia en días</span><input required inputMode="numeric" value={edit.days ?? ""} onChange={(e) => setEdit({ ...edit, days: e.target.value })} /></label>
+                  </>
+                ) : null}
               </div>
-              <p className="muted hint">Las ventas ya hechas conservan el precio con el que se cobraron. El cambio queda en el historial con tu nombre.</p>
+              <p className="muted hint">Las ventas ya hechas conservan el precio{p.package ? ", las clases y la vigencia" : ""} con el que se cobraron. El cambio queda en el historial con tu nombre.</p>
               <div className="head-actions"><button type="submit" className="primary">Guardar</button><button type="button" className="link" onClick={() => setEdit(null)}>Cancelar</button></div>
             </form>
           ) : null}
