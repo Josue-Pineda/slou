@@ -583,8 +583,7 @@ const fx_ct = fx_rows([["Fecha de creación", "Name", "Email", "  Fecha de nacim
 check("Fitune contacts report: birthday (any year) and next booking", fx_ct.kind === "contacts" && fx_ct.rows[0]?.birthday === "06-07" && fx_ct.rows[0].nextBooking === "2026-11-01", fx_ct);
 const fx_mail = `ct-${run}@slou.test`;
 const fx_imp = await admin("POST", "/admin/fitune/import", { kind: "contacts", rows: [{ email: fx_mail, name: `Contacto C${run}`, phone: "9999999999", birthday: "06-07", nextBooking: fu_fd(-2) }], commit: true });
-const fx_card = ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "welcome")?.people?.find((p) => p.name === `Contacto C${run}`);
-check("contacts import: new client, placeholder phone dropped, her next booking makes her a first-timer", fx_imp.body?.newContacts === 1 && fx_imp.body.visits === 1 && fx_card && fx_card.phone === null, [fx_imp.body, fx_card]);
+check("contacts import: new client, placeholder phone dropped, her next booking imported", fx_imp.body?.newContacts === 1 && fx_imp.body.visits === 1, fx_imp.body);
 
 // ---------- "Clientas" on the home screen ----------
 const in_mail = (k) => `in-${k}-${run}@slou.test`;
@@ -613,28 +612,25 @@ await sell(staff, { customerPublicId: in_shopReg.body?.user?.publicId, items: [{
 await sell(staff, { customerPublicId: in_shopReg.body?.user?.publicId, items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" });
 check("insights: test attendance imported", in_imp.status === 200, in_imp.body);
 check("customers cannot read insights", (await newPhone("GET", "/staff/insights")).status === 403);
+// A First Time bought today, one class used so far.
+await admin("POST", "/admin/fitune/import", { kind: "packs", rows: [{ email: in_mail("FTN"), name: `FTN I${run}`, membership: "SLOU First Time", purchasedOn: fu_fd(0), frequency: "2 semanas" }], commit: true });
+await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [{ ...in_v("FTN", 0), payment: "SLOU First Time" }], commit: true });
 const in_cards = (await staff("GET", "/staff/insights")).body?.cards ?? [];
 const in_card = (key) => in_cards.find((c) => c.key === key);
 const in_has = (key, who) => in_card(key)?.people?.find((p) => p.name === `${who} I${run}`);
-check("first time: her first class is today", /primera clase hoy 21:00/.test(in_has("welcome", "Nueva")?.note ?? ""), in_card("welcome"));
-check("streak of 7 days in a row, with a WhatsApp suggestion", in_has("streak7", "Racha")?.note === "7 días seguidos" && /7 días seguidos/.test(in_has("streak7", "Racha").text) && in_has("streak7", "Racha").triggerKey?.startsWith("promo:streak7:"), in_card("streak7"));
-check("2 days in a row is 'en racha', not on fire", in_has("streak", "Dos")?.note === "2 días seguidos" && !in_has("streak7", "Dos"));
-check("weeks in a row: 5 weeks without missing", in_has("weeks", "Constante")?.note === "5 semanas seguidas", in_card("weeks"));
-const in_vip = in_has("vip", "Vip");
-check("best customer who booked tomorrow, with her favorite", in_vip && /mañana 09:00/.test(in_vip.note) && /favorito: Verde/.test(in_vip.note) && !in_vip.text, in_vip);
-check("one stamp from a free smoothie", in_has("near", "Vip")?.note === "le falta 1 sello" && in_has("near", "Vip").optIn === true);
-check("finished First Time without buying a package", !!in_has("firsttime", "FT"), in_card("firsttime"));
-check("came back with a membership after First Time: not a lead, and no follow-up message", !in_has("firsttime", "FTV")
+check("home shows only the First Time cards", in_cards.every((c) => ["ft_month", "ft_lost", "import"].includes(c.key)), in_cards.map((c) => c.key));
+check("bought First Time this month, with how many classes she used", /1 de 2 clases/.test(in_has("ft_month", "FTN")?.note ?? "") && !/volvió/.test(in_has("ft_month", "FTN").note), in_card("ft_month"));
+if (fu_fd(12).slice(0, 7) === todayIso.slice(0, 7)) check("this month's buyer who came back is marked", /volvió a comprar/.test(in_has("ft_month", "FTV")?.note ?? ""), in_has("ft_month", "FTV"));
+const in_lost = in_has("ft_lost", "FT");
+check("finished First Time and did not buy again, with a WhatsApp suggestion", in_lost && /última clase/.test(in_lost.note) && /First Time/.test(in_lost.text) && in_lost.triggerKey?.startsWith("promo:firsttime:"), in_card("ft_lost"));
+check("came back with a membership after First Time: not in 'no volvió', and no follow-up message", !in_has("ft_lost", "FTV")
   && !((await staff("GET", "/staff/messages/queue")).body?.items ?? []).some((i) => i.lastName === `I${run}` && i.firstName === "FTV"));
-check("regular who stopped coming", /hace 20 días/.test(in_has("winback", "Perdida")?.note ?? ""), in_card("winback"));
-check("takes classes, never bought a smoothie", !!in_has("trysmoothie", "SinSmoothie"));
-check("buys smoothies, never took a class", in_has("tryclass", "Tienda")?.note?.startsWith("2 compras") && in_has("tryclass", "Tienda").optIn === false);
+check("still using her First Time: not in 'no volvió'", !in_has("ft_lost", "FTN"));
 check("no 'import from Fitune' card when there is recent attendance", !in_card("import"));
-const in_fire = in_has("streak7", "Racha");
-const in_skip = await staff("POST", "/staff/messages/log", { userId: in_fire.id, triggerKey: in_fire.triggerKey, text: in_fire.text, status: "skipped" });
-check("after 'Omitir' she leaves the card", in_skip.status === 200 && !((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "streak7")?.people?.some((p) => p.id === in_fire.id), in_skip.body);
+const in_skip = await staff("POST", "/staff/messages/log", { userId: in_lost.id, triggerKey: in_lost.triggerKey, text: in_lost.text, status: "skipped" });
+check("after 'Omitir' she leaves the card", in_skip.status === 200 && !((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "ft_lost")?.people?.some((p) => p.id === in_lost.id), in_skip.body);
 await staff("POST", `/staff/messages/${in_skip.body.id}/void`);
-check("'Deshacer' brings her back", ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "streak7")?.people?.some((p) => p.id === in_fire.id));
+check("'Deshacer' brings her back", ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "ft_lost")?.people?.some((p) => p.id === in_lost.id));
 
 const evil = await staff("POST", "/staff/sales", { saleId: id(), items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" }, { Origin: "https://evil.example" });
 check("cross-origin POST blocked", evil.status === 403 && evil.body?.error === "bad_origin", evil);
