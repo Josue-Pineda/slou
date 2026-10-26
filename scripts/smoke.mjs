@@ -347,14 +347,20 @@ check("teacher balance: earned − paid", meliRow?.earnedCents === 50000 && meli
 check("reception cannot open payroll", (await staff("GET", "/admin/finance/payroll")).status === 403);
 const roll = (await admin("GET", "/admin/finance/payroll")).body;
 const meliRoll = roll?.teachers?.find((x) => x.id === meli);
-check("payroll: what she is owed, with the unpaid classes adding up to it", meliRoll?.owedCents === 20000 && meliRoll.unpaid.reduce((n, k) => n + (k.partialCents ?? k.payCents), 0) === 20000 && meliRoll.lastMethod === "transfer" && meliRoll.lastPaidFrom === "SLOU", meliRoll);
+check("payroll is a Mon–Sun board with every active teacher", roll?.week?.days?.length === 7 && new Date(`${roll.week.start}T12:00:00Z`).getUTCDay() === 1 && meliRoll?.days?.length === 7 && roll.teachers.some((x) => x.id === sof), roll?.week);
+check("payroll: this week has nothing of hers, the old month shows as owed from before", meliRoll?.weekCents === 0 && meliRoll.pendingCents === 0 && meliRoll.earlierCents === 20000 && meliRoll.lastMethod === "transfer" && meliRoll.lastPaidFrom === "SLOU", meliRoll);
+const oldWeek = (await admin("GET", `/admin/finance/payroll?week=${dayIn(12)}`)).body?.teachers?.find((x) => x.id === meli);
+check("a past week: payments cover the oldest classes first, so her last class is what is left", oldWeek?.pendingCents === 20000 && oldWeek.paidCents === oldWeek.weekCents - 20000 && oldWeek.days.reduce((n, x) => n + x.cents, 0) === oldWeek.weekCents, oldWeek);
 const quick = await admin("POST", "/admin/finance/payments/batch", { payments: [{ teacherId: meli, amountCents: 20000, method: "cash", paidFrom: "SLOU" }] });
 const afterQuick = (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli);
-check("one-tap payment settles her and remembers the method", quick.body?.ids?.length === 1 && afterQuick?.owedCents === 0 && afterQuick.lastMethod === "cash" && afterQuick.unpaid.length === 0, afterQuick);
+const oldWeekPaid = (await admin("GET", `/admin/finance/payroll?week=${dayIn(12)}`)).body?.teachers?.find((x) => x.id === meli);
+check("one-tap payment settles her and remembers the method", quick.body?.ids?.length === 1 && afterQuick?.earlierCents === 0 && afterQuick.lastMethod === "cash" && oldWeekPaid?.pendingCents === 0, [afterQuick, oldWeekPaid]);
+check("the payment is tagged with its week", (await admin("GET", "/admin/finance/payroll")).body?.recent?.find((x) => x.id === quick.body.ids[0])?.weekStart === roll.week.start);
 await admin("POST", "/admin/finance/payments/void-batch", { ids: quick.body.ids });
-check("'Deshacer' brings the balance back", (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli)?.owedCents === 20000);
+check("'Deshacer' brings the balance back", (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli)?.earlierCents === 20000);
 check("a batch with a bad row records nothing", (await admin("POST", "/admin/finance/payments/batch", { payments: [{ teacherId: meli, amountCents: 100, method: "cash", paidFrom: "SLOU" }, { teacherId: "nope", amountCents: 100, method: "cash", paidFrom: "SLOU" }] })).status === 404
-  && (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli)?.owedCents === 20000);
+  && (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli)?.earlierCents === 20000);
+check("at most 6 people per class (6 beds)", (await teach(meli, dayIn(14), 7)).body?.error === "invalid_people");
 check("tier table needs a 0 row", (await admin("PUT", "/admin/finance/tiers", { tiers: [{ minPeople: 1, rateCents: 100 }] })).body?.error === "tiers_need_zero");
 
 const inc = await admin("POST", "/admin/finance/income", { sourceId: "src-fitpass", period: fm, amountCents: 144000, visits: 18 });
@@ -431,11 +437,13 @@ const slot = dayView.body?.slots?.find((x) => x.teacherId === meli && x.time ===
 check("reception sees today's slot, unrecorded", slot && slot.classId === null, dayView.body?.slots?.slice(0, 3));
 const homeBefore = await staff("GET", "/staff/home");
 check("home flags the slot as overdue for reception, with no finance block", homeBefore.body?.classes?.overdue >= 1 && homeBefore.body.finance === null && homeBefore.body.alerts.some((a) => a.href === "/staff/clases"), homeBefore.body);
+const todayCell = (r) => r?.days?.find((x) => x.date === todayIso);
 const rollBefore = (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli);
-check("payroll 'Hoy': today's slot shows as not given yet, nothing owed for today", rollBefore?.todayClasses?.some((k) => k.time === slotTime && k.classId === null) && rollBefore.todayCents === 0 && rollBefore.previousCents === 20000, rollBefore);
+check("payroll board: today's slot counts as still to give, nothing earned yet", todayCell(rollBefore)?.upcoming >= 1 && todayCell(rollBefore).cents === 0 && rollBefore.earlierCents === 20000, rollBefore);
 const rec1 = await staff("POST", "/staff/classes", { scheduleId: slot.slotId, teacherId: meli, date: todayIso, people: 3 });
 const rollAfter = (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli);
-check("payroll 'Hoy': once recorded, today's pay is apart from previous days", rollAfter?.todayClasses?.find((k) => k.time === slotTime)?.people === 3 && rollAfter.todayCents === 20000 && rollAfter.previousCents === 20000 && rollAfter.owedCents === 40000, rollAfter);
+check("payroll board: once recorded, today adds to the week, apart from earlier weeks", todayCell(rollAfter)?.cents === 20000 && todayCell(rollAfter).people === 3 && todayCell(rollAfter).upcoming === todayCell(rollBefore).upcoming - 1
+  && rollAfter.weekCents === 20000 && rollAfter.pendingCents === 20000 && rollAfter.earlierCents === 20000, rollAfter);
 check("reception records a class without seeing its pay", rec1.status === 200 && rec1.body?.id && !("payCents" in rec1.body), rec1.body);
 check("the same slot cannot be recorded twice", (await staff("POST", "/staff/classes", { scheduleId: slot.slotId, teacherId: meli, date: todayIso, people: 3 })).body?.error === "class_already_recorded");
 const after = (await staff("GET", "/staff/classes/day")).body?.slots?.find((x) => x.slotId === slot.slotId);
@@ -443,6 +451,32 @@ check("the slot shows as recorded with its head count", after?.classId === rec1.
 check("reception can undo its own class", (await staff("POST", `/staff/classes/${rec1.body.id}/void`)).status === 200 && (await staff("POST", `/staff/classes/${rec1.body.id}/restore`)).status === 200);
 const adminHome = await admin("GET", "/staff/home");
 check("admin home carries the month and pending alerts", adminHome.body?.finance && typeof adminHome.body.finance.result === "number" && Array.isArray(adminHome.body.alerts), adminHome.body?.finance);
+const tomorrowIso = new Date(Date.parse(`${todayIso}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+check("a class cannot be recorded ahead of its day", (await staff("POST", "/staff/classes", { teacherId: meli, date: tomorrowIso, time: "09:00", people: 2 })).body?.error === "future_class");
+const tmSlot = (await staff("GET", `/staff/classes/day?date=${tomorrowIso}`)).body?.slots?.find((x) => x.slotId && x.regularTeacherId === meli && x.time === slotTime);
+const swap = await staff("PUT", "/staff/classes/day/teachers", { date: tomorrowIso, changes: [{ scheduleId: tmSlot?.slotId, teacherId: sof }] });
+const tmAfter = (await staff("GET", `/staff/classes/day?date=${tomorrowIso}`)).body?.slots?.find((x) => x.slotId === tmSlot?.slotId);
+check("'Guardar' keeps the teacher change for that day", swap.status === 200 && tmAfter?.teacherId === sof && tmAfter.regularTeacherId === meli, [swap.body, tmAfter]);
+const sofWeek = (await admin("GET", `/admin/finance/payroll?week=${tomorrowIso}`)).body?.teachers?.find((x) => x.id === sof);
+check("the substitute's board counts that class as hers", sofWeek?.days?.find((x) => x.date === tomorrowIso)?.upcoming >= 1, sofWeek?.days);
+check("the change is only for that day", (await staff("GET", `/staff/classes/day?date=${new Date(Date.parse(`${todayIso}T12:00:00Z`) + 8 * 86_400_000).toISOString().slice(0, 10)}`)).body?.slots?.find((x) => x.slotId === tmSlot?.slotId)?.teacherId === meli);
+await staff("PUT", "/staff/classes/day/teachers", { date: tomorrowIso, changes: [{ scheduleId: tmSlot?.slotId, teacherId: meli }] });
+check("choosing her regular teacher again undoes the change", (await staff("GET", `/staff/classes/day?date=${tomorrowIso}`)).body?.slots?.find((x) => x.slotId === tmSlot?.slotId)?.teacherId === meli);
+check("a teacher change to an unknown teacher saves nothing", (await staff("PUT", "/staff/classes/day/teachers", { date: tomorrowIso, changes: [{ scheduleId: tmSlot?.slotId, teacherId: "nope" }] })).status >= 400);
+const ex = await staff("POST", "/staff/classes/extra", { date: todayIso, time: "21:15", teacherId: sof });
+const exSlot = (await staff("GET", "/staff/classes/day")).body?.slots?.find((x) => x.planId === ex.body?.id);
+check("an extra class shows in today's grid, still to record", ex.status === 200 && exSlot?.time === "21:15" && exSlot.teacherId === sof && exSlot.classId === null, [ex.body, exSlot]);
+check("the extra is only for that day", !(await staff("GET", `/staff/classes/day?date=${tomorrowIso}`)).body?.slots?.some((x) => x.planId === ex.body?.id));
+const exRec = await staff("POST", "/staff/classes", { planId: ex.body.id, teacherId: sof, date: todayIso, people: 6 });
+check("recording the extra fills its card", exRec.status === 200 && (await staff("GET", "/staff/classes/day")).body?.slots?.find((x) => x.planId === ex.body.id)?.people === 6, exRec.body);
+check("a recorded extra cannot be removed", (await staff("POST", `/staff/classes/extra/${ex.body.id}/void`)).status >= 400);
+check("the same extra cannot be recorded twice", (await staff("POST", "/staff/classes", { planId: ex.body.id, teacherId: sof, date: todayIso, people: 2 })).status >= 400);
+const ex2 = await staff("POST", "/staff/classes/extra", { date: todayIso, time: "21:45", teacherId: sof });
+check("an extra not given yet can be removed", (await staff("POST", `/staff/classes/extra/${ex2.body?.id}/void`)).status === 200 && !(await staff("GET", "/staff/classes/day")).body?.slots?.some((x) => x.planId === ex2.body?.id));
+check("class statistics are admin-only", (await staff("GET", "/admin/stats/classes?days=7")).status === 403);
+const cst = (await admin("GET", "/admin/stats/classes?days=7")).body;
+check("class statistics: by teacher, hour, weekday and the fullest classes", cst?.beds === 6 && cst.summary?.classes >= 2 && cst.byTeacher?.some((x) => x.label === `Sof ${run}` && x.people >= 6) && cst.byHour?.some((x) => x.label === "21:00")
+  && cst.byWeekday?.some((x) => x.wd === weekday) && cst.best?.[0]?.people === 6, cst?.summary);
 const slots = (await admin("GET", "/admin/finance/schedule")).body?.slots?.filter((x) => x.teacherId === meli) ?? [];
 await admin("POST", `/admin/finance/schedule/${slots[0].id}/remove`);
 check("removing a slot keeps it gone from the timetable", (await admin("GET", "/admin/finance/schedule")).body?.slots?.filter((x) => x.teacherId === meli).length === slots.length - 1);

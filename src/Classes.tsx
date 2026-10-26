@@ -2,19 +2,23 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText, type User } from "./api";
 import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 
-// Reception's view of the day: the weekly timetable turned into today's
-// classes. Tapping how many people came records the class in one touch,
-// with "Deshacer" in the toast. Pay amounts never show here.
+// Reception's view of the day: the weekly timetable (plus extras added for
+// that day) turned into a grid of classes. Tapping how many people came (0–6,
+// one per reformer) records the class with "Deshacer" in the toast. Teacher
+// changes for upcoming classes are kept until "Guardar cambios". Pay never shows here.
 
-interface Slot { slotId: string; time: string; teacherId: string; teacher: string; client?: string | null; classId: string | null; people: number | null; cancelled?: number; taughtById: string | null; taughtBy: string | null }
-interface Extra { classId: string; time: string | null; people: number | null; taughtById: string; taughtBy: string }
-interface Day { date: string; today: string; slots: Slot[]; extras: Extra[]; teachers: { id: string; name: string }[] }
+interface Slot {
+  slotId: string | null; planId: string | null; time: string | null; teacherId: string; teacher: string; regularTeacherId: string; regularTeacher: string;
+  client?: string | null; classId: string | null; people: number | null; cancelled?: number; taughtById: string | null; taughtBy: string | null;
+}
+interface Extra { classId: string; time: string | null; people: number | null; cancelled?: number; taughtById: string; taughtBy: string }
+interface Day { date: string; today: string; beds: number; slots: Slot[]; extras: Extra[]; teachers: { id: string; name: string }[] }
 
-const COUNTS = Array.from({ length: 13 }, (_, i) => i);
+const keyOf = (s: Slot) => s.slotId ?? s.planId!;
 const shiftDay = (d: string, by: number) => new Date(Date.parse(`${d}T12:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
 const dayTitle = (d: string, today: string) => {
   const label = new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
-  const rel = d === today ? "Hoy · " : d === shiftDay(today, -1) ? "Ayer · " : "";
+  const rel = d === today ? "Hoy · " : d === shiftDay(today, -1) ? "Ayer · " : d === shiftDay(today, 1) ? "Mañana · " : "";
   return rel + label.charAt(0).toUpperCase() + label.slice(1);
 };
 const hhmm = (t: string | null) => {
@@ -31,9 +35,10 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
   const [day, setDay] = useState<Day | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [sub, setSub] = useState<Record<string, string>>({}); // slotId -> substitute teacher
+  // Teacher changes for timetable slots, kept here until "Guardar cambios".
+  const [sub, setSub] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
   const [extra, setExtra] = useState(false);
-  const [askMore, setAskMore] = useState<Slot | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -41,15 +46,46 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
   }, [date]);
   useEffect(load, [load]);
 
-  const undo = (id: string) => () =>
-    api(`/staff/classes/${id}/restore`, { method: "POST" }).then(load).catch((e) => toast(errorText(e), "error"));
+  const pending = day ? day.slots.filter((s) => s.slotId && !s.classId && sub[s.slotId] && sub[s.slotId] !== s.teacherId) : [];
+  // Leaving with unsaved teacher changes asks first.
+  useEffect(() => {
+    if (!pending.length) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [pending.length]);
+
+  const changeDay = (to: string) => {
+    if (pending.length && !confirm("Hay cambios de maestra sin guardar. ¿Salir sin guardarlos?")) return;
+    setSub({});
+    setDate(to);
+  };
+
+  const saveTeachers = async () => {
+    if (!day || !pending.length) return;
+    setSaving(true);
+    try {
+      await api("/staff/classes/day/teachers", { method: "PUT", body: { date: day.date, changes: pending.map((s) => ({ scheduleId: s.slotId, teacherId: sub[s.slotId!] })) } });
+      toast(pending.length === 1 ? "Cambio de maestra guardado" : `${pending.length} cambios de maestra guardados`);
+      setSub({});
+      load();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const record = async (slot: Slot, people: number | null, cancelled = false) => {
-    setBusy(slot.slotId);
-    const teacherId = sub[slot.slotId] ?? slot.teacherId;
+    const key = keyOf(slot);
+    setBusy(key);
+    const teacherId = (slot.slotId && sub[slot.slotId]) || slot.teacherId;
     const name = day?.teachers.find((t) => t.id === teacherId)?.name ?? slot.teacher;
     try {
-      const { id } = await api<{ id: string }>("/staff/classes", { method: "POST", body: { scheduleId: slot.slotId, teacherId, date: day!.date, people, cancelled } });
+      const { id } = await api<{ id: string }>("/staff/classes", {
+        method: "POST",
+        body: { scheduleId: slot.slotId, planId: slot.planId, teacherId, date: day!.date, people, cancelled },
+      });
       toast(`${name} · ${hhmm(slot.time)} · ${cancelled ? "cancelada" : `${people} ${people === 1 ? "persona" : "personas"}`}`, "ok", {
         label: "Deshacer",
         run: () => api(`/staff/classes/${id}/void`, { method: "POST" }).then(load).catch((e) => toast(errorText(e), "error")),
@@ -66,16 +102,22 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
   const correct = async (classId: string, label: string) => {
     try {
       await api(`/staff/classes/${classId}/void`, { method: "POST" });
-      toast(`${label}: lista para registrar de nuevo`, "ok", { label: "Deshacer", run: undo(classId) });
+      toast(`${label}: lista para registrar de nuevo`, "ok", { label: "Deshacer", run: () => api(`/staff/classes/${classId}/restore`, { method: "POST" }).then(load).catch((e) => toast(errorText(e), "error")) });
       load();
     } catch (e) {
       toast(errorText(e), "error");
     }
   };
 
-  const recorded = day ? day.slots.filter((s) => s.classId).length : 0;
+  const removeExtra = (s: Slot) =>
+    api(`/staff/classes/extra/${s.planId}/void`, { method: "POST" }).then(() => { toast("Clase extra quitada"); load(); }).catch((e) => toast(errorText(e), "error"));
+
+  const counts = Array.from({ length: (day?.beds ?? 6) + 1 }, (_, i) => i);
+  const recorded = day ? day.slots.filter((s) => s.classId).length + day.extras.length : 0;
+  const total = day ? day.slots.length + day.extras.length : 0;
   const isToday = day ? day.date === day.today : false;
-  const overdue = (s: Slot) => !s.classId && (day!.date < day!.today || (isToday && s.time < nowHHMM()));
+  const future = day ? day.date > day.today : false;
+  const overdue = (s: Slot) => !s.classId && (day!.date < day!.today || (isToday && (s.time ?? "") < nowHHMM()));
 
   return (
     <main className="work">
@@ -83,107 +125,111 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
       <div className="page-head">
         <div>
           <h1>Clases</h1>
-          {day && day.slots.length ? <p className="muted">{recorded} de {day.slots.length} registradas</p> : null}
+          {day && total ? <p className="muted">{recorded} de {total} registradas</p> : null}
         </div>
         <div className="day-pick">
-          <button className="icon-btn" aria-label="Día anterior" onClick={() => date && setDate(shiftDay(date, -1))}>‹</button>
+          <button className="icon-btn" aria-label="Día anterior" onClick={() => date && changeDay(shiftDay(date, -1))}>‹</button>
           <strong>{day ? dayTitle(day.date, day.today) : "…"}</strong>
-          <button className="icon-btn" aria-label="Día siguiente" disabled={!day || day.date >= day.today} onClick={() => date && setDate(shiftDay(date, 1))}>›</button>
+          <button className="icon-btn" aria-label="Día siguiente" disabled={!day || day.date >= shiftDay(day.today, 6)} onClick={() => date && changeDay(shiftDay(date, 1))}>›</button>
         </div>
+        {day ? <button className="small" onClick={() => setExtra(true)}>+ Clase extra</button> : null}
       </div>
       {error ? <p className="error">{error}</p> : null}
       {!day && !error ? <Loading /> : null}
 
-      {day && day.slots.length === 0 && day.extras.length === 0 ? (
+      {day && total === 0 ? (
         <Empty title="No hay clases en el horario para este día">
-          {isAdmin ? <>Arma el horario semanal en <a href="/admin/finanzas/maestras">Finanzas → Maestras → Horario</a>. Mientras, puedes registrar una clase extra.</> : "Pide a administración que cargue el horario. Mientras, puedes registrar una clase extra."}
+          {isAdmin ? <>Arma el horario semanal en <a href="/admin/finanzas/maestras">Finanzas → Maestras → Horario</a>. Mientras, puedes agregar una clase extra.</> : "Pide a administración que cargue el horario. Mientras, puedes agregar una clase extra."}
         </Empty>
       ) : null}
 
       {day ? (
         <div className="slot-grid">
-          {day.slots.map((s) =>
-            s.classId ? (
-              <article key={s.slotId} className="panel slot is-done">
-                <div className="slot-head">
-                  <span className="slot-time">{hhmm(s.time)}{s.client ? <span className="client-tag on">{s.client}</span> : null}</span>
-                  <span className={s.cancelled ? "slot-check off" : "slot-check"} aria-hidden>{s.cancelled ? "×" : "✓"}</span>
-                </div>
-                <p className="slot-who"><strong>{s.taughtBy}</strong>{s.taughtById !== s.teacherId ? <span className="muted"> · suplió a {s.teacher}</span> : null}</p>
-                <p className="slot-count">{s.cancelled ? "Cancelada" : `${s.people} ${s.people === 1 ? "persona" : "personas"}`}</p>
-                <button className="link" onClick={() => correct(s.classId!, `${s.taughtBy} ${hhmm(s.time)}`)}>Corregir</button>
+          {day.slots.map((s) => {
+            const key = keyOf(s);
+            const head = (
+              <div className="slot-head">
+                <span className="slot-time">{hhmm(s.time)}{s.client ? <span className="client-tag on">{s.client}</span> : null}{s.planId ? <span className="client-tag">Extra</span> : null}</span>
+                {s.classId ? <span className={s.cancelled ? "slot-check off" : "slot-check"} aria-hidden>{s.cancelled ? "×" : "✓"}</span> : overdue(s) ? <span className="chip warn">Pendiente</span> : null}
+              </div>
+            );
+            if (s.classId) {
+              return (
+                <article key={key} className="panel slot is-done">
+                  {head}
+                  <p className="slot-who"><strong>{s.taughtBy}</strong>{s.taughtById !== s.regularTeacherId ? <span className="muted"> · suplió a {s.regularTeacher}</span> : null}</p>
+                  <p className="slot-count">{s.cancelled ? "Cancelada" : `${s.people} ${s.people === 1 ? "persona" : "personas"}`}</p>
+                  <button className="link" onClick={() => correct(s.classId!, `${s.taughtBy} ${hhmm(s.time)}`)}>Corregir</button>
+                </article>
+              );
+            }
+            const chosen = (s.slotId && sub[s.slotId]) || s.teacherId;
+            const unsaved = !!s.slotId && chosen !== s.teacherId;
+            return (
+              <article key={key} className={overdue(s) ? "panel slot due" : unsaved ? "panel slot unsaved" : "panel slot"}>
+                {head}
+                {s.slotId ? (
+                  <label className="slot-who">
+                    <span className="sr-only">Maestra</span>
+                    <select value={chosen} onChange={(e) => setSub({ ...sub, [s.slotId!]: e.target.value })}>
+                      {day.teachers.map((t) => <option key={t.id} value={t.id}>{t.id === s.regularTeacherId ? t.name : `${t.name} (suplente)`}</option>)}
+                    </select>
+                    {unsaved ? <span className="due-text small-note">Sin guardar</span> : s.teacherId !== s.regularTeacherId ? <span className="muted small-note">Suple a {s.regularTeacher}</span> : null}
+                  </label>
+                ) : (
+                  <p className="slot-who"><strong>{s.teacher}</strong> <button className="link small" onClick={() => removeExtra(s)}>Quitar</button></p>
+                )}
+                {future ? (
+                  <p className="muted small-note">La asistencia se registra el día de la clase.</p>
+                ) : (
+                  <>
+                    <p className="tag">¿Cuántas personas llegaron?</p>
+                    <div className="count-pad" role="group" aria-label={`Personas en la clase de ${hhmm(s.time)}`}>
+                      {counts.map((n) => <button key={n} disabled={busy === key} onClick={() => record(s, n)}>{n}</button>)}
+                    </div>
+                    <button className="secondary full" disabled={busy === key} onClick={() => record(s, null, true)}>Se canceló antes</button>
+                  </>
+                )}
               </article>
-            ) : (
-              <article key={s.slotId} className={overdue(s) ? "panel slot due" : "panel slot"}>
-                <div className="slot-head">
-                  <span className="slot-time">{hhmm(s.time)}{s.client ? <span className="client-tag on">{s.client}</span> : null}</span>
-                  {overdue(s) ? <span className="chip warn">Pendiente</span> : null}
-                </div>
-                <label className="slot-who">
-                  <span className="sr-only">Maestra</span>
-                  <select value={sub[s.slotId] ?? s.teacherId} onChange={(e) => setSub({ ...sub, [s.slotId]: e.target.value })}>
-                    {day.teachers.map((t) => <option key={t.id} value={t.id}>{t.id === s.teacherId ? t.name : `${t.name} (suplente)`}</option>)}
-                  </select>
-                </label>
-                <p className="tag">¿Cuántas personas llegaron?</p>
-                <div className="count-pad" role="group" aria-label={`Personas en la clase de ${hhmm(s.time)}`}>
-                  {COUNTS.map((n) => (
-                    <button key={n} disabled={busy === s.slotId} onClick={() => record(s, n)}>{n}</button>
-                  ))}
-                  <button disabled={busy === s.slotId} onClick={() => setAskMore(s)}>13+</button>
-                </div>
-                <button className="secondary full" disabled={busy === s.slotId} onClick={() => record(s, null, true)}>Se canceló antes</button>
-              </article>
-            ),
-          )}
+            );
+          })}
+          {day.extras.map((x) => (
+            <article key={x.classId} className="panel slot is-done">
+              <div className="slot-head">
+                <span className="slot-time">{hhmm(x.time)}<span className="client-tag">Extra</span></span>
+                <span className="slot-check" aria-hidden>✓</span>
+              </div>
+              <p className="slot-who"><strong>{x.taughtBy}</strong></p>
+              <p className="slot-count">{x.cancelled ? "Cancelada" : `${x.people ?? "—"} ${x.people === 1 ? "persona" : "personas"}`}</p>
+              <button className="link" onClick={() => correct(x.classId, `${x.taughtBy} ${hhmm(x.time)}`)}>Corregir</button>
+            </article>
+          ))}
         </div>
       ) : null}
 
-      {day ? (
-        <section className="panel">
-          <div className="chart-head">
-            <h2>Clases extra</h2>
-            <button className="small" onClick={() => setExtra(true)}>+ Clase extra</button>
-          </div>
-          {day.extras.length === 0 ? <p className="muted">Para una clase fuera del horario: privada, reposición o especial.</p> : (
-            <ul className="changes">
-              {day.extras.map((x) => (
-                <li key={x.classId}>
-                  <strong>{hhmm(x.time)}</strong> · {x.taughtBy} · {x.people ?? "—"} personas{" "}
-                  <button className="link" onClick={() => correct(x.classId, `${x.taughtBy} ${hhmm(x.time)}`)}>Quitar</button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+      {pending.length ? (
+        <div className="save-bar" role="status">
+          <span>{pending.length === 1 ? "1 cambio de maestra sin guardar" : `${pending.length} cambios de maestra sin guardar`}</span>
+          <button className="link" onClick={() => setSub({})}>Descartar</button>
+          <button className="primary" disabled={saving} onClick={saveTeachers}>{saving ? "Guardando…" : "Guardar cambios"}</button>
+        </div>
       ) : null}
 
-      {askMore ? <MoreModal slot={askMore} onClose={() => setAskMore(null)} onPick={(n) => { setAskMore(null); record(askMore, n); }} /> : null}
       {extra && day ? <ExtraModal date={day.date} teachers={day.teachers} onClose={() => setExtra(false)} onSaved={() => { setExtra(false); load(); }} /> : null}
     </main>
   );
 }
 
-function MoreModal({ slot, onClose, onPick }: { slot: Slot; onClose: () => void; onPick: (n: number) => void }) {
-  const [n, setN] = useState("13");
-  return (
-    <Modal title={`Clase de ${hhmm(slot.time)}`} onClose={onClose}>
-      <form className="product-form" onSubmit={(e) => { e.preventDefault(); onPick(Number(n)); }}>
-        <label><span className="tag">Personas</span><input type="number" inputMode="numeric" min={0} max={100} required autoFocus value={n} onChange={(e) => setN(e.target.value)} /></label>
-        <button type="submit" className="primary">Registrar</button>
-      </form>
-    </Modal>
-  );
-}
-
+// An extra class for this day only: hour and teacher now; attendance goes in
+// its card in the grid, like any other class.
 function ExtraModal({ date, teachers, onClose, onSaved }: { date: string; teachers: { id: string; name: string }[]; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
-  const [f, setF] = useState({ teacherId: teachers[0]?.id ?? "", time: "", people: "", note: "" });
+  const [f, setF] = useState({ teacherId: teachers[0]?.id ?? "", time: "" });
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api("/staff/classes", { method: "POST", body: { teacherId: f.teacherId, date, time: f.time || null, people: f.people === "" ? null : Number(f.people), note: f.note || null } });
-      toast("Clase extra registrada");
+      await api("/staff/classes/extra", { method: "POST", body: { date, teacherId: f.teacherId, time: f.time } });
+      toast("Clase extra agregada para este día");
       onSaved();
     } catch (err) {
       toast(errorText(err), "error");
@@ -192,9 +238,7 @@ function ExtraModal({ date, teachers, onClose, onSaved }: { date: string; teache
   return (
     <Modal title="Clase extra" onClose={onClose}>
       <form className="product-form" onSubmit={submit}>
-        <label><span className="tag">Maestra</span>
-          <select value={f.teacherId} onChange={(e) => setF({ ...f, teacherId: e.target.value })}>{teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-        </label>
+        <p className="muted hint">Solo para este día: aparece en la cuadrícula y ahí se registra cuántas personas llegaron.</p>
         <div className="form-row">
           <label><span className="tag">Hora</span>
             <select required value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })}>
@@ -202,10 +246,11 @@ function ExtraModal({ date, teachers, onClose, onSaved }: { date: string; teache
               {Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, "0")}:00`).map((h) => <option key={h} value={h}>{hhmm(h)}</option>)}
             </select>
           </label>
-          <label><span className="tag">Personas</span><input type="number" inputMode="numeric" min={0} max={100} required value={f.people} onChange={(e) => setF({ ...f, people: e.target.value })} /></label>
+          <label><span className="tag">Maestra</span>
+            <select value={f.teacherId} onChange={(e) => setF({ ...f, teacherId: e.target.value })}>{teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+          </label>
         </div>
-        <label><span className="tag">Nota <span className="muted">(opcional)</span></span><input value={f.note} placeholder="Ej. Clase privada, reposición" onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
-        <button type="submit" className="primary">Guardar</button>
+        <button type="submit" className="primary">Agregar a la cuadrícula</button>
       </form>
     </Modal>
   );

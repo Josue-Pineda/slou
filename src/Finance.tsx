@@ -527,7 +527,7 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
               {HOURS.map((h) => <option key={h} value={h}>{ampm(h)}</option>)}
             </select>
           </label>
-          <label><span className="tag">Personas</span><input type="number" inputMode="numeric" min={0} max={100} disabled={f.cancelled} required={!f.cancelled && teacher?.scheme === "per_class_tiered"} value={f.cancelled ? "" : f.people} onChange={(e) => setF({ ...f, people: e.target.value })} /></label>
+          <label><span className="tag">Personas</span><input type="number" inputMode="numeric" min={0} max={6} disabled={f.cancelled} required={!f.cancelled && teacher?.scheme === "per_class_tiered"} value={f.cancelled ? "" : f.people} onChange={(e) => setF({ ...f, people: e.target.value })} /></label>
         </div>
         <label className="toggle"><input type="checkbox" checked={f.cancelled} onChange={(e) => setF({ ...f, cancelled: e.target.checked })} /> Se canceló antes (paga $0)</label>
         <p className="muted hint">

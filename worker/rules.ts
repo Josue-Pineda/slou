@@ -2,6 +2,8 @@
 // balances are always derived from the ledger.
 export const STAMPS_PER_REWARD = 8;
 export const MAX_ADJUST = 50;
+// The studio has 6 reformers: no class can have more people.
+export const STUDIO_BEDS = 6;
 
 export function cardState(balance: number) {
   return {

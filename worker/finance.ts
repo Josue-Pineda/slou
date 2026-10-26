@@ -3,6 +3,7 @@ import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { now } from "./db";
 import { isDate, localToday, tz } from "./util";
+import { STUDIO_BEDS } from "./rules";
 
 // Studio bookkeeping (admin-only): teachers and their pay, income by platform,
 // fixed and variable expenses, and the month's income statement.
@@ -289,96 +290,97 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (!paidFrom) return bad(c, "invalid_paid_from");
     const id = crypto.randomUUID();
     await c.env.DB.prepare(
-      `INSERT INTO teacher_payments (id, teacher_id, paid_on, amount_cents, method, paid_from, note, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO teacher_payments (id, teacher_id, paid_on, amount_cents, method, paid_from, note, week_start, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(id, b.teacherId, b.date, b.amountCents, method, paidFrom, optText(b.note, 200), c.get("user").id, now())
+      .bind(id, b.teacherId, b.date, b.amountCents, method, paidFrom, optText(b.note, 200), weekOf(b.date!)[0], c.get("user").id, now())
       .run();
     return c.json({ id });
   });
 
-  // ---------- payroll: the "Pagar maestras" screen ----------
-  // Who is owed what right now (all-time balance, not one month), which classes
-  // are still unpaid (payments cover the oldest classes first), and how she was
-  // paid last time so a one-tap payment can reuse it.
+  // ---------- payroll: the "Pagar maestras" weekly board ----------
+  // Teachers are paid at the end of each week (Mon–Sun). For the chosen week:
+  // every active teacher, what each day generated (recorded classes) and what is
+  // still to come (timetable + saved changes + extras), the week's total, what was
+  // already paid for that week, and any balance left from earlier weeks.
   app.get("/admin/finance/payroll", admin, async (c) => {
     const db = c.env.DB;
     const today = localToday(c.env);
-    const weekday = ((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
-    const [teachers, recent, slots, extras] = await db.batch([
+    const [mon, sun] = weekOf(isDate(c.req.query("week")) ? c.req.query("week")! : today);
+    const days = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(`${mon}T12:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
+    const [teachers, classes, later, slots, overrides, extras, recent] = await db.batch([
       db.prepare(
-        `SELECT t.id, t.name, t.balance_from AS balanceFrom, t.pay_scheme AS scheme, t.rate_cents AS rateCents, ${OWED_SQL} AS owedCents,
+        `SELECT t.id, t.name, t.pay_scheme AS scheme, t.rate_cents AS rateCents, (${UNPAID}) AS partner, ${OWED_SQL} AS owedCents, t.balance_from AS balanceFrom,
            (SELECT p.method FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastMethod,
-           (SELECT p.paid_from FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastPaidFrom,
-           (SELECT MAX(p.paid_on) FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL) AS lastPaidOn,
-           COALESCE((SELECT SUM(amount_cents) FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL AND p.paid_on >= t.balance_from), 0) AS paidSince
-         FROM teachers t WHERE t.active = 1 AND NOT (${UNPAID}) ORDER BY t.name`,
+           (SELECT p.paid_from FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastPaidFrom
+         FROM teachers t WHERE t.active = 1 ORDER BY partner, t.name`,
       ),
       db.prepare(
-        `SELECT p.id, p.teacher_id AS teacherId, t.name AS teacher, p.paid_on AS date, p.amount_cents AS amountCents, p.method, p.paid_from AS paidFrom
-         FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id WHERE p.voided_at IS NULL
-         ORDER BY p.created_at DESC LIMIT 12`,
+        `SELECT teacher_id AS teacherId, class_date AS date, cancelled, people, pay_cents AS payCents, schedule_id AS scheduleId, day_plan_id AS planId
+         FROM teacher_classes WHERE voided_at IS NULL AND class_date BETWEEN ? AND ?`,
+      ).bind(mon, sun),
+      // Earned after this week: payments cover the oldest classes first, so what is
+      // owed beyond this amount belongs to this week or earlier ones.
+      db.prepare("SELECT teacher_id AS teacherId, SUM(pay_cents) AS cents FROM teacher_classes WHERE voided_at IS NULL AND class_date > ? GROUP BY teacher_id").bind(sun),
+      db.prepare("SELECT id, weekday, teacher_id AS teacherId FROM class_schedule WHERE active = 1"),
+      db.prepare("SELECT schedule_id AS scheduleId, class_date AS date, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'override' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
+      db.prepare("SELECT id, class_date AS date, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'extra' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
+      db.prepare(
+        `SELECT p.id, p.teacher_id AS teacherId, t.name AS teacher, p.paid_on AS date, p.amount_cents AS amountCents, p.method, p.paid_from AS paidFrom, p.week_start AS weekStart
+         FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id WHERE p.voided_at IS NULL ORDER BY p.created_at DESC LIMIT 12`,
       ),
-      // Today's timetable with what was recorded for each slot (the one who taught it may be a substitute).
-      db.prepare(
-        `SELECT s.class_time AS time, COALESCE(k.teacher_id, s.teacher_id) AS teacherId, src.name AS client,
-                k.id AS classId, k.people, k.cancelled, k.pay_cents AS payCents
-         FROM class_schedule s
-         LEFT JOIN teacher_classes k ON k.schedule_id = s.id AND k.class_date = ?1 AND k.voided_at IS NULL
-         LEFT JOIN income_sources src ON src.id = s.source_id
-         WHERE s.active = 1 AND s.weekday = ?2 ORDER BY s.class_time`,
-      ).bind(today, weekday),
-      db.prepare(
-        `SELECT k.class_time AS time, k.teacher_id AS teacherId, src.name AS client, k.id AS classId, k.people, k.cancelled, k.pay_cents AS payCents
-         FROM teacher_classes k LEFT JOIN income_sources src ON src.id = k.source_id
-         WHERE k.class_date = ?1 AND k.schedule_id IS NULL AND k.voided_at IS NULL ORDER BY k.class_time`,
-      ).bind(today),
     ]);
-    type Slot = { time: string | null; teacherId: string; client: string | null; classId: string | null; people: number | null; cancelled: number | null; payCents: number | null };
-    const todays = [...(slots.results as Slot[]), ...(extras.results as Slot[])].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
-    type T = { id: string; name: string; balanceFrom: string; scheme: string; rateCents: number | null; owedCents: number; lastMethod: string | null; lastPaidFrom: string | null; lastPaidOn: string | null; paidSince: number };
-    const rows = teachers.results as T[];
-    const owing = rows.filter((t) => t.owedCents > 0);
-    const classes = owing.length
-      ? (await db.prepare(
-          `SELECT k.teacher_id AS teacherId, k.class_date AS date, k.class_time AS time, k.people, k.cancelled, k.pay_cents AS payCents
-           FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
-           WHERE k.voided_at IS NULL AND k.class_date >= t.balance_from AND k.teacher_id IN (SELECT value FROM json_each(?))
-           ORDER BY k.class_date, k.class_time`,
-        ).bind(JSON.stringify(owing.map((t) => t.id))).all<{ teacherId: string; date: string; time: string | null; people: number | null; cancelled: number; payCents: number }>()).results
-      : [];
-    return c.json({
-      today,
-      teachers: rows.map((t) => {
-        // Payments settle the oldest classes first; what is left is unpaid.
-        let covered = t.paidSince;
-        const unpaid = [];
-        for (const k of classes.filter((k) => k.teacherId === t.id)) {
-          if (covered >= k.payCents && k.payCents > 0) { covered -= k.payCents; continue; }
-          if (k.payCents === 0) continue;
-          unpaid.push({ ...k, partialCents: covered > 0 ? k.payCents - covered : null });
-          covered = 0;
-        }
-        const list = t.owedCents > 0 ? unpaid : [];
-        // Split of what she is owed: classes before today vs today's (payments cover the oldest first).
-        const previousCents = list.filter((k) => k.date < today).reduce((n, k) => n + (k.partialCents ?? k.payCents), 0);
+    type K = { teacherId: string; date: string; cancelled: number; people: number | null; payCents: number; scheduleId: string | null; planId: string | null };
+    const recorded = classes.results as K[];
+    const done = new Set(recorded.flatMap((k) => [k.scheduleId ? `${k.scheduleId}|${k.date}` : "", k.planId ?? ""]).filter(Boolean));
+    const override = new Map((overrides.results as { scheduleId: string; date: string; teacherId: string }[]).map((o) => [`${o.scheduleId}|${o.date}`, o.teacherId]));
+    const laterBy = new Map((later.results as { teacherId: string; cents: number }[]).map((p) => [p.teacherId, p.cents]));
+    // Still to come: today and later, not recorded yet.
+    const upcoming = (teacherId: string, day: string) => {
+      if (day < today) return 0;
+      const wd = ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+      const fromTimetable = (slots.results as { id: string; weekday: number; teacherId: string }[])
+        .filter((s) => s.weekday === wd && (override.get(`${s.id}|${day}`) ?? s.teacherId) === teacherId && !done.has(`${s.id}|${day}`)).length;
+      const fromExtras = (extras.results as { id: string; date: string; teacherId: string }[]).filter((x) => x.date === day && x.teacherId === teacherId && !done.has(x.id)).length;
+      return fromTimetable + fromExtras;
+    };
+    type T = { id: string; name: string; scheme: string; rateCents: number | null; partner: number; owedCents: number; balanceFrom: string; lastMethod: string | null; lastPaidFrom: string | null };
+    const rows = (teachers.results as T[]).map((t) => {
+      const perDay = days.map((day) => {
+        const mine = recorded.filter((k) => k.teacherId === t.id && k.date === day);
         return {
-          id: t.id, name: t.name, owedCents: t.owedCents, previousCents, todayCents: Math.max(0, t.owedCents - previousCents),
-          lastMethod: t.lastMethod ?? "transfer", lastPaidFrom: t.lastPaidFrom ?? STUDIO_ACCOUNT, lastPaidOn: t.lastPaidOn, unpaid: list,
-          // Rate known before the headcount (flat per class); null when it depends on attendance or is weekly.
-          perClassCents: t.scheme === "per_class_flat" ? t.rateCents : null,
-          todayClasses: todays.filter((k) => k.teacherId === t.id).map(({ teacherId: _, ...k }) => k),
+          date: day,
+          classes: mine.filter((k) => !k.cancelled).length,
+          cancelled: mine.filter((k) => k.cancelled).length,
+          people: mine.reduce((n, k) => n + (k.people ?? 0), 0),
+          cents: mine.reduce((n, k) => n + k.payCents, 0),
+          upcoming: upcoming(t.id, day),
         };
-      }),
-      recent: recent.results,
+      });
+      const weekCents = perDay.reduce((n, d) => n + d.cents, 0);
+      // Days before her balance_from were settled outside the app.
+      const countedCents = perDay.filter((d) => d.date >= t.balanceFrom).reduce((n, d) => n + d.cents, 0);
+      const owedUpToWeek = Math.max(0, t.owedCents - (laterBy.get(t.id) ?? 0));
+      const pendingCents = Math.min(countedCents, owedUpToWeek);
+      return {
+        id: t.id, name: t.name, partner: !!t.partner, perClassCents: t.scheme === "per_class_flat" ? t.rateCents : null,
+        days: perDay, weekCents, paidCents: weekCents - pendingCents, pendingCents,
+        // What she is still owed from weeks before this one.
+        earlierCents: owedUpToWeek - pendingCents,
+        upcoming: perDay.reduce((n, d) => n + d.upcoming, 0),
+        lastMethod: t.lastMethod ?? "transfer", lastPaidFrom: t.lastPaidFrom ?? STUDIO_ACCOUNT,
+      };
     });
+    return c.json({ today, week: { start: mon, end: sun, days }, teachers: rows, recent: recent.results });
   });
 
   // Several payments in one go ("Pagar a todas"), one statement; returns their ids for "Deshacer".
   app.post("/admin/finance/payments/batch", admin, async (c) => {
-    const b = await c.req.json<{ date?: string; payments?: { teacherId?: string; amountCents?: number; method?: string; paidFrom?: string }[] }>();
+    const b = await c.req.json<{ date?: string; weekStart?: string; payments?: { teacherId?: string; amountCents?: number; method?: string; paidFrom?: string }[] }>();
     const date = b.date ?? localToday(c.env);
     if (!isDate(date)) return bad(c, "invalid_date");
+    // The week it settles: the one chosen on the board, else the week of the payment.
+    const weekStart = weekOf(isDate(b.weekStart) ? b.weekStart : date)[0];
     if (!Array.isArray(b.payments) || !b.payments.length || b.payments.length > 30) return bad(c, "invalid_amount");
     const rows = [];
     for (const p of b.payments) {
@@ -392,10 +394,10 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const found = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM teachers WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).first<{ n: number }>();
     if (found?.n !== ids.length) return bad(c, "teacher_not_found", 404);
     await c.env.DB.prepare(
-      `INSERT INTO teacher_payments (id, teacher_id, paid_on, amount_cents, method, paid_from, note, created_by, created_at)
-       SELECT j.value ->> 'id', j.value ->> 'teacherId', ?, j.value ->> 'amountCents', j.value ->> 'method', j.value ->> 'paidFrom', NULL, ?, ?
+      `INSERT INTO teacher_payments (id, teacher_id, paid_on, amount_cents, method, paid_from, note, week_start, created_by, created_at)
+       SELECT j.value ->> 'id', j.value ->> 'teacherId', ?, j.value ->> 'amountCents', j.value ->> 'method', j.value ->> 'paidFrom', NULL, ?, ?, ?
        FROM json_each(?) j`,
-    ).bind(date, c.get("user").id, now(), JSON.stringify(rows)).run();
+    ).bind(date, weekStart, c.get("user").id, now(), JSON.stringify(rows)).run();
     return c.json({ ids: rows.map((r) => r.id) });
   });
 
@@ -732,7 +734,7 @@ const accountNames = (rows: unknown[]) => [STUDIO_ACCOUNT, ...(rows as { name: s
 
 // ---------- classes, shared by admin (with pay) and reception (without) ----------
 
-type ClassInput = { teacherId?: string; date?: string; time?: string | null; people?: number | null; note?: string; scheduleId?: string | null; cancelled?: boolean; sourceId?: string | null };
+type ClassInput = { teacherId?: string; date?: string; time?: string | null; people?: number | null; note?: string; scheduleId?: string | null; planId?: string | null; cancelled?: boolean; sourceId?: string | null };
 
 // A client that pays per class (Koltin). undefined/null = the studio's own class; false = unknown id.
 async function classClient(c: Ctx, sourceId: unknown): Promise<string | null | false> {
@@ -748,6 +750,7 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
   const teacher = b.teacherId ? await db.prepare("SELECT * FROM teachers WHERE id = ? AND active = 1").bind(b.teacherId).first<TeacherRow>() : null;
   if (!teacher) return { error: "teacher_not_found", status: 404 };
   if (!isDate(b.date)) return { error: "invalid_date", status: 400 };
+  if (b.date > localToday(c.env)) return { error: "future_class", status: 400 };
   let time = optText(b.time, 10);
   // The group comes from the timetable slot; an extra class may name it directly.
   let client = await classClient(c, b.sourceId);
@@ -758,9 +761,17 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
     time = time ?? slot.class_time;
     client = slot.source_id;
   }
+  // An extra class planned for that day: its time and group come from the plan.
+  if (b.planId) {
+    const plan = await db.prepare("SELECT class_date, class_time, source_id FROM class_day_plan WHERE id = ? AND kind = 'extra' AND voided_at IS NULL")
+      .bind(b.planId).first<{ class_date: string; class_time: string | null; source_id: string | null }>();
+    if (!plan || plan.class_date !== b.date) return { error: "slot_not_found", status: 404 };
+    time = plan.class_time;
+    client = plan.source_id;
+  }
   const cancelled = b.cancelled === true;
   const people = cancelled || b.people === undefined || b.people === null ? null : b.people;
-  if (people !== null && (!Number.isInteger(people) || people < 0 || people > 100)) return { error: "invalid_people", status: 400 };
+  if (people !== null && (!Number.isInteger(people) || people < 0 || people > STUDIO_BEDS)) return { error: "invalid_people", status: 400 };
 
   let pay = 0;
   if (cancelled) {
@@ -782,9 +793,9 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
   const id = crypto.randomUUID();
   try {
     await db.prepare(
-      `INSERT INTO teacher_classes (id, teacher_id, class_date, class_time, people, pay_cents, note, schedule_id, cancelled, source_id, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, teacher.id, b.date, time, people, pay, optText(b.note, 200), b.scheduleId ?? null, cancelled ? 1 : 0, client, c.get("user").id, now()).run();
+      `INSERT INTO teacher_classes (id, teacher_id, class_date, class_time, people, pay_cents, note, schedule_id, day_plan_id, cancelled, source_id, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, teacher.id, b.date, time, people, pay, optText(b.note, 200), b.scheduleId ?? null, b.planId ?? null, cancelled ? 1 : 0, client, c.get("user").id, now()).run();
   } catch (e) {
     // The slot already has a live record for that day (double tap, two iPads).
     if (/UNIQUE/i.test(String(e))) return { error: "class_already_recorded", status: 409 };

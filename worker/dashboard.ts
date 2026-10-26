@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
-import { STAMPS_PER_REWARD } from "./rules";
+import { STAMPS_PER_REWARD, STUDIO_BEDS } from "./rules";
 import { localToday, tz } from "./util";
 
 const PERIODS = [7, 30, 90] as const;
@@ -65,6 +65,39 @@ export const CUSTOMER_SQL = (filter: string) => `
   LIMIT 1000`;
 
 export function registerDashboardRoutes(app: Hono<AppEnv>) {
+  // Classes and attendance: where and with whom the studio fills up. Attendance
+  // is people per class over the 6 reformers; cancelled classes are counted apart.
+  app.get("/admin/stats/classes", requireRole("admin"), async (c) => {
+    const days = [7, 30, 90].find((n) => String(n) === c.req.query("days")) ?? 30;
+    const today = localToday(c.env);
+    const from = new Date(Date.parse(`${today}T12:00:00Z`) - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+    const db = c.env.DB;
+    const base = `FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id LEFT JOIN income_sources src ON src.id = k.source_id
+                  WHERE k.voided_at IS NULL AND k.class_date BETWEEN ?1 AND ?2`;
+    const live = `${base} AND k.cancelled = 0 AND k.people IS NOT NULL`;
+    const wd = "((CAST(strftime('%w', k.class_date) AS INTEGER) + 6) % 7) + 1";
+    const agg = "COUNT(*) AS classes, SUM(k.people) AS people, ROUND(AVG(k.people), 2) AS avg";
+    const [summary, byTeacher, byHour, byWeekday, bySlot, best, worst, byGroup] = await db.batch([
+      db.prepare(`SELECT COUNT(*) AS classes, SUM(CASE WHEN k.cancelled = 0 THEN COALESCE(k.people, 0) END) AS people,
+                         SUM(k.cancelled) AS cancelled, SUM(CASE WHEN k.cancelled = 0 AND k.people = 0 THEN 1 ELSE 0 END) AS empty,
+                         ROUND(AVG(CASE WHEN k.cancelled = 0 THEN k.people END), 2) AS avg ${base}`).bind(from, today),
+      db.prepare(`SELECT t.name AS label, ${agg} ${live} GROUP BY t.id ORDER BY avg DESC`).bind(from, today),
+      db.prepare(`SELECT printf('%02d:00', CAST(k.class_time AS INTEGER)) AS label, ${agg} ${live} AND k.class_time IS NOT NULL GROUP BY label ORDER BY label`).bind(from, today),
+      db.prepare(`SELECT ${wd} AS wd, ${agg} ${live} GROUP BY wd ORDER BY wd`).bind(from, today),
+      // A "class" in the timetable sense: weekday + hour.
+      db.prepare(`SELECT ${wd} AS wd, k.class_time AS time, GROUP_CONCAT(DISTINCT t.name) AS teachers, ${agg} ${live} AND k.class_time IS NOT NULL
+                  GROUP BY wd, k.class_time ORDER BY avg DESC, classes DESC`).bind(from, today),
+      db.prepare(`SELECT k.class_date AS date, k.class_time AS time, t.name AS teacher, k.people, src.name AS client ${live} ORDER BY k.people DESC, k.class_date DESC LIMIT 5`).bind(from, today),
+      db.prepare(`SELECT k.class_date AS date, k.class_time AS time, t.name AS teacher, k.people, src.name AS client ${live} ORDER BY k.people ASC, k.class_date DESC LIMIT 5`).bind(from, today),
+      db.prepare(`SELECT COALESCE(src.name, 'Estudio') AS label, ${agg} ${live} GROUP BY label ORDER BY classes DESC`).bind(from, today),
+    ]);
+    return c.json({
+      days, from, to: today, beds: STUDIO_BEDS,
+      summary: summary.results[0], byTeacher: byTeacher.results, byHour: byHour.results, byWeekday: byWeekday.results,
+      bySlot: bySlot.results, best: best.results, worst: worst.results, byGroup: byGroup.results,
+    });
+  });
+
   app.get("/admin/dashboard", requireRole("admin"), async (c) => {
     const days = PERIODS.find((p) => String(p) === c.req.query("days")) ?? 30;
     const off = tz(c.env);

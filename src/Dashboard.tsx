@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText, mxn, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
+import ClassStats from "./ClassStats";
 import { Empty, Loading, staffNav, WorkBar } from "./ui";
 
 interface Dash {
@@ -27,6 +28,7 @@ const short = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("e
 
 export default function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [days, setDays] = useState(30);
+  const [view, setView] = useState<"sales" | "classes">(() => (new URLSearchParams(location.search).get("ver") === "clases" ? "classes" : "sales"));
   const [d, setD] = useState<Dash | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,16 +45,22 @@ export default function Dashboard({ user, onLogout }: { user: User; onLogout: ()
     <main className="work">
       <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
       <div className="page-head">
-        <h1>Estadísticas de ventas</h1>
+        <h1>Estadísticas</h1>
+        <div className="seg compact" role="radiogroup" aria-label="Qué ver">
+          {([["sales", "Ventas"], ["classes", "Clases"]] as const).map(([v, label]) => (
+            <button key={v} role="radio" aria-checked={view === v} className={view === v ? "on" : ""} onClick={() => { setView(v); history.replaceState(null, "", v === "classes" ? "?ver=clases" : location.pathname); }}>{label}</button>
+          ))}
+        </div>
         <div className="seg compact" role="radiogroup" aria-label="Periodo">
           {[7, 30, 90].map((n) => (
             <button key={n} role="radio" aria-checked={days === n} className={days === n ? "on" : ""} onClick={() => setDays(n)}>{n} días</button>
           ))}
         </div>
       </div>
-      {error ? <p className="error">{error}</p> : null}
-      {!d && !error ? <Loading /> : null}
-      {d && k ? (
+      {view === "classes" ? <ClassStats days={days} /> : null}
+      {view === "sales" && error ? <p className="error">{error}</p> : null}
+      {view === "sales" && !d && !error ? <Loading /> : null}
+      {view === "sales" && d && k ? (
         <>
           {d.lowStock.length ? (
             <p className="alert">Poco inventario: {d.lowStock.map((p) => `${p.name} (${p.stock})`).join(", ")}. <a href="/staff/inventario">Ver inventario</a></p>

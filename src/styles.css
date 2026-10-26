@@ -579,3 +579,24 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .import-summary p { margin: 4px 0 0; }
 .ok-text { color: var(--ok); }
 .file-pick input { font-size: 16px; }
+.slot.unsaved { outline: 2px dashed var(--warn, #c98a2b); outline-offset: -2px; }
+.save-bar { position: sticky; bottom: 76px; z-index: 5; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0; padding: 12px 16px; border-radius: 12px; background: var(--ink); color: var(--page); box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.save-bar span { flex: 1; min-width: 180px; }
+.save-bar .link { color: var(--page); }
+.save-bar .primary { background: var(--page); color: var(--ink); min-height: 44px; }
+.slot-who .small-note { display: block; margin-top: 4px; }
+/* Pagar maestras: semana */
+.week-board { grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); }
+.week-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.week-days .wd { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border-radius: 8px; background: var(--page); font-size: 12px; min-width: 0; }
+.week-days .wd.has { background: var(--surface); border: 1px solid var(--line); }
+.week-days .wd.today { outline: 2px solid var(--ink); }
+.week-days .wd-name { font-weight: 700; text-transform: uppercase; font-size: 11px; color: var(--muted); }
+.week-days .wd-cents { font-weight: 700; font-size: 13px; white-space: nowrap; }
+.week-days .wd-sub { color: var(--muted); font-size: 11px; text-align: center; }
+.week-days .wd-sub em { color: var(--ink); font-style: normal; font-weight: 700; }
+.kpi .primary.small { margin-top: 6px; align-self: flex-start; }
+/* Estadísticas de clases */
+.rank { margin: 8px 0 0; padding-left: 22px; display: grid; gap: 8px; }
+.rank li { line-height: 1.35; }
+.chart-grid.wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }

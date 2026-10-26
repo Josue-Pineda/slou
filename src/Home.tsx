@@ -120,7 +120,7 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
             <a className="button" href="/staff/clases">Registrar clases</a>
             <a className="button" href="/admin/finanzas/gastos">Registrar gasto</a>
             <a className="button" href="/admin/finanzas/ingresos">Registrar ingreso</a>
-            <a className="button ghost" href="/admin/ventas">Estadísticas de ventas</a>
+            <a className="button ghost" href="/admin/ventas">Estadísticas</a>
           </div>
         </>
       ) : null}

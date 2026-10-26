@@ -3,7 +3,8 @@ import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { isDate, localToday, tz } from "./util";
 import { autoExpenses, dueIn, OWED_SQL, settledIn, unconfirmedIn, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
-import { STAMPS_PER_REWARD } from "./rules";
+import { STAMPS_PER_REWARD, STUDIO_BEDS } from "./rules";
+import { now } from "./db";
 import { followUps } from "./messages";
 
 // Reception's day (today's classes, by timetable) and the home page with alerts.
@@ -18,25 +19,95 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
     const q = c.req.query("date");
     const date = isDate(q) ? q : localToday(c.env);
     const db = c.env.DB;
-    const [slots, extras, teachers] = await db.batch([
+    const [slots, planned, extras, teachers] = await db.batch([
+      // Timetable slots of that weekday. teacherId is who gives it that day: the
+      // saved change for the day if any, else the regular teacher.
       db.prepare(
-        `SELECT s.id AS slotId, s.class_time AS time, s.teacher_id AS teacherId, t.name AS teacher, cs.name AS client,
+        `SELECT s.id AS slotId, NULL AS planId, s.class_time AS time, COALESCE(o.teacher_id, s.teacher_id) AS teacherId,
+                COALESCE(ot.name, t.name) AS teacher, s.teacher_id AS regularTeacherId, t.name AS regularTeacher, cs.name AS client,
                 k.id AS classId, k.people, k.cancelled, k.teacher_id AS taughtById, kt.name AS taughtBy
          FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id
+         LEFT JOIN class_day_plan o ON o.schedule_id = s.id AND o.class_date = ?1 AND o.kind = 'override' AND o.voided_at IS NULL
+         LEFT JOIN teachers ot ON ot.id = o.teacher_id
          LEFT JOIN income_sources cs ON cs.id = s.source_id
          LEFT JOIN teacher_classes k ON k.schedule_id = s.id AND k.class_date = ?1 AND k.voided_at IS NULL
          LEFT JOIN teachers kt ON kt.id = k.teacher_id
          WHERE s.weekday = ?2 AND (s.active = 1 OR k.id IS NOT NULL) AND (t.active = 1 OR k.id IS NOT NULL)
          ORDER BY s.class_time, t.name`,
       ).bind(date, weekdayOf(date)),
+      // Extra classes added for that day only: shown in the grid like any slot.
+      db.prepare(
+        `SELECT NULL AS slotId, p.id AS planId, p.class_time AS time, p.teacher_id AS teacherId, t.name AS teacher,
+                p.teacher_id AS regularTeacherId, t.name AS regularTeacher, cs.name AS client,
+                k.id AS classId, k.people, k.cancelled, k.teacher_id AS taughtById, kt.name AS taughtBy
+         FROM class_day_plan p JOIN teachers t ON t.id = p.teacher_id
+         LEFT JOIN income_sources cs ON cs.id = p.source_id
+         LEFT JOIN teacher_classes k ON k.day_plan_id = p.id AND k.voided_at IS NULL
+         LEFT JOIN teachers kt ON kt.id = k.teacher_id
+         WHERE p.class_date = ?1 AND p.kind = 'extra' AND p.voided_at IS NULL`,
+      ).bind(date),
+      // Older extras recorded straight away (before planned extras existed).
       db.prepare(
         `SELECT k.id AS classId, k.class_time AS time, k.people, k.cancelled, k.teacher_id AS taughtById, t.name AS taughtBy
          FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
-         WHERE k.class_date = ? AND k.schedule_id IS NULL AND k.voided_at IS NULL ORDER BY k.class_time`,
+         WHERE k.class_date = ? AND k.schedule_id IS NULL AND k.day_plan_id IS NULL AND k.voided_at IS NULL ORDER BY k.class_time`,
       ).bind(date),
       db.prepare("SELECT id, name FROM teachers WHERE active = 1 ORDER BY name"),
     ]);
-    return c.json({ date, today: localToday(c.env), slots: slots.results, extras: extras.results, teachers: teachers.results });
+    const all = [...(slots.results as { time: string | null }[]), ...(planned.results as { time: string | null }[])].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
+    return c.json({ date, today: localToday(c.env), beds: STUDIO_BEDS, slots: all, extras: extras.results, teachers: teachers.results });
+  });
+
+  // Who gives each upcoming slot that day, saved in one call ("Guardar cambios").
+  // Choosing the regular teacher again removes the change.
+  app.put("/staff/classes/day/teachers", staff, async (c) => {
+    const b = await c.req.json<{ date?: string; changes?: { scheduleId?: string; teacherId?: string }[] }>();
+    if (!isDate(b.date) || !Array.isArray(b.changes) || !b.changes.length || b.changes.length > 60) return c.json({ error: "invalid_date" }, 400);
+    const changes = b.changes.filter((x) => typeof x.scheduleId === "string" && typeof x.teacherId === "string");
+    const payload = JSON.stringify(changes);
+    const db = c.env.DB;
+    const at = now();
+    const userId = c.get("user").id;
+    const ok = await db.prepare(
+      `SELECT COUNT(*) AS n FROM json_each(?1) j
+       JOIN class_schedule s ON s.id = j.value ->> 'scheduleId'
+       JOIN teachers t ON t.id = j.value ->> 'teacherId' AND t.active = 1`,
+    ).bind(payload).first<{ n: number }>();
+    if (ok?.n !== changes.length) return c.json({ error: "teacher_not_found" }, 404);
+    await db.batch([
+      db.prepare(
+        `UPDATE class_day_plan SET voided_at = ?2 WHERE kind = 'override' AND class_date = ?3 AND voided_at IS NULL
+           AND schedule_id IN (SELECT value ->> 'scheduleId' FROM json_each(?1))`,
+      ).bind(payload, at, b.date),
+      db.prepare(
+        `INSERT INTO class_day_plan (id, kind, class_date, schedule_id, teacher_id, created_by, created_at)
+         SELECT lower(hex(randomblob(16))), 'override', ?2, s.id, j.value ->> 'teacherId', ?3, ?4
+         FROM json_each(?1) j JOIN class_schedule s ON s.id = j.value ->> 'scheduleId'
+         WHERE s.teacher_id <> j.value ->> 'teacherId'`,
+      ).bind(payload, b.date, userId, at),
+    ]);
+    return c.json({ ok: true, saved: changes.length });
+  });
+
+  // An extra class for one day: hour and teacher now, attendance when it happens.
+  app.post("/staff/classes/extra", staff, async (c) => {
+    const b = await c.req.json<{ date?: string; time?: string; teacherId?: string; sourceId?: string | null }>();
+    if (!isDate(b.date) || typeof b.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time)) return c.json({ error: "invalid_time" }, 400);
+    const t = await c.env.DB.prepare("SELECT 1 FROM teachers WHERE id = ? AND active = 1").bind(b.teacherId ?? "").first();
+    if (!t) return c.json({ error: "teacher_not_found" }, 404);
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare(
+      "INSERT INTO class_day_plan (id, kind, class_date, class_time, teacher_id, source_id, created_by, created_at) VALUES (?, 'extra', ?, ?, ?, ?, ?, ?)",
+    ).bind(id, b.date, b.time, b.teacherId, b.sourceId ?? null, c.get("user").id, now()).run();
+    return c.json({ id });
+  });
+
+  app.post("/staff/classes/extra/:id/void", staff, async (c) => {
+    const res = await c.env.DB.prepare(
+      `UPDATE class_day_plan SET voided_at = ? WHERE id = ? AND kind = 'extra' AND voided_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM teacher_classes k WHERE k.day_plan_id = class_day_plan.id AND k.voided_at IS NULL)`,
+    ).bind(now(), c.req.param("id")).run();
+    return res.meta.changes ? c.json({ ok: true }) : c.json({ error: "cannot_edit_class" }, 409);
   });
 
   app.post("/staff/classes", staff, async (c) => {
@@ -68,12 +139,18 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
          WHERE voided_at IS NULL AND date(created_at, '${off}') = ?`,
       ).bind(today),
       db.prepare(
-        `SELECT COUNT(*) AS scheduled,
-                SUM(CASE WHEN k.id IS NOT NULL THEN 1 ELSE 0 END) AS recorded,
-                SUM(CASE WHEN k.id IS NULL AND s.class_time < ? THEN 1 ELSE 0 END) AS overdue
-         FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id AND t.active = 1
-         LEFT JOIN teacher_classes k ON k.schedule_id = s.id AND k.class_date = ? AND k.voided_at IS NULL
-         WHERE s.active = 1 AND s.weekday = ?`,
+        // Timetable slots plus the extras planned for today, the same list reception sees.
+        `SELECT COUNT(*) AS scheduled, SUM(recorded) AS recorded, SUM(CASE WHEN recorded = 0 AND time < ?1 THEN 1 ELSE 0 END) AS overdue
+         FROM (
+           SELECT s.class_time AS time, (k.id IS NOT NULL) AS recorded
+           FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id AND t.active = 1
+           LEFT JOIN teacher_classes k ON k.schedule_id = s.id AND k.class_date = ?2 AND k.voided_at IS NULL
+           WHERE s.active = 1 AND s.weekday = ?3
+           UNION ALL
+           SELECT p.class_time, (k.id IS NOT NULL)
+           FROM class_day_plan p LEFT JOIN teacher_classes k ON k.day_plan_id = p.id AND k.voided_at IS NULL
+           WHERE p.kind = 'extra' AND p.class_date = ?2 AND p.voided_at IS NULL
+         )`,
       ).bind(nowTime, today, weekdayOf(today)),
       db.prepare(
         `SELECT name, stock FROM (
