@@ -3,6 +3,7 @@ import type { AppEnv, Env } from "./env";
 import { requireRole } from "./auth";
 import { localToday, tz } from "./util";
 import { STAMPS_PER_REWARD } from "./rules";
+import { RETURNED_SQL } from "./messages";
 
 // "Clientas" on the home screen: who to greet, celebrate or invite today.
 // Everything is read from attendance (Fitune import, later Slou's own
@@ -60,7 +61,8 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
     db.prepare(`SELECT s.customer_id AS userId, i.name, SUM(i.qty) AS qty FROM sale_items i JOIN sales s ON s.id = i.sale_id
                 WHERE s.voided_at IS NULL AND s.customer_id IS NOT NULL AND i.category = 'smoothie' GROUP BY s.customer_id, i.name`),
     db.prepare("SELECT user_id AS userId, SUM(qty) AS balance FROM stamp_events GROUP BY user_id"),
-    db.prepare("SELECT user_id AS userId, name, purchased_on AS purchasedOn FROM client_packages"),
+    db.prepare(`SELECT p.user_id AS userId, p.name, p.purchased_on AS purchasedOn,
+                       CASE WHEN LOWER(p.name) LIKE '%first time%' THEN ${RETURNED_SQL} ELSE 0 END AS returned FROM client_packages p`),
     db.prepare("SELECT user_id AS userId, trigger_key AS triggerKey FROM message_log WHERE voided_at IS NULL AND trigger_key LIKE 'promo:%'"),
   ]);
 
@@ -74,8 +76,8 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
   const fav = new Map<string, { name: string; qty: number }>();
   for (const r of favorites.results as { userId: string; name: string; qty: number }[]) if ((fav.get(r.userId)?.qty ?? 0) < r.qty) fav.set(r.userId, r);
   const balance = new Map((stamps.results as { userId: string; balance: number }[]).map((r) => [r.userId, r.balance]));
-  const pkgs = new Map<string, { name: string; purchasedOn: string | null }[]>();
-  for (const p of packages.results as { userId: string; name: string; purchasedOn: string | null }[]) pkgs.set(p.userId, [...(pkgs.get(p.userId) ?? []), p]);
+  const pkgs = new Map<string, { name: string; purchasedOn: string | null; returned: number }[]>();
+  for (const p of packages.results as { userId: string; name: string; purchasedOn: string | null; returned: number }[]) pkgs.set(p.userId, [...(pkgs.get(p.userId) ?? []), p]);
   const attendedDays = (id: string) => new Set((byUser.get(id) ?? []).filter((v) => v.status === "attended" || v.date === today).map((v) => v.date));
   const nextBooking = (id: string) => (byUser.get(id) ?? []).find((v) => v.status === "booked" && v.date >= today);
   const lastAttended = (id: string) => (byUser.get(id) ?? []).filter((v) => v.status === "attended").at(-1)?.date ?? null;
@@ -166,7 +168,8 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
     const ps = pkgs.get(id) ?? [];
     const ft = ps.find((p) => /first\s*time/i.test(p.name));
     if (!ft || (first.get(id)?.total ?? 0) < 2) return [];
-    if (ps.some((p) => p !== ft && (p.purchasedOn ?? "") >= (ft.purchasedOn ?? ""))) return [];
+    // She came back on her own (another package, a membership, a platform class): not a lead.
+    if (ft.returned) return [];
     const last = lastAttended(id);
     return last && last >= addDays(today, -30) ? [{ id, last }] : [];
   });

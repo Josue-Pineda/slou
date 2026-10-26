@@ -27,6 +27,15 @@ interface FollowUp {
 
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
+// A First Time package (alias p) whose owner came back on her own: a class paid
+// another way on or after her first First Time class, or another package bought
+// after it. Shared by the follow-up queue and the home cards.
+export const RETURNED_SQL = `(EXISTS (SELECT 1 FROM client_visits w WHERE w.user_id = p.user_id AND w.status = 'attended'
+     AND COALESCE(w.package_id, '') <> p.id
+     AND w.class_date >= (SELECT MIN(f.class_date) FROM client_visits f WHERE f.package_id = p.id AND f.status = 'attended'))
+  OR EXISTS (SELECT 1 FROM client_packages q WHERE q.user_id = p.user_id AND q.id <> p.id AND LOWER(q.name) NOT LIKE '%first time%'
+     AND COALESCE(q.purchased_on, '9999') >= COALESCE(p.purchased_on, '')))`;
+
 // The single definition of "who needs a follow-up now", shared by the queue
 // screen and the home alert so they never disagree.
 export async function followUps(env: Env): Promise<FollowUp[]> {
@@ -38,7 +47,8 @@ export async function followUps(env: Env): Promise<FollowUp[]> {
             (SELECT v2.class_date FROM client_visits v2 WHERE v2.package_id = p.id AND v2.status = 'attended'
                ORDER BY v2.class_date, v2.class_time LIMIT 1 OFFSET 1) AS secondClass,
             (SELECT v3.class_name FROM client_visits v3 WHERE v3.package_id = p.id AND v3.status = 'attended'
-               ORDER BY v3.class_date DESC, v3.class_time DESC LIMIT 1) AS lastClassName
+               ORDER BY v3.class_date DESC, v3.class_time DESC LIMIT 1) AS lastClassName,
+            ${RETURNED_SQL} AS returned
      FROM client_packages p
      JOIN users u ON u.id = p.user_id AND u.deleted_at IS NULL
      JOIN client_visits v ON v.package_id = p.id AND v.status = 'attended' AND v.class_date <= ?1
@@ -47,7 +57,7 @@ export async function followUps(env: Env): Promise<FollowUp[]> {
      HAVING MAX(v.class_date) >= ?3`,
   ).bind(today, FIRST_TIME, addDays(today, -RECENT_DAYS)).all<{
     userId: string; firstName: string | null; lastName: string | null; phone: string | null; packageId: string; packageName: string;
-    purchasedOn: string | null; expiresOn: string | null; attended: number; firstClass: string; lastClass: string; secondClass: string | null; lastClassName: string | null;
+    purchasedOn: string | null; expiresOn: string | null; attended: number; firstClass: string; lastClass: string; secondClass: string | null; lastClassName: string | null; returned: number;
   }>();
   if (!results.length) return [];
   const { results: done } = await env.DB.prepare(
@@ -57,6 +67,8 @@ export async function followUps(env: Env): Promise<FollowUp[]> {
 
   const out: FollowUp[] = [];
   for (const r of results) {
+    // She already came back with something else (a membership, another pack, a platform): no follow-up.
+    if (r.returned) continue;
     const expiresOn = r.expiresOn ?? addDays(r.purchasedOn ?? r.firstClass, FIRST_TIME_DAYS);
     const base = { userId: r.userId, firstName: r.firstName, lastName: r.lastName, phone: r.phone, packageId: r.packageId, packageName: r.packageName,
       firstClass: r.firstClass, secondClass: r.secondClass, lastClassName: r.lastClassName, expiresOn, expiresApprox: !r.expiresOn && !r.purchasedOn };
@@ -96,6 +108,7 @@ interface PackRow { email: string; name?: string; membership: string; purchasedO
 interface VisitRow { email: string; name?: string; phone?: string; classDate: string; classTime?: string; className?: string; status: string; payment?: string }
 
 const STATUSES = ["attended", "booked", "cancelled", "no_show"] as const;
+const PLATFORMS = /fitpass|total\s*pass|wellhub|gympass|classpass|koltin|cortes[ií]a|free|gratis/i;
 const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 // "2 semanas" / "1 mes" / "2 meses" / "10 días" → days.
@@ -213,7 +226,8 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
       const match = packList.filter((x) => x.userId === userId && x.name === v.payment && (!x.purchasedOn || x.purchasedOn <= v.classDate))
         .sort((a, b) => (b.purchasedOn ?? "").localeCompare(a.purchasedOn ?? ""))[0];
       if (match) packageId = match.id;
-      else if (/first time|clase|pack|membres/i.test(v.payment)) {
+      // Any studio package or membership ("SLOU Membership", "8 Clases"…); platforms are not packages.
+      else if (!PLATFORMS.test(v.payment)) {
         const row = { id: crypto.randomUUID(), userId, ext: `${v.email}|${v.payment}|inferred`, name: v.payment, purchasedOn: null, expiresOn: null, credits: credits(v.payment) };
         newPacks.push(row);
         packList.push({ id: row.id, userId, name: row.name, purchasedOn: null, ext: row.ext });

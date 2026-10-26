@@ -599,6 +599,9 @@ const in_rows = [
 ];
 await admin("POST", "/admin/fitune/import", { kind: "packs", rows: [{ email: in_mail("FT"), name: `FT I${run}`, membership: "SLOU First Time", purchasedOn: fu_fd(10), frequency: "2 semanas" }], commit: true });
 in_rows.push({ ...in_v("FT", 9), payment: "SLOU First Time" }, { ...in_v("FT", 5), payment: "SLOU First Time" });
+// Same start, then she kept coming with a membership bought before the report's period.
+await admin("POST", "/admin/fitune/import", { kind: "packs", rows: [{ email: in_mail("FTV"), name: `FTV I${run}`, membership: "SLOU First Time", purchasedOn: fu_fd(12), frequency: "2 semanas" }], commit: true });
+in_rows.push({ ...in_v("FTV", 11), payment: "SLOU First Time" }, { ...in_v("FTV", 8), payment: "SLOU First Time" }, { ...in_v("FTV", 4), payment: "SLOU Membership" });
 const in_imp = await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: in_rows, commit: true });
 // A card customer who buys a lot and booked tomorrow; she is also 1 stamp from her free smoothie.
 const in_vipReg = await register(client(), { firstName: "Vip", lastName: `I${run}`, phone: phone(4), email: in_mail("Vip"), marketingOptIn: true });
@@ -621,6 +624,8 @@ const in_vip = in_has("vip", "Vip");
 check("best customer who booked tomorrow, with her favorite", in_vip && /mañana 09:00/.test(in_vip.note) && /favorito: Verde/.test(in_vip.note) && !in_vip.text, in_vip);
 check("one stamp from a free smoothie", in_has("near", "Vip")?.note === "le falta 1 sello" && in_has("near", "Vip").optIn === true);
 check("finished First Time without buying a package", !!in_has("firsttime", "FT"), in_card("firsttime"));
+check("came back with a membership after First Time: not a lead, and no follow-up message", !in_has("firsttime", "FTV")
+  && !((await staff("GET", "/staff/messages/queue")).body?.items ?? []).some((i) => i.lastName === `I${run}` && i.firstName === "FTV"));
 check("regular who stopped coming", /hace 20 días/.test(in_has("winback", "Perdida")?.note ?? ""), in_card("winback"));
 check("takes classes, never bought a smoothie", !!in_has("trysmoothie", "SinSmoothie"));
 check("buys smoothies, never took a class", in_has("tryclass", "Tienda")?.note?.startsWith("2 compras") && in_has("tryclass", "Tienda").optIn === false);
