@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type Card as CardData, type Config, type History, type User } from "./api";
 import StaffLogin from "./StaffLogin";
 import Register from "./Register";
@@ -27,6 +27,7 @@ export default function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [me, setMe] = useState<{ user: User; card: CardData; history: History | null } | null | undefined>(undefined);
 
+  const justLoggedIn = useRef(false);
   const refresh = useCallback(async () => {
     try {
       setMe(await api<{ user: User; card: CardData; history: History | null }>("/me"));
@@ -46,7 +47,7 @@ export default function App() {
   if (!config || me === undefined) return <main className="center muted">Cargando…</main>;
 
   const staffArea = path.startsWith("/staff") || path.startsWith("/admin");
-  if (!me) return staffArea ? <StaffLogin config={config} onLogin={refresh} /> : <Register config={config} onRegistered={refresh} />;
+  if (!me) return staffArea ? <StaffLogin config={config} onLogin={() => { justLoggedIn.current = true; refresh(); }} /> : <Register config={config} onRegistered={refresh} />;
 
   const logout = async () => {
     await api("/auth/logout", { method: "POST" });
@@ -54,6 +55,16 @@ export default function App() {
   };
 
   const role = me.user.role;
+  // Admins start on Negocio, reception on Mostrador. Only when entering (after
+  // signing in, a bookmark, the home-screen icon), so an admin can still open
+  // the Mostrador tab from inside the app.
+  const entering = justLoggedIn.current || !document.referrer || new URL(document.referrer).origin !== location.origin;
+  if (role === "admin" && entering && (path === "/" || path === "/staff")) {
+    justLoggedIn.current = false;
+    location.replace("/admin");
+    return <main className="center muted">Cargando…</main>;
+  }
+  justLoggedIn.current = false;
   const work = (el: React.ReactNode) => <ToastProvider>{el}</ToastProvider>;
   const props = { user: me.user, onLogout: logout };
   if (role !== "customer") {

@@ -136,7 +136,7 @@ select { font: inherit; padding: 12px 14px; border-radius: 12px; border: 1px sol
 .hint { font-size: 13px; }
 .link.small, .small { font-size: 13px; }
 
-.work { max-width: 1180px; margin: 0 auto; padding: 0 16px 48px; display: flex; flex-direction: column; gap: 18px; }
+.work { max-width: 2200px; margin: 0 auto; padding: 0 clamp(16px, 2.5vw, 40px) 48px; display: flex; flex-direction: column; gap: 18px; }
 .workbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--page); padding-top: 12px; border-bottom: 1px solid var(--line); }
 .workbar-top { display: flex; align-items: center; gap: 14px; justify-content: space-between; }
 .workbar-logo { text-decoration: none; }
