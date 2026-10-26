@@ -378,7 +378,21 @@ export function registerMessageRoutes(app: Hono<AppEnv>) {
     if (!phone) return bad(c, "invalid_phone");
     const taken = await c.env.DB.prepare("SELECT 1 FROM users WHERE phone = ? AND deleted_at IS NULL").bind(phone).first();
     if (taken) return bad(c, "phone_taken", 409);
-    const res = await c.env.DB.prepare("UPDATE users SET phone = ? WHERE id = ? AND phone IS NULL AND deleted_at IS NULL").bind(phone, b.userId ?? "").run();
+    const res = await c.env.DB.prepare(
+      "UPDATE users SET phone = ?, phone_status = NULL, phone_checked_at = NULL WHERE id = ? AND (phone IS NULL OR phone_status = 'invalid') AND deleted_at IS NULL",
+    ).bind(phone, b.userId ?? "").run();
+    if (!res.meta.changes) return bad(c, "not_found", 404);
+    return c.json({ ok: true });
+  });
+
+  // Reception checked the number in WhatsApp: the chat opened (verified) or WhatsApp
+  // said it is not on WhatsApp (invalid). An invalid number can be replaced.
+  app.post("/staff/messages/phone-check", staff, async (c) => {
+    const b = await c.req.json<{ userId?: string; status?: string }>();
+    if (b.status !== "verified" && b.status !== "invalid") return bad(c, "invalid_status");
+    const res = await c.env.DB.prepare(
+      "UPDATE users SET phone_status = ?, phone_checked_at = ?, phone_checked_by = ? WHERE id = ? AND phone IS NOT NULL AND deleted_at IS NULL",
+    ).bind(b.status, now(), c.get("user").id, b.userId ?? "").run();
     if (!res.meta.changes) return bad(c, "not_found", 404);
     return c.json({ ok: true });
   });

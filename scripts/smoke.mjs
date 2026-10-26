@@ -603,6 +603,25 @@ const fx_mom = await admin("POST", "/admin/fitune/import", { kind: "contacts", r
 const fx_kid = await admin("POST", "/admin/fitune/import", { kind: "contacts", rows: [{ email: `hija-${run}@slou.test`, name: "Hija M", phone: fx_sharePhone }], commit: true });
 check("two Fitune accounts with the same phone stay two clients", fx_mom.body?.newContacts === 1 && fx_kid.body?.newContacts === 1, [fx_mom.body, fx_kid.body]);
 
+// ---------- phones: plausible, captured, checked ----------
+check("placeholder phones are rejected at sign-up", (await register(client(), { firstName: "X", phone: "1234567890", email: `ph1-${run}@slou.test` })).body?.error === "invalid_phone"
+  && (await register(client(), { firstName: "X", phone: "0551234567", email: `ph2-${run}@slou.test` })).body?.error === "invalid_phone");
+const ph_mail = `ph-${run}@slou.test`;
+await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [{ email: ph_mail, name: `SinCel P${run}`, phone: "", classDate: fu_fd(2), classTime: "08:00", className: "Pulse", status: "attended", payment: "fitpass" }], commit: true });
+const ph_card = ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "phones")?.people?.find((p) => p.name === `SinCel P${run}`);
+check("home asks for the phone of a client who came lately without one", ph_card?.ask === "phone", ph_card);
+const ph_num = `55${String(Date.now() + 7).slice(-8)}`;
+check("reception saves it right there", (await staff("POST", "/staff/messages/phone", { userId: ph_card?.id, phone: ph_num })).status === 200
+  && !((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "phones")?.people?.some((p) => p.id === ph_card?.id));
+const ph_new = await register(client(), { firstName: "Nueva", lastName: `V${run}`, phone: `56${String(Date.now() + 11).slice(-8)}`, email: `pv-${run}@slou.test` });
+const ph_chk = ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "phone_check")?.people?.find((p) => p.id === ph_new.body?.user?.id);
+check("a new card's phone is listed to check in WhatsApp", ph_chk?.ask === "check" && ph_chk.phone, ph_chk);
+await staff("POST", "/staff/messages/phone-check", { userId: ph_chk?.id, status: "invalid" });
+check("a phone that does not exist is asked again, and can be replaced", ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "phone_check")?.people?.every((p) => p.id !== ph_chk?.id)
+  && (await staff("POST", "/staff/messages/phone", { userId: ph_chk?.id, phone: `57${String(Date.now() + 13).slice(-8)}` })).status === 200);
+const ins_goal = (await staff("GET", "/staff/insights")).body?.goal;
+check("First Time goal: rate against 33 %", ins_goal?.target === 0.33 && ins_goal.total > 0 && ins_goal.rate >= 0 && ins_goal.rate <= 1, ins_goal);
+
 // ---------- "Clientas" on the home screen ----------
 const in_mail = (k) => `in-${k}-${run}@slou.test`;
 const in_v = (k, daysAgo, status = "attended", time = "08:00") => ({ email: in_mail(k), name: `${k} I${run}`, phone: "", classDate: fu_fd(daysAgo), classTime: time, className: "Pilates", status, payment: "Pack 8" });
@@ -636,7 +655,7 @@ await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [{ ...in
 const in_cards = (await staff("GET", "/staff/insights")).body?.cards ?? [];
 const in_card = (key) => in_cards.find((c) => c.key === key);
 const in_has = (key, who) => in_card(key)?.people?.find((p) => p.name === `${who} I${run}`);
-check("home shows only the First Time cards", in_cards.every((c) => ["ft_month", "ft_lost", "import"].includes(c.key)), in_cards.map((c) => c.key));
+check("home shows only the essential client cards", in_cards.every((c) => ["ft_month", "ft_lost", "renew", "phones", "phone_check", "import"].includes(c.key)), in_cards.map((c) => c.key));
 check("bought First Time this month, with how many classes she used", /1 de 2 clases/.test(in_has("ft_month", "FTN")?.note ?? "") && !/volvió/.test(in_has("ft_month", "FTN").note), in_card("ft_month"));
 if (fu_fd(12).slice(0, 7) === todayIso.slice(0, 7)) check("this month's buyer who came back is marked", /volvió a comprar/.test(in_has("ft_month", "FTV")?.note ?? ""), in_has("ft_month", "FTV"));
 const in_lost = in_has("ft_lost", "FT");
@@ -645,6 +664,10 @@ check("came back with a membership after First Time: not in 'no volvió', and no
   && !((await staff("GET", "/staff/messages/queue")).body?.items ?? []).some((i) => i.lastName === `I${run}` && i.firstName === "FTV"));
 check("still using her First Time: not in 'no volvió'", !in_has("ft_lost", "FTN"));
 check("no 'import from Fitune' card when there is recent attendance", !in_card("import"));
+await admin("POST", "/admin/fitune/import", { kind: "packs", rows: [{ email: in_mail("Ren"), name: `Ren I${run}`, membership: "4 Clases", purchasedOn: fu_fd(20), expiresOn: fu_fd(-3), frequency: "1 mes" }], commit: true });
+await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [3, 6, 9].map((d) => ({ ...in_v("Ren", d), payment: "4 Clases" })), commit: true });
+const in_ren = ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "renew")?.people?.find((p) => p.name === `Ren I${run}`);
+check("renewal: one class left of her 4 and it expires soon, with a WhatsApp offer", /queda 1 clase/.test(in_ren?.note ?? "") && in_ren.triggerKey?.startsWith("promo:renew:") && /renovarlo/.test(in_ren.text), in_ren);
 const in_skip = await staff("POST", "/staff/messages/log", { userId: in_lost.id, triggerKey: in_lost.triggerKey, text: in_lost.text, status: "skipped" });
 check("after 'Omitir' she leaves the card", in_skip.status === 200 && !((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "ft_lost")?.people?.some((p) => p.id === in_lost.id), in_skip.body);
 await staff("POST", `/staff/messages/${in_skip.body.id}/void`);

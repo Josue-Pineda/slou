@@ -7,7 +7,8 @@ import { useRefreshOnReturn, useToast } from "./ui";
 // leaves that card until the next period, with "Deshacer".
 
 type Kind = "welcome" | "celebrate" | "vip" | "opportunity" | "care" | "info";
-interface Person { id: string; name: string; phone: string | null; note: string; text?: string; triggerKey?: string; optIn: boolean }
+interface Person { id: string; name: string; phone: string | null; note: string; text?: string; triggerKey?: string; optIn: boolean; ask?: "phone" | "check" }
+interface Goal { rate: number; target: number; converted: number; total: number; monthRate: number | null }
 interface Card { key: string; kind: Kind; icon: string; title: string; subtitle: string; people: Person[]; more: number; href?: string; action?: string }
 
 const waLink = (phone: string, text: string) => `https://wa.me/52${phone}?text=${encodeURIComponent(text)}`;
@@ -17,8 +18,10 @@ const SHOW = 5;
 export default function ClientInsights() {
   const toast = useToast();
   const [cards, setCards] = useState<Card[] | null>(null);
+  const [goal, setGoal] = useState<Goal | null>(null);
+  const [phones, setPhones] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const load = useCallback(() => { api<{ cards: Card[] }>("/staff/insights").then((d) => setCards(d.cards)).catch(() => setCards([])); }, []);
+  const load = useCallback(() => { api<{ cards: Card[]; goal: Goal | null }>("/staff/insights").then((d) => { setCards(d.cards); setGoal(d.goal); }).catch(() => setCards([])); }, []);
   useEffect(load, [load]);
   useRefreshOnReturn(load);
 
@@ -38,12 +41,29 @@ export default function ClientInsights() {
     log(p, "sent");
   };
 
-  if (!cards?.length) return null;
+  const savePhone = (p: Person) =>
+    api("/staff/messages/phone", { method: "POST", body: { userId: p.id, phone: phones[p.id] ?? "" } })
+      .then(() => { toast(`Teléfono de ${p.name} guardado`); setPhones({ ...phones, [p.id]: "" }); load(); })
+      .catch((e) => toast(errorText(e), "error"));
+  const checked = (p: Person, status: "verified" | "invalid") =>
+    api("/staff/messages/phone-check", { method: "POST", body: { userId: p.id, status } })
+      .then(() => { toast(status === "verified" ? `${p.name}: teléfono verificado` : `${p.name}: hay que pedirle otro teléfono`); load(); })
+      .catch((e) => toast(errorText(e), "error"));
+  const pct = (n: number) => `${Math.round(n * 100)} %`;
+
+  if (!cards?.length && !goal) return null;
   return (
     <section aria-label="Clientas">
       <h2 className="tag section-title">Clientas</h2>
+      {goal ? (
+        <div className={goal.rate >= goal.target ? "goal met" : "goal"} role="group" aria-label="Meta de conversión de First Time">
+          <div className="goal-head"><span>Vuelven a comprar después de First Time</span><strong>{pct(goal.rate)}</strong></div>
+          <div className="goal-track" aria-hidden="true"><span className="goal-fill" style={{ width: `${Math.min(100, (goal.rate / goal.target) * 100)}%` }} /></div>
+          <p className="muted small-note">{goal.converted} de {goal.total} clientas · meta {pct(goal.target)}{goal.monthRate !== null ? ` · este mes ${pct(goal.monthRate)}` : ""}</p>
+        </div>
+      ) : null}
       <div className="insights">
-        {cards.map((c) => (
+        {(cards ?? []).map((c) => (
           <article key={c.key} className={`insight ${c.kind}`}>
             <header>
               <span className="insight-icon" aria-hidden="true">{c.icon}</span>
@@ -57,7 +77,18 @@ export default function ClientInsights() {
                 {(open[c.key] ? c.people : c.people.slice(0, SHOW)).map((p) => (
                   <li key={p.id}>
                     <span className="who"><strong>{p.name}</strong><span className="muted small-note">{p.note}{PROMO.includes(c.kind) && !p.optIn ? " · no aceptó promos" : ""}</span></span>
-                    {p.text ? (
+                    {p.ask === "phone" ? (
+                      <form className="insight-actions" onSubmit={(e) => { e.preventDefault(); savePhone(p); }}>
+                        <input id={`ph-${p.id}`} className="phone-input" type="tel" inputMode="tel" placeholder="10 dígitos" aria-label={`Celular de ${p.name}`} value={phones[p.id] ?? ""} onChange={(e) => setPhones({ ...phones, [p.id]: e.target.value })} />
+                        <button className="small" type="submit" disabled={(phones[p.id] ?? "").replace(/\D/g, "").length < 10}>Guardar</button>
+                      </form>
+                    ) : p.ask === "check" ? (
+                      <span className="insight-actions">
+                        <button className="small wa-btn" onClick={() => window.open(waLink(p.phone!, p.text ?? ""), "_blank", "noopener")}>WhatsApp</button>
+                        <button className="small" onClick={() => checked(p, "verified")} aria-label={`El teléfono de ${p.name} existe`}>✓ Existe</button>
+                        <button className="link small" onClick={() => checked(p, "invalid")}>No existe</button>
+                      </span>
+                    ) : p.text ? (
                       <span className="insight-actions">
                         {p.phone ? <button className="small wa-btn" onClick={() => send(p)}>WhatsApp</button> : <span className="muted small-note">sin teléfono</span>}
                         <button className="link small" aria-label={`Omitir a ${p.name}`} onClick={() => log(p, "skipped")}>Omitir</button>

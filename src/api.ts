@@ -120,7 +120,7 @@ export const ERROR_TEXT: Record<string, string> = {
   note_required: "Escribe el motivo del ajuste.",
   forbidden: "No tienes permiso para esto.",
   invalid_email: "Revisa el correo.",
-  invalid_phone: "El teléfono debe tener 10 dígitos.",
+  invalid_phone: "Escribe tu celular real de 10 dígitos, con lada (por ejemplo 55 1234 5678).",
   invalid_name: "Escribe tu nombre y apellido.",
   privacy_required: "Acepta el aviso de privacidad para continuar.",
   phone_taken: "Ya hay una tarjeta con este teléfono. Pide en recepción que te la recuperen.",
