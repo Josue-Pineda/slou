@@ -5,6 +5,9 @@ import { now, randomToken, USER_COLUMNS, customerById, type UserRow } from "./db
 import { cleanName, normalizeEmail, normalizePhone } from "./validate";
 import { CUSTOMER_SQL, type CustomerRow } from "./dashboard";
 import { STAMPS_PER_REWARD } from "./rules";
+import { localToday } from "./util";
+
+const daysBefore = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 
 // Reception registers and edits customers at the counter; deleting a customer
 // and bulk imports are admin-only. Every change lands in customer_changes.
@@ -122,6 +125,63 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
       .bind(c.req.param("id"))
       .all<{ action: string; changes: string | null; createdAt: string; staffName: string }>();
     return c.json({ changes: results.map((r) => ({ ...r, changes: r.changes ? JSON.parse(r.changes) : null })) });
+  });
+
+  // Her single profile: packages with the classes left, attendance, counter
+  // purchases and the messages sent. Every query uses an index on her id.
+  app.get("/staff/customers/:id/profile", requireRole("staff"), async (c) => {
+    const id = c.req.param("id");
+    const today = localToday(c.env);
+    const db = c.env.DB;
+    const [packs, visits, totals, sales, spent, messages] = await db.batch([
+      db.prepare(
+        `SELECT p.id, p.name, p.credits_total AS credits, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn,
+                (SELECT COUNT(*) FROM client_visits v WHERE v.package_id = p.id AND v.status = 'attended') AS used
+         FROM client_packages p WHERE p.user_id = ? ORDER BY COALESCE(p.purchased_on, p.created_at) DESC LIMIT 20`,
+      ).bind(id),
+      db.prepare(
+        `SELECT v.class_date AS date, v.class_time AS time, v.class_name AS className, v.status, p.name AS packageName
+         FROM client_visits v LEFT JOIN client_packages p ON p.id = v.package_id
+         WHERE v.user_id = ? ORDER BY v.class_date DESC, v.class_time DESC LIMIT 30`,
+      ).bind(id),
+      db.prepare(
+        `SELECT SUM(status = 'attended') AS attended, SUM(status = 'attended' AND class_date >= ?2) AS last30,
+                SUM(status = 'no_show') AS noShow, SUM(status = 'cancelled') AS cancelled,
+                MIN(CASE WHEN status = 'attended' THEN class_date END) AS firstClass,
+                MAX(CASE WHEN status = 'attended' THEN class_date END) AS lastClass,
+                MIN(CASE WHEN status = 'booked' AND class_date >= ?3 THEN class_date || ' ' || COALESCE(class_time, '') END) AS nextBooking
+         FROM client_visits WHERE user_id = ?1`,
+      ).bind(id, daysBefore(today, 30), today),
+      db.prepare(
+        `SELECT s.id, s.created_at AS createdAt, s.total_cents AS totalCents, s.payment_method AS method,
+                GROUP_CONCAT(CASE WHEN i.qty > 1 THEN i.qty || ' × ' || i.name ELSE i.name END, ', ') AS items
+         FROM sales s JOIN sale_items i ON i.sale_id = s.id
+         WHERE s.customer_id = ? AND s.voided_at IS NULL GROUP BY s.id ORDER BY s.created_at DESC LIMIT 20`,
+      ).bind(id),
+      db.prepare("SELECT COALESCE(SUM(total_cents), 0) AS cents, COUNT(*) AS n FROM sales WHERE customer_id = ? AND voided_at IS NULL").bind(id),
+      db.prepare(
+        `SELECT m.created_at AS createdAt, m.trigger_key AS triggerKey, m.status, m.body, COALESCE(s.first_name, s.email) AS staffName
+         FROM message_log m LEFT JOIN users s ON s.id = m.sent_by
+         WHERE m.user_id = ? AND m.voided_at IS NULL ORDER BY m.created_at DESC LIMIT 20`,
+      ).bind(id),
+    ]);
+    const t = (totals.results[0] ?? {}) as Record<string, number | string | null>;
+    const s = (spent.results[0] ?? {}) as { cents?: number; n?: number };
+    return c.json({
+      packages: (packs.results as { credits: number | null; used: number; expiresOn: string | null }[]).map((p) => ({
+        ...p,
+        left: p.credits == null ? null : Math.max(p.credits - p.used, 0),
+        state: p.expiresOn && p.expiresOn < today ? "expired" : p.credits != null && p.used >= p.credits ? "used" : "active",
+      })),
+      visits: visits.results,
+      totals: {
+        attended: Number(t.attended ?? 0), last30: Number(t.last30 ?? 0), noShow: Number(t.noShow ?? 0), cancelled: Number(t.cancelled ?? 0),
+        firstClass: t.firstClass ?? null, lastClass: t.lastClass ?? null, nextBooking: t.nextBooking ?? null,
+        spentCents: s.cents ?? 0, sales: s.n ?? 0,
+      },
+      sales: sales.results,
+      messages: messages.results,
+    });
   });
 
   // Same as a customer deleting her own card: personal data goes, the ledger

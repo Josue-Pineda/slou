@@ -554,6 +554,9 @@ const fu_homeFu = (await staff("GET", "/staff/home")).body?.alerts?.find((a) => 
 check("home tells reception there are follow-ups", fu_homeFu && /First Time/.test(fu_homeFu.text), fu_homeFu);
 const fu_sentLog = await staff("POST", "/staff/messages/log", { userId: fu_lucia.userId, templateKey: fu_lucia.templateKey, triggerKey: fu_lucia.triggerKey, text: fu_lucia.text, status: "sent" });
 check("sending records it and it leaves the queue", fu_sentLog.status === 200 && !(await staff("GET", "/staff/messages/queue")).body.items.some((i) => i.triggerKey === fu_lucia.triggerKey));
+const fu_prof = await staff("GET", `/staff/customers/${fu_lucia.userId}/profile`);
+check("client profile: package with classes used, attendance and the message sent", fu_prof.status === 200 && fu_prof.body.packages?.length === 1 && fu_prof.body.packages[0].used === 1 && fu_prof.body.totals?.attended === 1 && fu_prof.body.visits?.[0]?.className === "Morning Pulse" && fu_prof.body.messages?.length === 1, fu_prof.body);
+check("without a staff session the profile is closed", [401, 403].includes((await anon("GET", `/staff/customers/${fu_lucia.userId}/profile`)).status));
 check("the same follow-up cannot be logged twice", (await staff("POST", "/staff/messages/log", { userId: fu_lucia.userId, triggerKey: fu_lucia.triggerKey, text: "x", status: "sent" })).status === 409);
 await staff("POST", `/staff/messages/${fu_sentLog.body.id}/void`);
 check("'Deshacer' puts it back in the queue", (await staff("GET", "/staff/messages/queue")).body.items.some((i) => i.triggerKey === fu_lucia.triggerKey));

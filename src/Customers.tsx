@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, dateOf, errorText, type User } from "./api";
 import { Empty, Loading, Modal, staffNav, useDebounced, useToast, WorkBar } from "./ui";
 import { CustomerForm, ImportCustomers, type CustomerFields } from "./CustomerAdmin";
+import { ClientProfile } from "./ClientProfile";
 
 interface Row {
   id: string; publicId: string; firstName: string; lastName: string; name: string; email: string; phone: string; createdAt: string; marketingOptIn: boolean; birthday: string | null;
@@ -173,6 +174,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
             <button className="small" onClick={() => edit(open.row)}>Editar datos</button>
             {isAdmin ? <button className="small danger" onClick={() => remove(open.row)}>Borrar clienta</button> : null}
           </div>
+          <ClientProfile id={open.row.id} />
           {open.changes.length ? (
             <>
               <h3 className="tag">Cambios en sus datos</h3>
