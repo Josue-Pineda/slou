@@ -600,3 +600,25 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .rank { margin: 8px 0 0; padding-left: 22px; display: grid; gap: 8px; }
 .rank li { line-height: 1.35; }
 .chart-grid.wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+/* Inicio: clientas */
+.insights { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; }
+.insight { --accent: var(--cup); display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--accent); }
+.insight.welcome { --accent: #c9a227; background: #fdf8e8; }
+.insight.celebrate { --accent: #d9622b; background: #fdf0e8; }
+.insight.vip { --accent: var(--ink); background: #f3ede6; }
+.insight.opportunity { --accent: var(--ok); background: #eef4ee; }
+.insight.care { --accent: #b0566e; background: #f9eef1; }
+.insight header { display: flex; gap: 12px; align-items: flex-start; }
+.insight-icon { font-size: 28px; line-height: 1; flex: none; }
+.insight h3 { margin: 0; font-size: 17px; color: var(--ink); }
+.insight .small-note { margin: 2px 0 0; }
+.insight-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.insight-people li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.insight-people .who { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.insight-people .chip { margin-left: 6px; font-size: 11px; padding: 2px 8px; }
+.insight-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.insight .wa-btn, .insight .wa-btn:hover { background: #1f8f4e; border-color: #1f8f4e; color: #fff; }
+.insight > .button { align-self: flex-start; }
+.insight, .insight-people .who { text-align: left; align-items: flex-start; }
+.insight header { align-items: flex-start; }
+.insight .small-note, .insight h3 { text-align: left; }

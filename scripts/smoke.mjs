@@ -565,6 +565,51 @@ const fu_claim = await register(fu_claimer, { firstName: "Lucía", lastName: `F$
 check("a Fitune contact registering with the same phone and email claims her row", fu_claim.status === 200 && fu_claim.body?.user?.id === fu_lucia.userId, fu_claim.body);
 check("someone else cannot fu_claim it with only the phone", (await register(client(), { firstName: "X", phone: phone(9), email: `otra-${run}@slou.test` })).status === 409);
 
+// ---------- "Clientas" on the home screen ----------
+const in_mail = (k) => `in-${k}-${run}@slou.test`;
+const in_v = (k, daysAgo, status = "attended", time = "08:00") => ({ email: in_mail(k), name: `${k} I${run}`, phone: "", classDate: fu_fd(daysAgo), classTime: time, className: "Pilates", status, payment: "Pack 8" });
+const in_rows = [
+  in_v("Nueva", 0, "booked", "21:00"),
+  ...[7, 6, 5, 4, 3, 2, 1].map((d) => in_v("Racha", d)),
+  in_v("Dos", 2), in_v("Dos", 1),
+  ...[1, 8, 15, 22, 29].map((d) => in_v("Constante", d)),
+  in_v("Perdida", 20), in_v("Perdida", 25), in_v("Perdida", 30),
+  ...[3, 10, 17].map((d) => in_v("SinSmoothie", d)),
+];
+await admin("POST", "/admin/fitune/import", { kind: "packs", rows: [{ email: in_mail("FT"), name: `FT I${run}`, membership: "SLOU First Time", purchasedOn: fu_fd(10), frequency: "2 semanas" }], commit: true });
+in_rows.push({ ...in_v("FT", 9), payment: "SLOU First Time" }, { ...in_v("FT", 5), payment: "SLOU First Time" });
+const in_imp = await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: in_rows, commit: true });
+// A card customer who buys a lot and booked tomorrow; she is also 1 stamp from her free smoothie.
+const in_vipReg = await register(client(), { firstName: "Vip", lastName: `I${run}`, phone: phone(4), email: in_mail("Vip"), marketingOptIn: true });
+await sell(staff, { customerPublicId: in_vipReg.body?.user?.publicId, items: [{ productId: verde.id, qty: 23 }], paymentMethod: "card" });
+await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [in_v("Vip", -1, "booked", "09:00")], commit: true });
+// Buys smoothies, never took a class.
+const in_shopReg = await register(client(), { firstName: "Tienda", lastName: `I${run}`, phone: phone(0), email: in_mail("Tienda") });
+await sell(staff, { customerPublicId: in_shopReg.body?.user?.publicId, items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" });
+await sell(staff, { customerPublicId: in_shopReg.body?.user?.publicId, items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" });
+check("insights: test attendance imported", in_imp.status === 200, in_imp.body);
+check("customers cannot read insights", (await newPhone("GET", "/staff/insights")).status === 403);
+const in_cards = (await staff("GET", "/staff/insights")).body?.cards ?? [];
+const in_card = (key) => in_cards.find((c) => c.key === key);
+const in_has = (key, who) => in_card(key)?.people?.find((p) => p.name === `${who} I${run}`);
+check("first time: her first class is today", /primera clase hoy 21:00/.test(in_has("welcome", "Nueva")?.note ?? ""), in_card("welcome"));
+check("streak of 7 days in a row, with a WhatsApp suggestion", in_has("streak7", "Racha")?.note === "7 días seguidos" && /7 días seguidos/.test(in_has("streak7", "Racha").text) && in_has("streak7", "Racha").triggerKey?.startsWith("promo:streak7:"), in_card("streak7"));
+check("2 days in a row is 'en racha', not on fire", in_has("streak", "Dos")?.note === "2 días seguidos" && !in_has("streak7", "Dos"));
+check("weeks in a row: 5 weeks without missing", in_has("weeks", "Constante")?.note === "5 semanas seguidas", in_card("weeks"));
+const in_vip = in_has("vip", "Vip");
+check("best customer who booked tomorrow, with her favorite", in_vip && /mañana 09:00/.test(in_vip.note) && /favorito: Verde/.test(in_vip.note) && !in_vip.text, in_vip);
+check("one stamp from a free smoothie", in_has("near", "Vip")?.note === "le falta 1 sello" && in_has("near", "Vip").optIn === true);
+check("finished First Time without buying a package", !!in_has("firsttime", "FT"), in_card("firsttime"));
+check("regular who stopped coming", /hace 20 días/.test(in_has("winback", "Perdida")?.note ?? ""), in_card("winback"));
+check("takes classes, never bought a smoothie", !!in_has("trysmoothie", "SinSmoothie"));
+check("buys smoothies, never took a class", in_has("tryclass", "Tienda")?.note?.startsWith("2 compras") && in_has("tryclass", "Tienda").optIn === false);
+check("no 'import from Fitune' card when there is recent attendance", !in_card("import"));
+const in_fire = in_has("streak7", "Racha");
+const in_skip = await staff("POST", "/staff/messages/log", { userId: in_fire.id, triggerKey: in_fire.triggerKey, text: in_fire.text, status: "skipped" });
+check("after 'Omitir' she leaves the card", in_skip.status === 200 && !((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "streak7")?.people?.some((p) => p.id === in_fire.id), in_skip.body);
+await staff("POST", `/staff/messages/${in_skip.body.id}/void`);
+check("'Deshacer' brings her back", ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "streak7")?.people?.some((p) => p.id === in_fire.id));
+
 const evil = await staff("POST", "/staff/sales", { saleId: id(), items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" }, { Origin: "https://evil.example" });
 check("cross-origin POST blocked", evil.status === 403 && evil.body?.error === "bad_origin", evil);
 

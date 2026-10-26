@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, mxn, type User } from "./api";
+import ClientInsights from "./ClientInsights";
 import { Loading, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 
 // Admin home: what matters today and this month on one screen, with the
@@ -88,6 +89,8 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
         <>
           <Alerts alerts={d.alerts} onDone={load} />
           {!d.alerts.length ? <p className="all-clear">✓ Todo al día: no hay pendientes.</p> : null}
+
+          <ClientInsights />
 
           <h2 className="tag section-title">Hoy</h2>
           <div className="kpis">
