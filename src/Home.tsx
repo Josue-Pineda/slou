@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, mxn, type User } from "./api";
 import ClientInsights from "./ClientInsights";
-import { Loading, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
+import { Loading, QUICK, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 
 // Admin home: what matters today and this month on one screen, with the
 // alerts that used to wait until someone went looking. Details are one tap away.
@@ -62,15 +62,6 @@ export function StaffAlerts() {
 }
 
 // Most used first: what reception and the owner do every day.
-const QUICK = [
-  { href: "/staff", label: "Nueva venta", icon: "🛒", main: true },
-  { href: "/staff/clases", label: "Registrar clases", icon: "🧘", main: true },
-  { href: "/admin/pagos", label: "Pagar maestras", icon: "💸", main: true },
-  { href: "/staff/mensajes", label: "Seguimiento", icon: "💬" },
-  { href: "/admin/finanzas/gastos", label: "Registrar gasto", icon: "🧾" },
-  { href: "/admin/finanzas/ingresos", label: "Registrar ingreso", icon: "💰" },
-  { href: "/admin/ventas", label: "Estadísticas", icon: "📊" },
-];
 
 const greeting = () => {
   const h = new Date().getHours();

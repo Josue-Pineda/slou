@@ -16,7 +16,7 @@ import ProductDetail from "./ProductDetail";
 import Inventory from "./Inventory";
 import Reports from "./Reports";
 import Team from "./Team";
-import { ToastProvider } from "./ui";
+import { ToastProvider, setSignedIn } from "./ui";
 import Privacy from "./Privacy";
 import StaffHome from "./StaffHome";
 import PayrollPage from "./Payroll";
@@ -72,6 +72,7 @@ export default function App() {
   justLoggedIn.current = false;
   const work = (el: React.ReactNode) => <ToastProvider>{el}</ToastProvider>;
   const props = { user: me.user, onLogout: logout };
+  setSignedIn(me.user);
   if (role !== "customer") {
     if (path === "/staff/hoy") return work(<Today {...props} />);
     if (path === "/staff/productos" || path === "/admin/productos") return work(<Products {...props} />);

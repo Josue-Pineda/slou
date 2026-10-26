@@ -725,6 +725,11 @@ await admin("POST", `/admin/finance/schedule/${slotA.id}/remove`);
 await admin("POST", `/admin/finance/schedule/${slotB.id}/remove`);
 await admin("POST", `/admin/finance/schedule/${mv2.body?.id}/remove`);
 
+// ---------- profile menu ----------
+check("staff can rename themselves", (await staff("PATCH", "/staff/me", { firstName: "Recepción", lastName: "Slou" })).status === 200);
+check("without a staff session the profile edit is closed", [401, 403].includes((await anon("PATCH", "/staff/me", { firstName: "X" })).status));
+check("a name is required", (await staff("PATCH", "/staff/me", { firstName: "" })).body?.error === "invalid_name");
+
 // ---------- retention ----------
 check("reception cannot see retention", (await staff("GET", "/admin/stats/retention")).status === 403);
 const ret = await admin("GET", "/admin/stats/retention");

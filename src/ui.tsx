@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, errorText, type Member } from "./api";
+import { api, errorText, type Member, type User } from "./api";
 import { Logo } from "./LoyaltyCard";
 
 // ---------- toasts ----------
@@ -46,6 +46,85 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 export const Loading = ({ text = "Cargando…" }: { text?: string }) => <p className="loading muted">{text}</p>;
 
 // ---------- work-area chrome (reception & admin) ----------
+// The admin's shortcuts on Inicio. They are not repeated in the side menu.
+export const QUICK = [
+  { href: "/staff", label: "Nueva venta", icon: "🛒", main: true },
+  { href: "/staff/clases", label: "Registrar clases", icon: "🧘", main: true },
+  { href: "/admin/pagos", label: "Pagar maestras", icon: "💸", main: true },
+  { href: "/staff/mensajes", label: "Seguimiento", icon: "💬" },
+  { href: "/admin/finanzas/gastos", label: "Registrar gasto", icon: "🧾" },
+  { href: "/admin/finanzas/ingresos", label: "Registrar ingreso", icon: "💰" },
+  { href: "/admin/ventas", label: "Estadísticas", icon: "📊" },
+];
+
+// Who is signed in, for the avatar; App sets it once per load.
+let signedIn: User | null = null;
+export const setSignedIn = (u: User | null) => { signedIn = u; };
+const initials = (u: User) => ((u.firstName?.[0] ?? u.email[0] ?? "") + (u.lastName?.[0] ?? "")).toUpperCase();
+
+function Avatar({ u, size = 36 }: { u: User; size?: number }) {
+  const [broken, setBroken] = useState(false);
+  return u.photoUrl && !broken
+    ? <img className="avatar-img" src={u.photoUrl} alt="" width={size} height={size} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+    : <span className="avatar-initials" style={{ width: size, height: size, fontSize: size * 0.4 }}>{initials(u)}</span>;
+}
+
+// The circle at the top right: account, team (admin) and sign out.
+function ProfileMenu({ onLogout }: { onLogout?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({ firstName: signedIn?.firstName ?? "", lastName: signedIn?.lastName ?? "" });
+  const [error, setError] = useState<string | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    window.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc); };
+  }, [open]);
+  const u = signedIn;
+  if (!u) return null;
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api("/staff/me", { method: "PATCH", body: form });
+      location.reload();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+  const fullName = [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email;
+  return (
+    <div className="profile-menu" ref={ref}>
+      <button className="avatar-btn" aria-label="Mi cuenta" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}><Avatar u={u} /></button>
+      {open ? (
+        <div className="profile-pop" role="menu">
+          <div className="profile-head">
+            <Avatar u={u} size={48} />
+            <div><strong>{fullName}</strong><span className="muted block small">{u.email}</span><span className="tag">{u.role === "admin" ? "Administración" : "Recepción"}</span></div>
+          </div>
+          {editing ? (
+            <form className="profile-form" onSubmit={save}>
+              <label><span className="tag">Nombre</span><input required value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} /></label>
+              <label><span className="tag">Apellido</span><input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></label>
+              {error ? <p className="error">{error}</p> : null}
+              <div className="head-actions"><button type="submit" className="primary small">Guardar</button><button type="button" className="link" onClick={() => setEditing(false)}>Cancelar</button></div>
+            </form>
+          ) : (
+            <>
+              <button role="menuitem" className="profile-item" onClick={() => setEditing(true)}>Editar mi nombre</button>
+              {u.role === "admin" ? <a role="menuitem" className="profile-item" href="/admin/equipo">Equipo y accesos</a> : null}
+              {onLogout ? <button role="menuitem" className="profile-item danger-text" onClick={onLogout}>Cerrar sesión</button> : null}
+            </>
+          )}
+          <p className="muted small profile-note">La foto viene de tu cuenta de Google.</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 // A side menu grouped by section, like Fitune: fixed on a computer and an iPad
 // in landscape, a drawer behind ☰ on narrower screens.
 export interface NavItem { href: string; label: string; section: string }
@@ -73,6 +152,7 @@ export function WorkBar({ title, user, nav, onLogout }: { title: string; user: s
         <button className="menu-btn" aria-label="Abrir menú" aria-expanded={open} onClick={() => setOpen(true)}>☰</button>
         <a href={home} className="workbar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
         <span className="topbar-here">{current?.label ?? ""}</span>
+        <ProfileMenu onLogout={onLogout} />
       </header>
       {open ? <div className="sidebar-scrim" onClick={() => setOpen(false)} /> : null}
       <aside className={open ? "sidebar open" : "sidebar"} aria-label="Menú">
@@ -87,10 +167,6 @@ export function WorkBar({ title, user, nav, onLogout }: { title: string; user: s
             </div>
           ))}
         </nav>
-        <div className="sidebar-foot">
-          <span className="tag who">{title} · {user}</span>
-          {onLogout ? <button className="link" onClick={onLogout}>Salir</button> : null}
-        </div>
       </aside>
     </>
   );
@@ -98,7 +174,7 @@ export function WorkBar({ title, user, nav, onLogout }: { title: string; user: s
 
 // One place per screen. Nómina holds everything about paying teachers (week,
 // month and timetable); its totals feed Finanzas as "Sueldos".
-export const staffNav = (isAdmin: boolean): NavItem[] => [
+export const staffNav = (isAdmin: boolean): NavItem[] => ([
   ...(isAdmin ? [{ href: "/admin", label: "Inicio", section: "" }] : []),
   { href: "/staff", label: "Nueva venta", section: "Mostrador" },
   { href: "/staff/hoy", label: "Ventas del día", section: "Mostrador" },
@@ -123,8 +199,7 @@ export const staffNav = (isAdmin: boolean): NavItem[] => [
       ]
     : []),
   { href: "/staff/reportes", label: "Reporte de tienda", section: "Reportes" },
-  ...(isAdmin ? [{ href: "/admin/equipo", label: "Equipo", section: "Ajustes" }] : []),
-];
+] as NavItem[]).filter((n) => !isAdmin || !QUICK.some((q) => q.href === n.href));
 
 // ---------- debounced search with explicit states ----------
 export function useDebounced<T>(value: T, ms = 300) {

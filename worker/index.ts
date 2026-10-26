@@ -223,6 +223,15 @@ app.get("/me", requireRole("customer"), async (c) => {
   return c.json({ user, card: cardState(await balanceOf(c.env, user.id)), history });
 });
 
+// Staff edit how their own name shows in the app (the profile menu).
+app.patch("/staff/me", requireRole("staff"), async (c) => {
+  const b = await c.req.json<{ firstName?: unknown; lastName?: unknown }>();
+  const firstName = cleanName(b.firstName), lastName = b.lastName ? cleanName(b.lastName) : null;
+  if (!firstName || (b.lastName && !lastName)) return c.json({ error: "invalid_name" }, 400);
+  await c.env.DB.prepare("UPDATE users SET first_name = ?, last_name = ? WHERE id = ?").bind(firstName, lastName, c.get("user").id).run();
+  return c.json({ ok: true });
+});
+
 app.delete("/me", requireRole("customer"), async (c) => {
   const user = c.get("user");
   // Personal data goes; anonymous ledger rows stay so the studio's history still adds up.
