@@ -19,6 +19,7 @@ type Tab = "queue" | "sent" | "templates" | "import";
 
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" });
 const fullName = (i: { firstName: string | null; lastName: string | null }) => [i.firstName, i.lastName].filter(Boolean).join(" ") || "Sin nombre";
+const IMPORT_CHUNK = 400;
 const waLink = (phone: string, text: string) => `https://wa.me/52${phone}?text=${encodeURIComponent(text)}`;
 
 export default function Messages({ user, onLogout }: { user: User; onLogout: () => void }) {
@@ -197,6 +198,19 @@ function Import() {
   const [busy, setBusy] = useState(false);
   type Summary = { rows: number; contacts: number; newContacts: number; withoutPhone: number; packages: number; visits: number; firstTime: number; issueCount: number; issues: string[] };
 
+  // Big files (a year of classes) go in parts: each request stays small for the Worker.
+  const send = async (kind: FituneKind, rows: Record<string, string | null>[], commit: boolean) => {
+    let total: Summary | null = null;
+    for (let i = 0; i < rows.length; i += IMPORT_CHUNK) {
+      const s = await api<Summary>("/admin/fitune/import", { method: "POST", body: { kind, rows: rows.slice(i, i + IMPORT_CHUNK), commit } });
+      total = !total ? s : {
+        ...s, rows: total.rows + s.rows, contacts: total.contacts + s.contacts, newContacts: total.newContacts + s.newContacts, withoutPhone: total.withoutPhone + s.withoutPhone,
+        packages: total.packages + s.packages, visits: total.visits + s.visits, firstTime: Math.max(total.firstTime, s.firstTime),
+        issueCount: total.issueCount + s.issueCount, issues: [...total.issues, ...s.issues].slice(0, 20),
+      };
+    }
+    return total!;
+  };
   const pick = async (list: FileList | null) => {
     const out: typeof files = [];
     for (const f of Array.from(list ?? [])) {
@@ -209,7 +223,7 @@ function Import() {
     out.sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
     setBusy(true);
     try {
-      for (const f of out) f.preview = await api<Summary>("/admin/fitune/import", { method: "POST", body: { kind: f.kind, rows: f.rows, commit: false } });
+      for (const f of out) f.preview = await send(f.kind, f.rows, false);
       setFiles(out);
     } catch (e) {
       toast(errorText(e), "error");
@@ -221,7 +235,7 @@ function Import() {
     setBusy(true);
     try {
       const next = [...files];
-      for (const f of next) f.done = await api<Summary>("/admin/fitune/import", { method: "POST", body: { kind: f.kind, rows: f.rows, commit: true } });
+      for (const f of next) f.done = await send(f.kind, f.rows, true);
       setFiles(next);
       toast("Importado. Revisa la pestaña Por enviar.");
     } catch (e) {

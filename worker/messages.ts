@@ -104,8 +104,8 @@ async function templates(env: Env) {
 // packages and classes. Customers are matched by email, then phone, so a
 // re-import updates instead of duplicating.
 
-interface PackRow { email: string; name?: string; membership: string; purchasedOn: string; frequency?: string }
-interface VisitRow { email: string; name?: string; phone?: string; classDate: string; classTime?: string; className?: string; status: string; payment?: string }
+interface PackRow { email: string; name?: string; membership: string; purchasedOn: string; frequency?: string; expiresOn?: string; seq?: string }
+interface VisitRow { email: string; name?: string; phone?: string; classDate: string; classTime?: string; className?: string; status: string; payment?: string; seq?: string }
 
 const STATUSES = ["attended", "booked", "cancelled", "no_show"] as const;
 const PLATFORMS = /fitpass|total\s*pass|wellhub|gympass|classpass|koltin|cortes[ií]a|free|gratis/i;
@@ -120,6 +120,7 @@ export function frequencyDays(f: string | undefined): number | null {
   return unit.startsWith("sem") ? n * 7 : unit.startsWith("mes") ? n * 30 : unit.startsWith("añ") ? n * 365 : n;
 }
 
+const seqOf = (v: unknown) => (typeof v === "string" && /^\d{1,3}$/.test(v) && v !== "1" ? `#${v}` : "");
 const splitName = (full: string | undefined) => {
   const parts = (full ?? "").replace(/\[[^\]]*\]/g, "").trim().split(/\s+/).filter(Boolean);
   return { firstName: parts[0] ?? null, lastName: parts.slice(1).join(" ") || null };
@@ -151,12 +152,12 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
       if (isDay(row.nextBooking)) visits.push({ email, classDate: row.nextBooking, status: "booked" });
     } else if (kind === "packs") {
       if (typeof row.membership !== "string" || !row.membership.trim() || !isDay(row.purchasedOn)) return void issues.push(`Renglón ${i + 2}: falta membresía o fecha de compra`);
-      packs.push({ email, membership: row.membership.trim(), purchasedOn: row.purchasedOn, frequency: row.frequency as string });
+      packs.push({ email, membership: row.membership.trim(), purchasedOn: row.purchasedOn, frequency: row.frequency as string, expiresOn: isDay(row.expiresOn) ? row.expiresOn : undefined, seq: seqOf(row.seq) });
     } else {
       const status = STATUSES.find((s) => s === row.status);
       if (!isDay(row.classDate) || !status) return void issues.push(`Renglón ${i + 2}: falta fecha de clase o estado`);
       visits.push({ email, classDate: row.classDate, classTime: typeof row.classTime === "string" ? row.classTime : undefined,
-        className: (row.className as string) || undefined, status, payment: ((row.payment as string) || "").trim() || undefined });
+        className: (row.className as string) || undefined, status, payment: ((row.payment as string) || "").trim() || undefined, seq: seqOf(row.seq) });
     }
   });
 
@@ -175,7 +176,9 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
   const newUsers: (Person & { id: string; pub: string })[] = [];
   const updates: { id: string; email: string; phone: string | null; birthday: string | null }[] = [];
   for (const p of people.values()) {
-    const found = byEmail.get(p.email) ?? (p.phone ? byPhone.get(p.phone) : undefined);
+    // By email; by phone only to claim a card made in Slou (two Fitune accounts can share a phone: mother and daughter).
+    const byPh = p.phone ? byPhone.get(p.phone) : undefined;
+    const found = byEmail.get(p.email) ?? (byPh && byPh.src !== "fitune" ? byPh : undefined);
     if (found) {
       userOf.set(p.email, found.id);
       const phone = !found.phone && p.phone && !takenPhones.has(p.phone) ? p.phone : null;
@@ -198,15 +201,22 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
   ).bind(JSON.stringify(userIds)).all<{ id: string; userId: string; name: string; purchasedOn: string | null; ext: string | null }>();
   const packList = [...havePacks];
   const newPacks: { id: string; userId: string; ext: string; name: string; purchasedOn: string | null; expiresOn: string | null; credits: number | null }[] = [];
+  const refreshed: typeof newPacks = [];
   const credits = (name: string) => (/first time/i.test(name) ? 2 : Number(/(\d+)\s*clase/i.exec(name)?.[1]) || null);
   for (const p of packs) {
     const userId = userOf.get(p.email)!;
-    const ext = `${p.email}|${p.membership}|${p.purchasedOn}`;
-    if (packList.some((x) => x.ext === ext)) continue;
+    const ext = `${p.email}|${p.membership}|${p.purchasedOn}${p.seq ?? ""}`;
+    const known = packList.find((x) => x.ext === ext);
+    if (known) {
+      // Already imported: only its end of cycle may have changed (a renewal, a cancellation).
+      if (p.expiresOn) refreshed.push({ id: known.id, userId, ext, name: p.membership, purchasedOn: p.purchasedOn, expiresOn: p.expiresOn, credits: credits(p.membership) });
+      continue;
+    }
     // A package first inferred from classes gets its real purchase date now.
     const inferred = packList.find((x) => x.userId === userId && x.name === p.membership && x.purchasedOn === null);
     const days = frequencyDays(p.frequency);
-    const expiresOn = days ? addDays(p.purchasedOn, days) : null;
+    // Fitune's own end of cycle when the report has it; else purchase + frequency.
+    const expiresOn = p.expiresOn ?? (days ? addDays(p.purchasedOn, days) : null);
     if (inferred) {
       newPacks.push({ id: inferred.id, userId, ext, name: p.membership, purchasedOn: p.purchasedOn, expiresOn, credits: credits(p.membership) });
       inferred.purchasedOn = p.purchasedOn;
@@ -234,7 +244,7 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
         packageId = row.id;
       }
     }
-    newVisits.push({ id: crypto.randomUUID(), userId, packageId, ext: `${v.email}|${v.classDate}T${v.classTime ?? ""}`, date: v.classDate,
+    newVisits.push({ id: crypto.randomUUID(), userId, packageId, ext: `${v.email}|${v.classDate}T${v.classTime ?? ""}${v.seq ?? ""}`, date: v.classDate,
       time: v.classTime ?? null, className: v.className ?? null, status: v.status });
   }
 
@@ -268,13 +278,20 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
        SELECT j.value ->> 'id', j.value ->> 'userId', 'fitune', j.value ->> 'ext', j.value ->> 'name', j.value ->> 'credits',
               j.value ->> 'purchasedOn', j.value ->> 'expiresOn', ? FROM json_each(?) j WHERE true
        ON CONFLICT (id) DO UPDATE SET external_id = excluded.external_id, purchased_on = excluded.purchased_on, expires_on = excluded.expires_on`,
-    ).bind(at, JSON.stringify(newPacks)),
+    ).bind(at, JSON.stringify([...newPacks, ...refreshed])),
     db.prepare(
       `INSERT INTO client_visits (id, user_id, package_id, source, external_id, class_date, class_time, class_name, status, created_at)
        SELECT j.value ->> 'id', j.value ->> 'userId', j.value ->> 'packageId', 'fitune', j.value ->> 'ext', j.value ->> 'date',
               j.value ->> 'time', j.value ->> 'className', j.value ->> 'status', ? FROM json_each(?) j WHERE true
        ON CONFLICT DO UPDATE SET status = excluded.status, package_id = COALESCE(excluded.package_id, client_visits.package_id)`,
     ).bind(at, JSON.stringify(newVisits)),
+    // Every imported class and package belongs to the client with the email in its
+    // Fitune id. Undoes earlier merges of two accounts that shared a phone.
+    ...(["client_visits", "client_packages"] as const).map((t) => db.prepare(
+      `UPDATE ${t} SET user_id = u.id FROM users u
+       WHERE ${t}.source = 'fitune' AND instr(${t}.external_id, '|') > 0 AND u.deleted_at IS NULL AND u.google_sub IS NULL
+         AND lower(u.email) = lower(substr(${t}.external_id, 1, instr(${t}.external_id, '|') - 1)) AND ${t}.user_id <> u.id`,
+    )),
   ]);
   return summary;
 }

@@ -592,6 +592,17 @@ const fx_mail = `ct-${run}@slou.test`;
 const fx_imp = await admin("POST", "/admin/fitune/import", { kind: "contacts", rows: [{ email: fx_mail, name: `Contacto C${run}`, phone: "9999999999", birthday: "06-07", nextBooking: fu_fd(-2) }], commit: true });
 check("contacts import: new client, placeholder phone dropped, her next booking imported", fx_imp.body?.newContacts === 1 && fx_imp.body.visits === 1, fx_imp.body);
 
+// Two spots in one class, the same pack twice in a day, and two accounts sharing a phone are all kept apart.
+const fx_seqA = fx_rows([["Fecha y hora de clase", "Status Type", "Contact", "Email", "Mobile", "Class", "Pricing Option"],
+  ["Octubre 20, 2026, 9:00 AM", "Attended", "Dos Lugares", `dos-${run}@slou.test`, "", "Balance", "fitpass"],
+  ["Octubre 20, 2026, 9:00 AM", "Attended", "Dos Lugares", `dos-${run}@slou.test`, "", "Balance", "fitpass"]]);
+const fx_seqImp = await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: fx_seqA.rows, commit: true });
+check("two spots in the same class are two visits", fx_seqA.rows[1]?.seq === "2" && fx_seqImp.body?.visits === 2, [fx_seqA.rows, fx_seqImp.body]);
+const fx_sharePhone = `55${String(Date.now()).slice(-8)}`;
+const fx_mom = await admin("POST", "/admin/fitune/import", { kind: "contacts", rows: [{ email: `mama-${run}@slou.test`, name: "Mamá M", phone: fx_sharePhone }], commit: true });
+const fx_kid = await admin("POST", "/admin/fitune/import", { kind: "contacts", rows: [{ email: `hija-${run}@slou.test`, name: "Hija M", phone: fx_sharePhone }], commit: true });
+check("two Fitune accounts with the same phone stay two clients", fx_mom.body?.newContacts === 1 && fx_kid.body?.newContacts === 1, [fx_mom.body, fx_kid.body]);
+
 // ---------- "Clientas" on the home screen ----------
 const in_mail = (k) => `in-${k}-${run}@slou.test`;
 const in_v = (k, daysAgo, status = "attended", time = "08:00") => ({ email: in_mail(k), name: `${k} I${run}`, phone: "", classDate: fu_fd(daysAgo), classTime: time, className: "Pilates", status, payment: "Pack 8" });

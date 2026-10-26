@@ -86,11 +86,13 @@ export function toFituneRows(table: string[][]): { kind: FituneKind | null; rows
     const iEmail = col(header, "Correo del contacto", "Comprado por", "Correo", "Pack Membership View → Comprado Por Correo", "Pack Membership View → Contacto");
     const iName = col(header, "Contacto", "Pack Membership View → Usuario"), iMem = col(header, ...MEMBERSHIP);
     const iBuy = col(header, "Fecha de compra", "PurchasedDateTypeSPA"), iFreq = col(header, "Frecuencia", "FrequencyTypeSPA");
+    const iEnd = col(header, "EndLastCycleSPA", "Fin del ciclo");
     for (const r of body) {
       if (!r.some((x) => x.trim())) continue;
       const when = parseFituneDate(r[iBuy] ?? "");
       if (!when || !r[iEmail]?.trim()) { skipped++; continue; }
-      rows.push({ email: r[iEmail].trim(), name: r[iName] ?? null, membership: r[iMem]?.trim() ?? "", purchasedOn: when.date, frequency: iFreq >= 0 ? r[iFreq] : null });
+      const end = iEnd >= 0 ? parseFituneDate(r[iEnd] ?? "") : null;
+      rows.push({ email: r[iEmail].trim(), name: r[iName] ?? null, membership: r[iMem]?.trim() ?? "", purchasedOn: when.date, frequency: iFreq >= 0 ? r[iFreq] : null, expiresOn: end?.date ?? null });
     }
   } else if (kind === "attendance") {
     const iEmail = col(header, "Correo", "Email"), iName = col(header, "Contacto", "Contact"), iPhone = col(header, "Móvil", "Movil", "Teléfono", "Telefono", "Mobile");
@@ -115,6 +117,17 @@ export function toFituneRows(table: string[][]): { kind: FituneKind | null; rows
       rows.push({ email: r[iEmail].trim(), name: r[iName] ?? null, phone: iPhone >= 0 ? r[iPhone] : null,
         birthday: birth ? birth.date.slice(5) : null, nextBooking: next?.date ?? null });
     }
+  }
+  // The same purchase twice on one day, or two spots in one class, are real and
+  // distinct: number the repeats so each one is kept (the first keeps no number).
+  const seen = new Map<string, number>();
+  for (const r of rows) {
+    const key = kind === "packs" ? `${r.email?.toLowerCase()}|${r.membership}|${r.purchasedOn}`
+      : kind === "attendance" ? `${r.email?.toLowerCase()}|${r.classDate}|${r.classTime}` : "";
+    if (!key) continue;
+    const n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
+    if (n > 1) r.seq = String(n);
   }
   return { kind, rows, skipped };
 }
