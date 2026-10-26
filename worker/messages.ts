@@ -112,14 +112,14 @@ const splitName = (full: string | undefined) => {
   return { firstName: parts[0] ?? null, lastName: parts.slice(1).join(" ") || null };
 };
 
-async function importFitune(c: Ctx, kind: "packs" | "attendance", raw: unknown[], commit: boolean) {
+async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", raw: unknown[], commit: boolean) {
   const db = c.env.DB;
   const at = now();
   const staffId = c.get("user").id;
   const issues: string[] = [];
 
   // People in the file, one per email.
-  type Person = { email: string; firstName: string | null; lastName: string | null; phone: string | null };
+  type Person = { email: string; firstName: string | null; lastName: string | null; phone: string | null; birthday: string | null };
   const people = new Map<string, Person>();
   const packs: (PackRow & { email: string })[] = [];
   const visits: (VisitRow & { email: string })[] = [];
@@ -127,11 +127,16 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance", raw: unknown[]
     const row = r as Record<string, unknown>;
     const email = normalizeEmail(row.email);
     if (!email) return void issues.push(`Renglón ${i + 2}: sin correo válido`);
-    const phone = normalizePhone(String(row.phone ?? ""));
-    const p = people.get(email) ?? { email, ...splitName(row.name as string), phone: null };
+    // Placeholder numbers ("9999999999") are not a phone.
+    const phone = ((n) => (n && !/^(\d)\1{9}$/.test(n) ? n : null))(normalizePhone(String(row.phone ?? "")));
+    const p = people.get(email) ?? { email, ...splitName(row.name as string), phone: null, birthday: null };
     if (!p.phone && phone) p.phone = phone;
+    if (!p.birthday && typeof row.birthday === "string" && /^\d{2}-\d{2}$/.test(row.birthday)) p.birthday = row.birthday;
     people.set(email, p);
-    if (kind === "packs") {
+    if (kind === "contacts") {
+      // Her next booking, so the home screen knows she is coming (no time in this report).
+      if (isDay(row.nextBooking)) visits.push({ email, classDate: row.nextBooking, status: "booked" });
+    } else if (kind === "packs") {
       if (typeof row.membership !== "string" || !row.membership.trim() || !isDay(row.purchasedOn)) return void issues.push(`Renglón ${i + 2}: falta membresía o fecha de compra`);
       packs.push({ email, membership: row.membership.trim(), purchasedOn: row.purchasedOn, frequency: row.frequency as string });
     } else {
@@ -155,14 +160,14 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance", raw: unknown[]
 
   const userOf = new Map<string, string>();
   const newUsers: (Person & { id: string; pub: string })[] = [];
-  const updates: { id: string; email: string; phone: string | null }[] = [];
+  const updates: { id: string; email: string; phone: string | null; birthday: string | null }[] = [];
   for (const p of people.values()) {
     const found = byEmail.get(p.email) ?? (p.phone ? byPhone.get(p.phone) : undefined);
     if (found) {
       userOf.set(p.email, found.id);
       const phone = !found.phone && p.phone && !takenPhones.has(p.phone) ? p.phone : null;
       if (phone) takenPhones.add(phone);
-      if (!found.src || phone) updates.push({ id: found.id, email: p.email, phone });
+      if (!found.src || phone || p.birthday) updates.push({ id: found.id, email: p.email, phone, birthday: p.birthday });
     } else {
       const id = crypto.randomUUID();
       userOf.set(p.email, id);
@@ -234,14 +239,14 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance", raw: unknown[]
 
   await db.batch([
     db.prepare(
-      `INSERT INTO users (id, public_id, phone, email, first_name, last_name, external_source, external_id, created_by, created_at)
+      `INSERT INTO users (id, public_id, phone, email, first_name, last_name, birthday, external_source, external_id, created_by, created_at)
        SELECT j.value ->> 'id', j.value ->> 'pub', j.value ->> 'phone', j.value ->> 'email', j.value ->> 'firstName', j.value ->> 'lastName',
-              'fitune', j.value ->> 'email', ?, ? FROM json_each(?) j WHERE true ON CONFLICT DO NOTHING`,
+              j.value ->> 'birthday', 'fitune', j.value ->> 'email', ?, ? FROM json_each(?) j WHERE true ON CONFLICT DO NOTHING`,
     ).bind(staffId, at, JSON.stringify(newUsers)),
     db.prepare(
       `UPDATE users SET external_source = COALESCE(external_source, 'fitune'), external_id = COALESCE(external_id, j.email),
-              phone = COALESCE(users.phone, j.phone)
-       FROM (SELECT value ->> 'id' AS id, value ->> 'email' AS email, value ->> 'phone' AS phone FROM json_each(?)) j
+              phone = COALESCE(users.phone, j.phone), birthday = COALESCE(users.birthday, j.birthday)
+       FROM (SELECT value ->> 'id' AS id, value ->> 'email' AS email, value ->> 'phone' AS phone, value ->> 'birthday' AS birthday FROM json_each(?)) j
        WHERE users.id = j.id`,
     ).bind(JSON.stringify(updates)),
     db.prepare(
@@ -364,7 +369,7 @@ export function registerMessageRoutes(app: Hono<AppEnv>) {
 
   app.post("/admin/fitune/import", admin, async (c) => {
     const b = await c.req.json<{ kind?: string; rows?: unknown[]; commit?: boolean }>();
-    if (b.kind !== "packs" && b.kind !== "attendance") return bad(c, "invalid_kind");
+    if (b.kind !== "packs" && b.kind !== "attendance" && b.kind !== "contacts") return bad(c, "invalid_kind");
     if (!Array.isArray(b.rows) || !b.rows.length) return bad(c, "empty_import");
     if (b.rows.length > MAX_ROWS) return bad(c, "import_too_large");
     return c.json(await importFitune(c, b.kind, b.rows, b.commit === true));

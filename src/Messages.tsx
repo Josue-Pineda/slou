@@ -201,11 +201,12 @@ function Import() {
     const out: typeof files = [];
     for (const f of Array.from(list ?? [])) {
       const parsed = toFituneRows(parseCsv(await f.text()));
-      if (!parsed.kind) { toast(`${f.name}: no parece un reporte de Fitune (Membresías y packs o Últimas asistencias)`, "error"); continue; }
+      if (!parsed.kind) { toast(`${f.name}: no parece un reporte de Fitune (Detalles de contacto, Membresías y packs o Últimas asistencias)`, "error"); continue; }
       out.push({ name: f.name, kind: parsed.kind, rows: parsed.rows, skipped: parsed.skipped });
     }
-    // Packages first: the classes then attach to the right purchase.
-    out.sort((a, b) => (a.kind === "packs" ? -1 : 1) - (b.kind === "packs" ? -1 : 1));
+    // Contacts first (phones, birthdays), then packages, so the classes attach to the right purchase.
+    const ORDER: Record<FituneKind, number> = { contacts: 0, packs: 1, attendance: 2 };
+    out.sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
     setBusy(true);
     try {
       for (const f of out) f.preview = await api<Summary>("/admin/fitune/import", { method: "POST", body: { kind: f.kind, rows: f.rows, commit: false } });
@@ -234,16 +235,16 @@ function Import() {
       <h2>Traer clientas y clases de Fitune</h2>
       <ol className="steps">
         <li>En Fitune entra a <strong>Reportes → Membresías y packs</strong>, elige el periodo (por ejemplo, últimos 30 días) y descarga la tabla en <strong>CSV</strong>.</li>
-        <li>Haz lo mismo en <strong>Reportes → Últimas asistencias (visitas)</strong>.</li>
-        <li>Sube los dos archivos aquí. Puedes volver a subirlos cuando quieras: lo que ya existe se actualiza, no se duplica.</li>
+        <li>Haz lo mismo en <strong>Reportes → Últimas asistencias (visitas)</strong> y en <strong>Clientes → Detalles de contacto</strong> (trae a todas, con teléfono, cumpleaños y próxima reserva).</li>
+        <li>Sube los archivos aquí. Puedes volver a subirlos cuando quieras: lo que ya existe se actualiza, no se duplica.</li>
       </ol>
       <label className="file-pick"><span className="tag">Archivos CSV</span><input type="file" accept=".csv,text/csv" multiple disabled={busy} onChange={(e) => pick(e.target.files)} /></label>
       {files.map((f) => {
         const s = f.done ?? f.preview!;
         return (
           <div key={f.name} className="import-summary">
-            <strong>{f.kind === "packs" ? "Membresías y packs" : "Últimas asistencias"}</strong> <span className="muted">· {f.name}</span>
-            <p>{s.rows} renglones · {s.contacts} clientas ({s.newContacts} nuevas, {s.withoutPhone} sin teléfono) · {s.packages} paquetes nuevos · {f.kind === "attendance" ? `${s.visits} clases · ` : ""}{s.firstTime} First Time</p>
+            <strong>{f.kind === "packs" ? "Membresías y packs" : f.kind === "contacts" ? "Detalles de contacto" : "Últimas asistencias"}</strong> <span className="muted">· {f.name}</span>
+            <p>{s.rows} renglones · {s.contacts} clientas ({s.newContacts} nuevas, {s.withoutPhone} sin teléfono) · {s.packages} paquetes nuevos · {f.kind === "attendance" ? `${s.visits} clases · ` : f.kind === "contacts" ? `${s.visits} próximas reservas · ` : ""}{s.firstTime} First Time</p>
             {s.issueCount || f.skipped ? <p className="due-text small-note">{s.issueCount + f.skipped} renglones sin fecha o correo se omitieron.</p> : null}
             {f.done ? <p className="ok-text small-note">✓ Importado</p> : null}
           </div>

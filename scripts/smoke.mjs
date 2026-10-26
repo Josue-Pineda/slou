@@ -570,6 +570,22 @@ const fu_claim = await register(fu_claimer, { firstName: "Lucía", lastName: `F$
 check("a Fitune contact registering with the same phone and email claims her row", fu_claim.status === 200 && fu_claim.body?.user?.id === fu_lucia.userId, fu_claim.body);
 check("someone else cannot fu_claim it with only the phone", (await register(client(), { firstName: "X", phone: phone(9), email: `otra-${run}@slou.test` })).status === 409);
 
+// Fitune's real CSV downloads: English/Metabase column names, and the contacts report.
+const { toFituneRows: fx_rows } = await import("../src/fitune.ts");
+const fx_att = fx_rows([["Fecha y hora marcada", "Status Type", "Contact", "Email", "Mobile", "Fecha y hora de clase", "Class", "Pricing Option"],
+  ["Octubre 26, 2026, 11:00 AM", "Attended", "Noemi G", "n@x.mx", "525512345678", "Octubre 26, 2026, 11:00 AM", "Balance", "fitpass"]]);
+check("Fitune attendance CSV with English headers is read", fx_att.kind === "attendance" && fx_att.rows[0]?.classDate === "2026-10-26" && fx_att.rows[0].classTime === "11:00" && fx_att.rows[0].payment === "fitpass", fx_att);
+const fx_pk = fx_rows([["PurchasedDateTypeSPA", "Pack Membership View → Comprado Por Correo", "Pack Membership View → Usuario", "Pack Membership View → Membresía", "FrequencyTypeSPA"],
+  ["Domingo, 25 de Octubre de 2026 3:40 PM", "f@x.mx", "Flor H", "12 Clases", "2 meses"]]);
+check("Fitune packs CSV with Metabase headers is read", fx_pk.kind === "packs" && fx_pk.rows[0]?.purchasedOn === "2026-10-25" && fx_pk.rows[0].membership === "12 Clases" && fx_pk.rows[0].email === "f@x.mx", fx_pk);
+const fx_ct = fx_rows([["Fecha de creación", "Name", "Email", "  Fecha de nacimiento", "Mobile", "Primera asistencia", "Próxima reserva"],
+  ["Septiembre 29, 2026", "Ana P", "a@x.mx", "Junio 7, 1987", "9999999999", "", "Noviembre 1, 2026"]]);
+check("Fitune contacts report: birthday (any year) and next booking", fx_ct.kind === "contacts" && fx_ct.rows[0]?.birthday === "06-07" && fx_ct.rows[0].nextBooking === "2026-11-01", fx_ct);
+const fx_mail = `ct-${run}@slou.test`;
+const fx_imp = await admin("POST", "/admin/fitune/import", { kind: "contacts", rows: [{ email: fx_mail, name: `Contacto C${run}`, phone: "9999999999", birthday: "06-07", nextBooking: fu_fd(-2) }], commit: true });
+const fx_card = ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "welcome")?.people?.find((p) => p.name === `Contacto C${run}`);
+check("contacts import: new client, placeholder phone dropped, her next booking makes her a first-timer", fx_imp.body?.newContacts === 1 && fx_imp.body.visits === 1 && fx_card && fx_card.phone === null, [fx_imp.body, fx_card]);
+
 // ---------- "Clientas" on the home screen ----------
 const in_mail = (k) => `in-${k}-${run}@slou.test`;
 const in_v = (k, daysAgo, status = "attended", time = "08:00") => ({ email: in_mail(k), name: `${k} I${run}`, phone: "", classDate: fu_fd(daysAgo), classTime: time, className: "Pilates", status, payment: "Pack 8" });

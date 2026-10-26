@@ -1,6 +1,7 @@
-// Reads the CSV exports of two Fitune reports (Reportes → "Membresías y packs"
-// and "Últimas asistencias (visitas)"). Columns are found by name, so their
-// order can change; dates are accepted in the formats Metabase exports.
+// Reads the CSV exports of three Fitune reports (Reportes → "Membresías y packs",
+// "Últimas asistencias (visitas)" and Clientes → "Detalles de contacto").
+// Columns are found by name (Spanish or English, as Metabase exports them), so
+// their order can change; dates are accepted in the formats Metabase exports.
 
 const MONTHS: Record<string, number> = {
   ene: 1, enero: 1, jan: 1, january: 1, feb: 2, febrero: 2, february: 2, mar: 3, marzo: 3, march: 3, abr: 4, abril: 4, apr: 4, april: 4,
@@ -22,11 +23,11 @@ export function parseFituneDate(raw: string): { date: string; time: string | nul
   if (dmy) { d = +dmy[1]; m = +dmy[2]; y = +dmy[3]; }
   else {
     const word = Object.keys(MONTHS).sort((a, b) => b.length - a.length).find((k) => new RegExp(`\\b${k}\\b`).test(s));
-    const year = /\b(20\d{2})\b/.exec(s);
+    const year = /\b((?:19|20)\d{2})\b/.exec(s);
     if (!word || !year) return null;
     m = MONTHS[word]; y = +year[1];
     // "octubre 26, 2026" or "25 de octubre de 2026": the day is the 1–2 digit number that is not the year or the time.
-    const day = s.replace(/\d{1,2}:\d{2}/g, " ").replace(/\b20\d{2}\b/, " ").match(/\b(\d{1,2})\b/);
+    const day = s.replace(/\d{1,2}:\d{2}/g, " ").replace(/\b(?:19|20)\d{2}\b/, " ").match(/\b(\d{1,2})\b/);
     if (!day) return null;
     d = +day[1];
   }
@@ -52,12 +53,16 @@ const col = (header: string[], ...names: string[]) => {
   return -1;
 };
 
-export type FituneKind = "packs" | "attendance";
+export type FituneKind = "packs" | "attendance" | "contacts";
+
+const MEMBERSHIP = ["Membresía", "Membresia", "Pack Membership View → Membresía"];
+const CLASS_WHEN = ["Fecha y hora de servicio", "Fecha y hora de clase"];
 
 // Which report a file is, from its headers.
 export function detectKind(header: string[]): FituneKind | null {
-  if (col(header, "Fecha de compra") >= 0 && col(header, "Membresía", "Membresia") >= 0) return "packs";
-  if (col(header, "Fecha y hora de servicio") >= 0) return "attendance";
+  if (col(header, "Fecha de compra", "PurchasedDateTypeSPA") >= 0 && col(header, ...MEMBERSHIP) >= 0) return "packs";
+  if (col(header, ...CLASS_WHEN) >= 0) return "attendance";
+  if (col(header, "Fecha de creación", "Fecha de creacion") >= 0 && col(header, "Próxima reserva", "Proxima reserva", "Primera asistencia") >= 0) return "contacts";
   return null;
 }
 
@@ -78,18 +83,19 @@ export function toFituneRows(table: string[][]): { kind: FituneKind | null; rows
   const rows: Record<string, string | null>[] = [];
   let skipped = 0;
   if (kind === "packs") {
-    const iEmail = col(header, "Correo del contacto", "Comprado por", "Correo"), iName = col(header, "Contacto"), iMem = col(header, "Membresía", "Membresia");
-    const iBuy = col(header, "Fecha de compra"), iFreq = col(header, "Frecuencia");
+    const iEmail = col(header, "Correo del contacto", "Comprado por", "Correo", "Pack Membership View → Comprado Por Correo", "Pack Membership View → Contacto");
+    const iName = col(header, "Contacto", "Pack Membership View → Usuario"), iMem = col(header, ...MEMBERSHIP);
+    const iBuy = col(header, "Fecha de compra", "PurchasedDateTypeSPA"), iFreq = col(header, "Frecuencia", "FrequencyTypeSPA");
     for (const r of body) {
       if (!r.some((x) => x.trim())) continue;
       const when = parseFituneDate(r[iBuy] ?? "");
       if (!when || !r[iEmail]?.trim()) { skipped++; continue; }
       rows.push({ email: r[iEmail].trim(), name: r[iName] ?? null, membership: r[iMem]?.trim() ?? "", purchasedOn: when.date, frequency: iFreq >= 0 ? r[iFreq] : null });
     }
-  } else {
-    const iEmail = col(header, "Correo"), iName = col(header, "Contacto"), iPhone = col(header, "Móvil", "Movil", "Teléfono", "Telefono");
-    const iWhen = col(header, "Fecha y hora de servicio"), iClass = col(header, "Nombre del servicio"), iStatus = col(header, "Status Type", "Tipo de estado");
-    const iPay = col(header, "Opción de pago", "Opcion de pago");
+  } else if (kind === "attendance") {
+    const iEmail = col(header, "Correo", "Email"), iName = col(header, "Contacto", "Contact"), iPhone = col(header, "Móvil", "Movil", "Teléfono", "Telefono", "Mobile");
+    const iWhen = col(header, ...CLASS_WHEN), iClass = col(header, "Nombre del servicio", "Class"), iStatus = col(header, "Status Type", "Tipo de estado");
+    const iPay = col(header, "Opción de pago", "Opcion de pago", "Pricing Option");
     for (const r of body) {
       if (!r.some((x) => x.trim())) continue;
       const when = parseFituneDate(r[iWhen] ?? "");
@@ -97,6 +103,17 @@ export function toFituneRows(table: string[][]): { kind: FituneKind | null; rows
       if (!when || !st || !r[iEmail]?.trim()) { skipped++; continue; }
       rows.push({ email: r[iEmail].trim(), name: r[iName] ?? null, phone: iPhone >= 0 ? r[iPhone] : null, classDate: when.date, classTime: when.time,
         className: iClass >= 0 ? r[iClass] : null, status: st, payment: iPay >= 0 ? r[iPay] : null });
+    }
+  } else {
+    const iEmail = col(header, "Email", "Correo"), iName = col(header, "Name", "Nombre"), iPhone = col(header, "Mobile", "Móvil", "Movil");
+    const iBirth = col(header, "Fecha de nacimiento"), iNext = col(header, "Próxima reserva", "Proxima reserva");
+    for (const r of body) {
+      if (!r.some((x) => x.trim())) continue;
+      if (!r[iEmail]?.trim()) { skipped++; continue; }
+      const birth = iBirth >= 0 ? parseFituneDate(r[iBirth] ?? "") : null;
+      const next = iNext >= 0 ? parseFituneDate(r[iNext] ?? "") : null;
+      rows.push({ email: r[iEmail].trim(), name: r[iName] ?? null, phone: iPhone >= 0 ? r[iPhone] : null,
+        birthday: birth ? birth.date.slice(5) : null, nextBooking: next?.date ?? null });
     }
   }
   return { kind, rows, skipped };
