@@ -569,3 +569,13 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .pay-section { margin-bottom: 8px; }
 .pay-section > .section-title { margin: 8px 0 10px; }
 .pay-classes .client-tag { margin-left: 6px; }
+/* Seguimiento (WhatsApp) */
+.tabs { margin-bottom: 14px; }
+.msg-text { width: 100%; font: inherit; font-size: 16px; line-height: 1.4; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); resize: vertical; }
+.pay-actions .wa-btn, .pay-actions .wa-btn:hover { background: #1f8f4e; border-color: #1f8f4e; color: #fff; }
+.phone-input { width: 130px; font-size: 16px; min-height: 40px; }
+.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.import-summary { border-top: 1px solid var(--line); padding-top: 10px; }
+.import-summary p { margin: 4px 0 0; }
+.ok-text { color: var(--ok); }
+.file-pick input { font-size: 16px; }

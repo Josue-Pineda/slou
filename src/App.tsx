@@ -20,6 +20,7 @@ import { ToastProvider } from "./ui";
 import Privacy from "./Privacy";
 import StaffHome from "./StaffHome";
 import PayrollPage from "./Payroll";
+import Messages from "./Messages";
 
 export default function App() {
   const path = window.location.pathname;
@@ -63,6 +64,7 @@ export default function App() {
     if (path === "/staff/reportes") return work(<Reports {...props} />);
     if (path === "/staff/clientas") return work(<Customers {...props} />);
     if (path === "/staff/clases") return work(<Classes {...props} />);
+    if (path === "/staff/mensajes") return work(<Messages {...props} />);
     if (path.startsWith("/staff")) return work(<Staff {...props} />);
   }
   if (role === "admin") {

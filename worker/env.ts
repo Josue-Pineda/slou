@@ -9,6 +9,11 @@ export interface Env {
   // Optional anti-bot check on sign-up; both must be set for it to run.
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET?: string;
+  // WhatsApp Cloud API (option B). While these are unset, messages go out as
+  // wa.me links that a person sends from the studio's own WhatsApp.
+  WHATSAPP_TOKEN?: string;
+  WHATSAPP_PHONE_ID?: string;
+  WHATSAPP_VERIFY_TOKEN?: string;
 }
 
 export type Role = "customer" | "staff" | "admin";

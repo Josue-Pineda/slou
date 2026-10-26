@@ -4,6 +4,7 @@ import { requireRole } from "./auth";
 import { isDate, localToday, tz } from "./util";
 import { autoExpenses, dueIn, OWED_SQL, settledIn, unconfirmedIn, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
 import { STAMPS_PER_REWARD } from "./rules";
+import { followUps } from "./messages";
 
 // Reception's day (today's classes, by timetable) and the home page with alerts.
 // Reception sees who taught and how many came, never what a class pays.
@@ -152,6 +153,8 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       if (owed.length) alerts.push({ tone: "info", text: `Por pagar a maestras: ${list(owed.map((o) => `${o.name} ${mxn(o.owed)}`), 3)}`, href: "/admin/pagos", action: "Pagar" });
       finance = { month, income: money[0].income, expenses: money[0].expenses, result: money[0].income - money[0].expenses, owed: owed.reduce((n, o) => n + o.owed, 0), fixedPending: fixed };
     }
+    const pendingFollowUps = (await followUps(c.env)).length;
+    if (pendingFollowUps) alerts.push({ tone: "info", text: `${pendingFollowUps} ${pendingFollowUps === 1 ? "clienta de First Time espera" : "clientas de First Time esperan"} su mensaje de seguimiento`, href: "/staff/mensajes", action: "Escribir" });
     const rewardsPending = (rewards[0] as { n: number }).n;
     if (rewardsPending) alerts.push({ tone: "info", text: `${rewardsPending} ${rewardsPending === 1 ? "clienta tiene" : "clientas tienen"} un smoothie gratis por canjear`, href: isAdmin ? "/admin/clientas?filtro=premio" : "/staff/clientas?filtro=premio", action: "Canjear" });
 

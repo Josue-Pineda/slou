@@ -1,0 +1,392 @@
+import type { Context, Hono } from "hono";
+import type { AppEnv, Env } from "./env";
+import { requireRole } from "./auth";
+import { now, randomToken } from "./db";
+import { localToday } from "./util";
+import { normalizeEmail, normalizePhone } from "./validate";
+import { apiEnabled, render, sendTemplate, waLink, type TemplateRow } from "./whatsapp";
+
+type Ctx = Context<AppEnv>;
+const bad = (c: Ctx, error: string, status: 400 | 404 | 409 = 400) => c.json({ error }, status);
+const MAX_ROWS = 1000;
+
+// ---------- follow-up journeys ----------
+// "SLOU First Time": 2 classes, valid 2 weeks from purchase (Fitune's own setting).
+// After the 1st class: remind her the 2nd one and when it expires.
+// After the 2nd class: ask how it went and what she is looking for.
+const FIRST_TIME = "%first time%";
+const FIRST_TIME_DAYS = 14;
+// A first import brings months of history; only recent classes get a message.
+const RECENT_DAYS = 21;
+
+interface FollowUp {
+  userId: string; firstName: string | null; lastName: string | null; phone: string | null;
+  packageId: string; packageName: string; step: 1 | 2; triggerKey: string; templateKey: string;
+  firstClass: string; secondClass: string | null; lastClassName: string | null; expiresOn: string; expiresApprox: boolean;
+}
+
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+// The single definition of "who needs a follow-up now", shared by the queue
+// screen and the home alert so they never disagree.
+export async function followUps(env: Env): Promise<FollowUp[]> {
+  const today = localToday(env);
+  const { results } = await env.DB.prepare(
+    `SELECT u.id AS userId, u.first_name AS firstName, u.last_name AS lastName, u.phone,
+            p.id AS packageId, p.name AS packageName, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn,
+            COUNT(v.id) AS attended, MIN(v.class_date) AS firstClass, MAX(v.class_date) AS lastClass,
+            (SELECT v2.class_date FROM client_visits v2 WHERE v2.package_id = p.id AND v2.status = 'attended'
+               ORDER BY v2.class_date, v2.class_time LIMIT 1 OFFSET 1) AS secondClass,
+            (SELECT v3.class_name FROM client_visits v3 WHERE v3.package_id = p.id AND v3.status = 'attended'
+               ORDER BY v3.class_date DESC, v3.class_time DESC LIMIT 1) AS lastClassName
+     FROM client_packages p
+     JOIN users u ON u.id = p.user_id AND u.deleted_at IS NULL
+     JOIN client_visits v ON v.package_id = p.id AND v.status = 'attended' AND v.class_date <= ?1
+     WHERE LOWER(p.name) LIKE ?2
+     GROUP BY p.id
+     HAVING MAX(v.class_date) >= ?3`,
+  ).bind(today, FIRST_TIME, addDays(today, -RECENT_DAYS)).all<{
+    userId: string; firstName: string | null; lastName: string | null; phone: string | null; packageId: string; packageName: string;
+    purchasedOn: string | null; expiresOn: string | null; attended: number; firstClass: string; lastClass: string; secondClass: string | null; lastClassName: string | null;
+  }>();
+  if (!results.length) return [];
+  const { results: done } = await env.DB.prepare(
+    `SELECT trigger_key AS k FROM message_log WHERE voided_at IS NULL AND trigger_key IN (SELECT value FROM json_each(?))`,
+  ).bind(JSON.stringify(results.flatMap((r) => [`first_time:1:${r.packageId}`, `first_time:2:${r.packageId}`]))).all<{ k: string }>();
+  const sent = new Set(done.map((d) => d.k));
+
+  const out: FollowUp[] = [];
+  for (const r of results) {
+    const expiresOn = r.expiresOn ?? addDays(r.purchasedOn ?? r.firstClass, FIRST_TIME_DAYS);
+    const base = { userId: r.userId, firstName: r.firstName, lastName: r.lastName, phone: r.phone, packageId: r.packageId, packageName: r.packageName,
+      firstClass: r.firstClass, secondClass: r.secondClass, lastClassName: r.lastClassName, expiresOn, expiresApprox: !r.expiresOn && !r.purchasedOn };
+    // The 2nd-class message replaces the 1st if both are pending: she already used the package.
+    if (r.attended >= 2) {
+      const k = `first_time:2:${r.packageId}`;
+      if (!sent.has(k)) out.push({ ...base, step: 2, triggerKey: k, templateKey: "first_time_after_2" });
+    } else if (expiresOn >= today) {
+      const k = `first_time:1:${r.packageId}`;
+      if (!sent.has(k) && !sent.has(`first_time:2:${r.packageId}`)) out.push({ ...base, step: 1, triggerKey: k, templateKey: "first_time_after_1" });
+    }
+  }
+  return out.sort((a, b) => a.step - b.step || (b.secondClass ?? b.firstClass).localeCompare(a.secondClass ?? a.firstClass));
+}
+
+const longDate = (d: string) =>
+  new Date(`${d}T12:00:00Z`).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+
+function varsFor(f: { firstName: string | null; expiresOn: string; lastClassName: string | null }) {
+  return { nombre: (f.firstName ?? "").trim().split(/\s+/)[0] || "", vence: longDate(f.expiresOn), clase: f.lastClassName ?? "", estudio: "SLOU" };
+}
+
+async function templates(env: Env) {
+  const { results } = await env.DB.prepare(
+    "SELECT key, name, body, purpose, wa_template_name, wa_params, wa_language, active FROM message_templates ORDER BY key",
+  ).all<TemplateRow & { name: string; purpose: string; active: number }>();
+  return results;
+}
+
+// ---------- Fitune import ----------
+// Rows arrive already parsed by the browser (CSV export of two Fitune reports,
+// "Membresías y packs" and "Últimas asistencias"); the server matches people,
+// packages and classes. Customers are matched by email, then phone, so a
+// re-import updates instead of duplicating.
+
+interface PackRow { email: string; name?: string; membership: string; purchasedOn: string; frequency?: string }
+interface VisitRow { email: string; name?: string; phone?: string; classDate: string; classTime?: string; className?: string; status: string; payment?: string }
+
+const STATUSES = ["attended", "booked", "cancelled", "no_show"] as const;
+const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+// "2 semanas" / "1 mes" / "2 meses" / "10 días" → days.
+export function frequencyDays(f: string | undefined): number | null {
+  const m = /(\d+)\s*(d[ií]a|semana|mes|año)/i.exec(f ?? "");
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = m[2].toLowerCase();
+  return unit.startsWith("sem") ? n * 7 : unit.startsWith("mes") ? n * 30 : unit.startsWith("añ") ? n * 365 : n;
+}
+
+const splitName = (full: string | undefined) => {
+  const parts = (full ?? "").replace(/\[[^\]]*\]/g, "").trim().split(/\s+/).filter(Boolean);
+  return { firstName: parts[0] ?? null, lastName: parts.slice(1).join(" ") || null };
+};
+
+async function importFitune(c: Ctx, kind: "packs" | "attendance", raw: unknown[], commit: boolean) {
+  const db = c.env.DB;
+  const at = now();
+  const staffId = c.get("user").id;
+  const issues: string[] = [];
+
+  // People in the file, one per email.
+  type Person = { email: string; firstName: string | null; lastName: string | null; phone: string | null };
+  const people = new Map<string, Person>();
+  const packs: (PackRow & { email: string })[] = [];
+  const visits: (VisitRow & { email: string })[] = [];
+  raw.forEach((r, i) => {
+    const row = r as Record<string, unknown>;
+    const email = normalizeEmail(row.email);
+    if (!email) return void issues.push(`Renglón ${i + 2}: sin correo válido`);
+    const phone = normalizePhone(String(row.phone ?? ""));
+    const p = people.get(email) ?? { email, ...splitName(row.name as string), phone: null };
+    if (!p.phone && phone) p.phone = phone;
+    people.set(email, p);
+    if (kind === "packs") {
+      if (typeof row.membership !== "string" || !row.membership.trim() || !isDay(row.purchasedOn)) return void issues.push(`Renglón ${i + 2}: falta membresía o fecha de compra`);
+      packs.push({ email, membership: row.membership.trim(), purchasedOn: row.purchasedOn, frequency: row.frequency as string });
+    } else {
+      const status = STATUSES.find((s) => s === row.status);
+      if (!isDay(row.classDate) || !status) return void issues.push(`Renglón ${i + 2}: falta fecha de clase o estado`);
+      visits.push({ email, classDate: row.classDate, classTime: typeof row.classTime === "string" ? row.classTime : undefined,
+        className: (row.className as string) || undefined, status, payment: ((row.payment as string) || "").trim() || undefined });
+    }
+  });
+
+  // Who already exists: by Fitune id (the email), by email, or by phone.
+  const emails = [...people.keys()];
+  const phones = [...people.values()].map((p) => p.phone).filter(Boolean) as string[];
+  const { results: existing } = await db.prepare(
+    `SELECT id, email, phone, external_source AS src FROM users WHERE deleted_at IS NULL AND google_sub IS NULL
+       AND (email IN (SELECT value FROM json_each(?1)) OR phone IN (SELECT value FROM json_each(?2)))`,
+  ).bind(JSON.stringify(emails), JSON.stringify(phones)).all<{ id: string; email: string; phone: string | null; src: string | null }>();
+  const byEmail = new Map(existing.map((u) => [u.email.toLowerCase(), u]));
+  const byPhone = new Map(existing.filter((u) => u.phone).map((u) => [u.phone!, u]));
+  const takenPhones = new Set(byPhone.keys());
+
+  const userOf = new Map<string, string>();
+  const newUsers: (Person & { id: string; pub: string })[] = [];
+  const updates: { id: string; email: string; phone: string | null }[] = [];
+  for (const p of people.values()) {
+    const found = byEmail.get(p.email) ?? (p.phone ? byPhone.get(p.phone) : undefined);
+    if (found) {
+      userOf.set(p.email, found.id);
+      const phone = !found.phone && p.phone && !takenPhones.has(p.phone) ? p.phone : null;
+      if (phone) takenPhones.add(phone);
+      if (!found.src || phone) updates.push({ id: found.id, email: p.email, phone });
+    } else {
+      const id = crypto.randomUUID();
+      userOf.set(p.email, id);
+      const phone = p.phone && !takenPhones.has(p.phone) ? p.phone : null;
+      if (phone) takenPhones.add(phone);
+      newUsers.push({ ...p, phone, id, pub: randomToken(16) });
+    }
+  }
+
+  // Packages: from the packs report, or inferred from the class's payment option.
+  const userIds = [...new Set(userOf.values())];
+  const { results: havePacks } = await db.prepare(
+    `SELECT id, user_id AS userId, name, purchased_on AS purchasedOn, external_id AS ext FROM client_packages
+     WHERE user_id IN (SELECT value FROM json_each(?))`,
+  ).bind(JSON.stringify(userIds)).all<{ id: string; userId: string; name: string; purchasedOn: string | null; ext: string | null }>();
+  const packList = [...havePacks];
+  const newPacks: { id: string; userId: string; ext: string; name: string; purchasedOn: string | null; expiresOn: string | null; credits: number | null }[] = [];
+  const credits = (name: string) => (/first time/i.test(name) ? 2 : Number(/(\d+)\s*clase/i.exec(name)?.[1]) || null);
+  for (const p of packs) {
+    const userId = userOf.get(p.email)!;
+    const ext = `${p.email}|${p.membership}|${p.purchasedOn}`;
+    if (packList.some((x) => x.ext === ext)) continue;
+    // A package first inferred from classes gets its real purchase date now.
+    const inferred = packList.find((x) => x.userId === userId && x.name === p.membership && x.purchasedOn === null);
+    const days = frequencyDays(p.frequency);
+    const expiresOn = days ? addDays(p.purchasedOn, days) : null;
+    if (inferred) {
+      newPacks.push({ id: inferred.id, userId, ext, name: p.membership, purchasedOn: p.purchasedOn, expiresOn, credits: credits(p.membership) });
+      inferred.purchasedOn = p.purchasedOn;
+      inferred.ext = ext;
+      continue;
+    }
+    const row = { id: crypto.randomUUID(), userId, ext, name: p.membership, purchasedOn: p.purchasedOn, expiresOn, credits: credits(p.membership) };
+    newPacks.push(row);
+    packList.push({ id: row.id, userId, name: row.name, purchasedOn: row.purchasedOn, ext });
+  }
+  const newVisits: { id: string; userId: string; packageId: string | null; ext: string; date: string; time: string | null; className: string | null; status: string }[] = [];
+  for (const v of visits) {
+    const userId = userOf.get(v.email)!;
+    let packageId: string | null = null;
+    if (v.payment) {
+      // The latest purchase of that package on or before the class.
+      const match = packList.filter((x) => x.userId === userId && x.name === v.payment && (!x.purchasedOn || x.purchasedOn <= v.classDate))
+        .sort((a, b) => (b.purchasedOn ?? "").localeCompare(a.purchasedOn ?? ""))[0];
+      if (match) packageId = match.id;
+      else if (/first time|clase|pack|membres/i.test(v.payment)) {
+        const row = { id: crypto.randomUUID(), userId, ext: `${v.email}|${v.payment}|inferred`, name: v.payment, purchasedOn: null, expiresOn: null, credits: credits(v.payment) };
+        newPacks.push(row);
+        packList.push({ id: row.id, userId, name: row.name, purchasedOn: null, ext: row.ext });
+        packageId = row.id;
+      }
+    }
+    newVisits.push({ id: crypto.randomUUID(), userId, packageId, ext: `${v.email}|${v.classDate}T${v.classTime ?? ""}`, date: v.classDate,
+      time: v.classTime ?? null, className: v.className ?? null, status: v.status });
+  }
+
+  const summary = {
+    rows: raw.length,
+    contacts: people.size,
+    newContacts: newUsers.length,
+    withoutPhone: [...people.values()].filter((p) => !p.phone).length,
+    packages: newPacks.length,
+    visits: newVisits.length,
+    firstTime: packList.filter((p) => /first time/i.test(p.name)).length,
+    issues: issues.slice(0, 20),
+    issueCount: issues.length,
+  };
+  if (!commit) return summary;
+
+  await db.batch([
+    db.prepare(
+      `INSERT INTO users (id, public_id, phone, email, first_name, last_name, external_source, external_id, created_by, created_at)
+       SELECT j.value ->> 'id', j.value ->> 'pub', j.value ->> 'phone', j.value ->> 'email', j.value ->> 'firstName', j.value ->> 'lastName',
+              'fitune', j.value ->> 'email', ?, ? FROM json_each(?) j WHERE true ON CONFLICT DO NOTHING`,
+    ).bind(staffId, at, JSON.stringify(newUsers)),
+    db.prepare(
+      `UPDATE users SET external_source = COALESCE(external_source, 'fitune'), external_id = COALESCE(external_id, j.email),
+              phone = COALESCE(users.phone, j.phone)
+       FROM (SELECT value ->> 'id' AS id, value ->> 'email' AS email, value ->> 'phone' AS phone FROM json_each(?)) j
+       WHERE users.id = j.id`,
+    ).bind(JSON.stringify(updates)),
+    db.prepare(
+      `INSERT INTO client_packages (id, user_id, source, external_id, name, credits_total, purchased_on, expires_on, created_at)
+       SELECT j.value ->> 'id', j.value ->> 'userId', 'fitune', j.value ->> 'ext', j.value ->> 'name', j.value ->> 'credits',
+              j.value ->> 'purchasedOn', j.value ->> 'expiresOn', ? FROM json_each(?) j WHERE true
+       ON CONFLICT (id) DO UPDATE SET external_id = excluded.external_id, purchased_on = excluded.purchased_on, expires_on = excluded.expires_on`,
+    ).bind(at, JSON.stringify(newPacks)),
+    db.prepare(
+      `INSERT INTO client_visits (id, user_id, package_id, source, external_id, class_date, class_time, class_name, status, created_at)
+       SELECT j.value ->> 'id', j.value ->> 'userId', j.value ->> 'packageId', 'fitune', j.value ->> 'ext', j.value ->> 'date',
+              j.value ->> 'time', j.value ->> 'className', j.value ->> 'status', ? FROM json_each(?) j WHERE true
+       ON CONFLICT DO UPDATE SET status = excluded.status, package_id = COALESCE(excluded.package_id, client_visits.package_id)`,
+    ).bind(at, JSON.stringify(newVisits)),
+  ]);
+  return summary;
+}
+
+export function registerMessageRoutes(app: Hono<AppEnv>) {
+  const staff = requireRole("staff");
+  const admin = requireRole("admin");
+
+  // The follow-up queue, each message already written and with its WhatsApp link.
+  app.get("/staff/messages/queue", staff, async (c) => {
+    const [items, tpls] = await Promise.all([followUps(c.env), templates(c.env)]);
+    const byKey = new Map(tpls.map((t) => [t.key, t]));
+    return c.json({
+      apiEnabled: apiEnabled(c.env),
+      items: items.map((f) => {
+        const t = byKey.get(f.templateKey);
+        const text = t && t.active ? render(t.body, varsFor(f)) : "";
+        return { ...f, text, waUrl: f.phone && text ? waLink(f.phone, text) : null };
+      }),
+    });
+  });
+
+  // Record what happened with one follow-up (or a free message): sent from the
+  // studio's WhatsApp, or skipped. The trigger makes it happen once.
+  app.post("/staff/messages/log", staff, async (c) => {
+    const b = await c.req.json<{ userId?: string; templateKey?: string | null; triggerKey?: string | null; text?: string; status?: string }>();
+    if (b.status !== "sent" && b.status !== "skipped") return bad(c, "invalid_status");
+    const u = await c.env.DB.prepare("SELECT phone FROM users WHERE id = ? AND deleted_at IS NULL").bind(b.userId ?? "").first<{ phone: string | null }>();
+    if (!u) return bad(c, "member_not_found", 404);
+    if (b.status === "sent" && !u.phone) return bad(c, "invalid_phone");
+    const id = crypto.randomUUID();
+    const res = await c.env.DB.prepare(
+      `INSERT INTO message_log (id, user_id, template_key, trigger_key, channel, phone, body, status, sent_by, created_at)
+       VALUES (?, ?, ?, ?, 'whatsapp_link', ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    ).bind(id, b.userId, b.templateKey ?? null, b.triggerKey ?? null, u.phone ?? "", (b.text ?? "").slice(0, 2000), b.status, c.get("user").id, now()).run();
+    if (!res.meta.changes) return bad(c, "already_sent", 409);
+    return c.json({ id });
+  });
+
+  // Option B: the same follow-up, delivered by the Cloud API instead of a person.
+  app.post("/staff/messages/send-api", staff, async (c) => {
+    if (!apiEnabled(c.env)) return bad(c, "whatsapp_api_disabled", 409);
+    const b = await c.req.json<{ triggerKey?: string }>();
+    const f = (await followUps(c.env)).find((x) => x.triggerKey === b.triggerKey);
+    if (!f || !f.phone) return bad(c, "not_found", 404);
+    const t = (await templates(c.env)).find((x) => x.key === f.templateKey);
+    if (!t) return bad(c, "not_found", 404);
+    const vars = varsFor(f);
+    const id = crypto.randomUUID();
+    try {
+      const providerId = await sendTemplate(c.env, f.phone, t, vars);
+      await c.env.DB.prepare(
+        `INSERT INTO message_log (id, user_id, template_key, trigger_key, channel, phone, body, status, provider_message_id, sent_by, created_at)
+         VALUES (?, ?, ?, ?, 'whatsapp_api', ?, ?, 'sent', ?, ?, ?)`,
+      ).bind(id, f.userId, t.key, f.triggerKey, f.phone, render(t.body, vars), providerId, c.get("user").id, now()).run();
+      return c.json({ id });
+    } catch (e) {
+      return c.json({ error: "whatsapp_send_failed", detail: (e as Error).message }, 502);
+    }
+  });
+
+  app.post("/staff/messages/:id/void", staff, async (c) => {
+    const res = await c.env.DB.prepare("UPDATE message_log SET voided_at = ? WHERE id = ? AND voided_at IS NULL AND channel = 'whatsapp_link'")
+      .bind(now(), c.req.param("id")).run();
+    if (!res.meta.changes) return bad(c, "not_found", 404);
+    return c.json({ ok: true });
+  });
+
+  app.get("/staff/messages/history", staff, async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT m.id, m.user_id AS userId, TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name, m.template_key AS templateKey,
+              t.name AS templateName, m.channel, m.status, m.body, m.created_at AS createdAt, COALESCE(s.first_name, s.email) AS sentBy
+       FROM message_log m JOIN users u ON u.id = m.user_id LEFT JOIN users s ON s.id = m.sent_by
+       LEFT JOIN message_templates t ON t.key = m.template_key
+       WHERE m.voided_at IS NULL ORDER BY m.created_at DESC LIMIT 100`,
+    ).all();
+    return c.json({ messages: results });
+  });
+
+  // A phone found by reception for someone Fitune had without one.
+  app.post("/staff/messages/phone", staff, async (c) => {
+    const b = await c.req.json<{ userId?: string; phone?: string }>();
+    const phone = normalizePhone(b.phone ?? "");
+    if (!phone) return bad(c, "invalid_phone");
+    const taken = await c.env.DB.prepare("SELECT 1 FROM users WHERE phone = ? AND deleted_at IS NULL").bind(phone).first();
+    if (taken) return bad(c, "phone_taken", 409);
+    const res = await c.env.DB.prepare("UPDATE users SET phone = ? WHERE id = ? AND phone IS NULL AND deleted_at IS NULL").bind(phone, b.userId ?? "").run();
+    if (!res.meta.changes) return bad(c, "not_found", 404);
+    return c.json({ ok: true });
+  });
+
+  app.get("/admin/messages/templates", admin, async (c) => c.json({ templates: await templates(c.env), apiEnabled: apiEnabled(c.env) }));
+
+  app.put("/admin/messages/templates/:key", admin, async (c) => {
+    const b = await c.req.json<{ body?: string; active?: boolean; waTemplateName?: string | null }>();
+    const body = (b.body ?? "").trim();
+    if (!body || body.length > 1000) return bad(c, "invalid_template");
+    const res = await c.env.DB.prepare(
+      `UPDATE message_templates SET body = ?, active = COALESCE(?, active), wa_template_name = CASE WHEN ? THEN ? ELSE wa_template_name END,
+         updated_by = ?, updated_at = ? WHERE key = ?`,
+    ).bind(body, b.active === undefined ? null : b.active ? 1 : 0, b.waTemplateName !== undefined ? 1 : 0, b.waTemplateName ?? null,
+      c.get("user").id, now(), c.req.param("key")).run();
+    if (!res.meta.changes) return bad(c, "not_found", 404);
+    return c.json({ ok: true });
+  });
+
+  app.post("/admin/fitune/import", admin, async (c) => {
+    const b = await c.req.json<{ kind?: string; rows?: unknown[]; commit?: boolean }>();
+    if (b.kind !== "packs" && b.kind !== "attendance") return bad(c, "invalid_kind");
+    if (!Array.isArray(b.rows) || !b.rows.length) return bad(c, "empty_import");
+    if (b.rows.length > MAX_ROWS) return bad(c, "import_too_large");
+    return c.json(await importFitune(c, b.kind, b.rows, b.commit === true));
+  });
+
+  // Cloud API delivery receipts (option B). Meta calls this once the webhook is set up.
+  app.get("/webhooks/whatsapp", (c) => {
+    const ok = c.env.WHATSAPP_VERIFY_TOKEN && c.req.query("hub.verify_token") === c.env.WHATSAPP_VERIFY_TOKEN;
+    return ok ? c.text(c.req.query("hub.challenge") ?? "") : c.text("forbidden", 403);
+  });
+  app.post("/webhooks/whatsapp", async (c) => {
+    if (!apiEnabled(c.env)) return c.text("ok");
+    const data = await c.req.json<{ entry?: { changes?: { value?: { statuses?: { id: string; status: string }[] } }[] }[] }>().catch(() => ({}));
+    const statuses = ((data as { entry?: { changes?: { value?: { statuses?: { id: string; status: string }[] } }[] }[] }).entry ?? [])
+      .flatMap((e) => e.changes ?? []).flatMap((ch) => ch.value?.statuses ?? [])
+      .filter((s) => ["delivered", "read", "failed"].includes(s.status));
+    if (statuses.length) {
+      await c.env.DB.prepare(
+        `UPDATE message_log SET status = j.status FROM (SELECT value ->> 'id' AS id, value ->> 'status' AS status FROM json_each(?)) j
+         WHERE message_log.provider_message_id = j.id`,
+      ).bind(JSON.stringify(statuses)).run();
+    }
+    return c.text("ok");
+  });
+}

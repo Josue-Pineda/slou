@@ -11,6 +11,7 @@ import { registerReportRoutes } from "./reports";
 import { registerCustomerRoutes } from "./customers";
 import { registerFinanceRoutes } from "./finance";
 import { registerHomeRoutes } from "./home";
+import { registerMessageRoutes } from "./messages";
 import { cardState, isEventId, MAX_ADJUST, STAMPS_PER_REWARD } from "./rules";
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -117,7 +118,37 @@ app.post("/register", async (c) => {
   )
     .bind(phone, phone, email)
     .first<{ samePhone: number }>();
-  if (taken) return c.json({ error: taken.samePhone ? "phone_taken" : "email_taken" }, 409);
+  if (taken) {
+    // A contact imported from Fitune (never registered here, no stamps yet) is
+    // the same person when both phone and email match: she claims that row
+    // instead of being told her number is taken.
+    const claimed = await c.env.DB.prepare(
+      `UPDATE users SET first_name = ?, last_name = ?, marketing_opt_in = ?, privacy_accepted_at = ?, birthday = ?,
+              favorite_product_id = ?, referral_source = ?
+       WHERE phone = ? AND email = ? AND deleted_at IS NULL AND external_source IS NOT NULL AND privacy_accepted_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM stamp_events e WHERE e.user_id = users.id)
+       RETURNING ${USER_COLUMNS}`,
+    )
+      .bind(firstName, lastName, body.marketingOptIn === true ? 1 : 0, now(), birthday, favorite, referral, phone, email)
+      .first<UserRow>();
+    if (!claimed) return c.json({ error: taken.samePhone ? "phone_taken" : "email_taken" }, 409);
+    await startSession(c, claimed.id, SESSION_DAYS.customer);
+    return c.json({ user: await toSessionUser(c.env, claimed) });
+  }
+  // Someone imported without a phone gets it now, on the same row (keeps her history).
+  const adopted = await c.env.DB.prepare(
+    `UPDATE users SET phone = ?, first_name = ?, last_name = ?, marketing_opt_in = ?, privacy_accepted_at = ?, birthday = ?,
+            favorite_product_id = ?, referral_source = ?
+     WHERE id = (SELECT id FROM users WHERE email = ? AND phone IS NULL AND google_sub IS NULL AND deleted_at IS NULL
+                   AND external_source IS NOT NULL LIMIT 1)
+     RETURNING ${USER_COLUMNS}`,
+  )
+    .bind(phone, firstName, lastName, body.marketingOptIn === true ? 1 : 0, now(), birthday, favorite, referral, email)
+    .first<UserRow>();
+  if (adopted) {
+    await startSession(c, adopted.id, SESSION_DAYS.customer);
+    return c.json({ user: await toSessionUser(c.env, adopted) });
+  }
   // DO NOTHING without a target covers both unique indexes if two sign-ups race.
   const row = await c.env.DB.prepare(
     `INSERT INTO users (id, public_id, phone, email, first_name, last_name, marketing_opt_in, privacy_accepted_at,
@@ -290,6 +321,7 @@ registerReportRoutes(app);
 registerCustomerRoutes(app);
 registerFinanceRoutes(app);
 registerHomeRoutes(app);
+registerMessageRoutes(app);
 
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 app.onError((err, c) => {

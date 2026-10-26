@@ -492,6 +492,45 @@ check("recovery opens the card on a new phone", used.status === 200 && used.body
 check("old phone session is closed", (await ana("GET", "/me")).status === 401);
 check("recovery code works only once", (await thief("POST", "/recover", { token })).status === 410);
 
+// ---------- WhatsApp follow-ups from Fitune (First Time) ----------
+const fu_fd = (n) => new Date(Date.now() - 6 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10); // studio day, n days ago
+const fu_ftA = `ft-a-${run}@slou.test`, fu_ftB = `ft-b-${run}@slou.test`;
+const fu_packsRows = [{ email: fu_ftA, name: `Lucía F${run}`, membership: "SLOU First Time", purchasedOn: fu_fd(3), frequency: "2 semanas" }];
+const fu_visitRows = [
+  { email: fu_ftA, name: `Lucía F${run}`, phone: `+52${phone(8)}`, classDate: fu_fd(2), classTime: "07:00", className: "Morning Pulse", status: "attended", payment: "SLOU First Time" },
+  { email: fu_ftB, name: `Rosa R${run}`, phone: "", classDate: fu_fd(1), classTime: "11:00", className: "Balance", status: "attended", payment: "SLOU First Time" },
+];
+check("reception cannot import from Fitune", (await staff("POST", "/admin/fitune/import", { kind: "packs", rows: fu_packsRows })).status === 403);
+const fu_prev = await admin("POST", "/admin/fitune/import", { kind: "packs", rows: fu_packsRows, commit: false });
+check("Fitune import previews without writing", fu_prev.body?.newContacts === 1 && fu_prev.body.packages === 1 && (await admin("GET", "/staff/messages/queue")).body?.items?.every((i) => i.lastName !== `F${run}`), fu_prev.body);
+await admin("POST", "/admin/fitune/import", { kind: "packs", rows: fu_packsRows, commit: true });
+const fu_visImp = await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: fu_visitRows, commit: true });
+check("attendance import links classes and finds phones", fu_visImp.body?.visits === 2 && fu_visImp.body.withoutPhone === 1, fu_visImp.body);
+const fu_q1 = (await staff("GET", "/staff/messages/queue")).body?.items ?? [];
+const fu_lucia = fu_q1.find((i) => i.lastName === `F${run}`);
+check("after her 1st class she is due a reminder with the expiry (purchase + 2 weeks)", fu_lucia?.step === 1 && fu_lucia.expiresOn === fu_fd(3 - 14) && !fu_lucia.expiresApprox && fu_lucia.waUrl?.startsWith(`https://wa.me/52${phone(8)}?text=`) && /Lucía/.test(fu_lucia.text), fu_lucia);
+const fu_rosa = fu_q1.find((i) => i.lastName === `R${run}`);
+check("someone without a phone shows up with no link", fu_rosa && fu_rosa.phone === null && fu_rosa.waUrl === null && fu_rosa.expiresApprox === true, fu_rosa);
+const fu_homeFu = (await staff("GET", "/staff/home")).body?.alerts?.find((a) => a.href === "/staff/mensajes");
+check("home tells reception there are follow-ups", fu_homeFu && /First Time/.test(fu_homeFu.text), fu_homeFu);
+const fu_sentLog = await staff("POST", "/staff/messages/log", { userId: fu_lucia.userId, templateKey: fu_lucia.templateKey, triggerKey: fu_lucia.triggerKey, text: fu_lucia.text, status: "sent" });
+check("sending records it and it leaves the queue", fu_sentLog.status === 200 && !(await staff("GET", "/staff/messages/queue")).body.items.some((i) => i.triggerKey === fu_lucia.triggerKey));
+check("the same follow-up cannot be logged twice", (await staff("POST", "/staff/messages/log", { userId: fu_lucia.userId, triggerKey: fu_lucia.triggerKey, text: "x", status: "sent" })).status === 409);
+await staff("POST", `/staff/messages/${fu_sentLog.body.id}/void`);
+check("'Deshacer' puts it back in the queue", (await staff("GET", "/staff/messages/queue")).body.items.some((i) => i.triggerKey === fu_lucia.triggerKey));
+const fu_reImp = await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [...fu_visitRows, { ...fu_visitRows[0], classDate: fu_fd(0), classTime: "08:00", className: "Strength" }], commit: true });
+const fu_q2 = (await staff("GET", "/staff/messages/queue")).body?.items ?? [];
+const fu_lucia2 = fu_q2.find((i) => i.userId === fu_lucia.userId);
+check("re-import adds only the new class; after her 2nd she gets the 'how did it go' message instead", fu_reImp.body?.newContacts === 0 && fu_reImp.body.packages === 0 && fu_lucia2?.step === 2 && fu_lucia2.templateKey === "first_time_after_2" && fu_q2.filter((i) => i.userId === fu_lucia.userId).length === 1, { fu_reImp: fu_reImp.body, fu_lucia2 });
+const fu_savedPhone = await staff("POST", "/staff/messages/phone", { userId: fu_rosa.userId, phone: phone(9) });
+check("reception adds the missing phone and the link appears", fu_savedPhone.status === 200 && (await staff("GET", "/staff/messages/queue")).body.items.find((i) => i.userId === fu_rosa.userId)?.waUrl?.includes(phone(9)));
+const fu_tplPut = await admin("PUT", "/admin/messages/templates/first_time_after_2", { body: "Hola {nombre}, ¿cómo te fue en {clase}?" });
+check("admin edits a message and the queue uses it", fu_tplPut.status === 200 && (await staff("GET", "/staff/messages/queue")).body.items.find((i) => i.userId === fu_lucia.userId)?.text === "Hola Lucía, ¿cómo te fue en Strength?");
+const fu_claimer = client();
+const fu_claim = await register(fu_claimer, { firstName: "Lucía", lastName: `F${run}`, phone: phone(8), email: fu_ftA });
+check("a Fitune contact registering with the same phone and email claims her row", fu_claim.status === 200 && fu_claim.body?.user?.id === fu_lucia.userId, fu_claim.body);
+check("someone else cannot fu_claim it with only the phone", (await register(client(), { firstName: "X", phone: phone(9), email: `otra-${run}@slou.test` })).status === 409);
+
 const evil = await staff("POST", "/staff/sales", { saleId: id(), items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" }, { Origin: "https://evil.example" });
 check("cross-origin POST blocked", evil.status === 403 && evil.body?.error === "bad_origin", evil);
 
