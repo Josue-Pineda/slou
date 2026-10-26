@@ -241,6 +241,12 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (!times.length || times.length > 24 || times.some((t) => typeof t !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(t))) return bad(c, "invalid_time");
     // Every day x hour combination in one statement (D1 counts each batch statement as a query).
     const combos = days.flatMap((d) => times.map((t) => ({ id: crypto.randomUUID(), d, t })));
+    // One class per hour in the studio.
+    const taken = await c.env.DB.prepare(
+      `SELECT t.name FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id JOIN json_each(?1) j ON s.weekday = j.value ->> 'd' AND s.class_time = j.value ->> 't'
+       WHERE s.active = 1 AND s.teacher_id <> ?2 AND (s.ends_on IS NULL OR s.ends_on >= ?3) LIMIT 1`,
+    ).bind(JSON.stringify(combos), b.teacherId, b.startsOn ?? localToday(c.env)).first<{ name: string }>();
+    if (taken) return c.json({ error: "slot_taken", teacher: taken.name }, 409);
     const res = await c.env.DB.prepare(
       `INSERT INTO class_schedule (id, teacher_id, weekday, class_time, source_id, starts_on, created_at)
        SELECT j.value ->> 'id', ?1, j.value ->> 'd', j.value ->> 't', ?4, ?5, ?2 FROM json_each(?3) j
@@ -257,6 +263,49 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (client === false) return bad(c, "source_not_found", 404);
     const res = await c.env.DB.prepare("UPDATE class_schedule SET source_id = ? WHERE id = ? AND active = 1").bind(client, c.req.param("id")).run();
     return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+  });
+
+  // Drag and drop in the timetable: move a class to another day or hour and/or
+  // give it to another teacher, from `from` on (default today). A slot that never
+  // had a class recorded changes in place today; otherwise it ends the day before
+  // `from` and a new slot takes over, so past classes keep the slot they were given in.
+  app.post("/admin/finance/schedule/:id/move", admin, async (c) => {
+    const b = await c.req.json<{ weekday?: number; time?: string; teacherId?: string; from?: string | null }>();
+    const db = c.env.DB;
+    const cur = await db.prepare("SELECT * FROM class_schedule WHERE id = ? AND active = 1").bind(c.req.param("id"))
+      .first<{ id: string; teacher_id: string; weekday: number; class_time: string; source_id: string | null; starts_on: string | null; ends_on: string | null }>();
+    if (!cur) return bad(c, "not_found", 404);
+    const today = localToday(c.env);
+    const from = b.from == null || b.from === "" ? today : b.from;
+    if (!isDate(from) || from < today) return bad(c, "invalid_date");
+    const weekday = b.weekday ?? cur.weekday, time = b.time ?? cur.class_time, teacherId = b.teacherId ?? cur.teacher_id;
+    if (!Number.isInteger(weekday) || weekday < 1 || weekday > 7) return bad(c, "invalid_weekday");
+    if (typeof time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return bad(c, "invalid_time");
+    if (teacherId !== cur.teacher_id && !(await db.prepare("SELECT 1 FROM teachers WHERE id = ? AND active = 1").bind(teacherId).first())) return bad(c, "teacher_not_found", 404);
+    if (weekday === cur.weekday && time === cur.class_time && teacherId === cur.teacher_id) return c.json({ ok: true, changed: false });
+    // One class per hour in the studio: the target cell must be free on that date.
+    const taken = await db.prepare(
+      `SELECT t.name FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id
+       WHERE s.active = 1 AND s.id <> ?1 AND s.weekday = ?2 AND s.class_time = ?3 AND (s.ends_on IS NULL OR s.ends_on >= ?4)`,
+    ).bind(cur.id, weekday, time, from).first<{ name: string }>();
+    if (taken) return c.json({ error: "slot_taken", teacher: taken.name }, 409);
+    const recorded = await db.prepare("SELECT 1 FROM teacher_classes WHERE schedule_id = ? LIMIT 1").bind(cur.id).first();
+    const startsLater = cur.starts_on && cur.starts_on >= from;
+    // In place when nothing before `from` depends on the old version: no class
+    // recorded and the change is for today, or the slot itself starts on or after it.
+    if ((!recorded && from === today) || startsLater) {
+      await db.prepare("UPDATE class_schedule SET weekday = ?, class_time = ?, teacher_id = ? WHERE id = ?")
+        .bind(weekday, time, teacherId, cur.id).run();
+      return c.json({ ok: true, changed: true, id: cur.id });
+    }
+    const lastDay = new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    const id = crypto.randomUUID();
+    await db.batch([
+      db.prepare("UPDATE class_schedule SET ends_on = ? WHERE id = ?").bind(lastDay, cur.id),
+      db.prepare("INSERT INTO class_schedule (id, teacher_id, weekday, class_time, source_id, starts_on, ends_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(id, teacherId, weekday, time, cur.source_id, from, cur.ends_on, now()),
+    ]);
+    return c.json({ ok: true, changed: true, id });
   });
 
   // Removing a slot keeps the classes already recorded from it. With `lastDay`

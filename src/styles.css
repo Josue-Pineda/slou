@@ -644,3 +644,29 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .goal.met .goal-fill { background: var(--ok); }
 .goal .small-note { text-align: left; margin: 0; }
 .phone-input { width: 120px; padding: 6px 10px; font-size: 14px; }
+
+/* Timetable board (admin): drag and drop, or tap then tap. */
+.schedule-board { gap: 10px; }
+.board-head { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; justify-content: space-between; }
+.board-head h2 { margin: 0; }
+.board-from { display: flex; flex-direction: column; gap: 4px; }
+.board-from input { width: auto; padding: 8px 10px; }
+.board-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 2; background: var(--pass-mid); padding: 6px 0; }
+.board-teachers { display: flex; flex-wrap: wrap; gap: 8px; }
+.board-teacher { border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; min-height: 40px; font-weight: 600; color: var(--ink); cursor: grab; touch-action: manipulation; }
+.board-teacher.picked, .board-slot.picked { outline: 3px solid var(--ink); outline-offset: 1px; }
+.board-bin { border: 1px dashed var(--line); border-radius: 12px; padding: 8px 14px; min-height: 40px; background: transparent; color: var(--ink); }
+.board-bin.armed, .board-bin.over { border-color: #b0413e; background: #f6e1df; }
+.board-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.board { border-collapse: separate; border-spacing: 4px; width: 100%; min-width: 720px; table-layout: fixed; }
+.board th { font-size: 13px; font-weight: 600; color: var(--ink); text-align: center; }
+.board tbody th { width: 64px; text-align: right; padding-right: 6px; white-space: nowrap; }
+.board td { height: 52px; border: 1px dashed var(--line); border-radius: 10px; padding: 3px; vertical-align: top; }
+.board td.armed { background: rgb(183 158 129 / 10%); cursor: pointer; }
+.board td.over { background: rgb(183 158 129 / 30%); border-style: solid; border-color: var(--brand-primary); }
+.board-slot { border-radius: 8px; padding: 5px 6px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.2; cursor: grab; color: var(--ink); min-height: 44px; touch-action: manipulation; }
+.board-slot .client-tag { align-self: flex-start; font-size: 11px; padding: 1px 6px; min-height: 0; }
+.board-slot .small { font-size: 11px; opacity: 0.8; }
+.board-picked { position: sticky; bottom: 8px; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 12px; margin: 0; }
+.board-picked .link { color: #fff; }
+.board-slot .client-tag { margin-left: 0; }

@@ -703,6 +703,28 @@ await admin("POST", `/admin/finance/schedule/${ttSlot.id}/remove`, { lastDay: fu
 check("a slot removed with a last day stays until then", (await dayHas(fu_fd(-14))) && !(await dayHas(fu_fd(-21))) && (await admin("GET", "/admin/finance/schedule")).body?.slots?.find((x) => x.id === ttSlot.id)?.endsOn === fu_fd(-14));
 await admin("POST", `/admin/finance/schedule/${ttSlot.id}/remove`);
 
+// ---------- timetable board: move and reassign ----------
+const tts = (await admin("GET", "/admin/finance/teachers")).body?.teachers ?? [];
+const [mvA, mvB] = [tts[0], tts[1]];
+await admin("POST", "/admin/finance/schedule", { teacherId: mvA.id, weekdays: [1], times: ["22:00"] });
+await admin("POST", "/admin/finance/schedule", { teacherId: mvB.id, weekdays: [3], times: ["22:00"] });
+const mvList = async () => (await admin("GET", "/admin/finance/schedule")).body?.slots ?? [];
+const slotA = (await mvList()).find((x) => x.teacherId === mvA.id && x.weekday === 1 && x.time === "22:00");
+const slotB = (await mvList()).find((x) => x.teacherId === mvB.id && x.weekday === 3 && x.time === "22:00");
+check("reception cannot move classes", (await staff("POST", `/admin/finance/schedule/${slotA.id}/move`, { weekday: 2 })).status === 403);
+const mv1 = await admin("POST", `/admin/finance/schedule/${slotA.id}/move`, { weekday: 2, time: "22:00" });
+check("dragging a class with no history moves it in place", mv1.body?.changed && mv1.body.id === slotA.id && (await mvList()).some((x) => x.id === slotA.id && x.weekday === 2), mv1.body);
+check("a class cannot land on an hour that already has one", (await admin("POST", `/admin/finance/schedule/${slotA.id}/move`, { weekday: 3, time: "22:00" })).body?.error === "slot_taken");
+check("adding a class on a taken hour is refused", (await admin("POST", "/admin/finance/schedule", { teacherId: mvA.id, weekdays: [3], times: ["22:00"] })).body?.error === "slot_taken");
+const mv2 = await admin("POST", `/admin/finance/schedule/${slotB.id}/move`, { teacherId: mvA.id, from: fu_fd(-7) });
+const mvB2 = (await mvList()).find((x) => x.id === slotB.id);
+const mvB3 = (await mvList()).find((x) => x.id === mv2.body?.id);
+check("dropping a teacher with a future date: the old one keeps it until the day before, the new one from that day", mv2.body?.changed && mvB2?.teacherId === mvB.id && mvB2.endsOn === fu_fd(-6) && mvB3?.teacherId === mvA.id && mvB3.startsOn === fu_fd(-7), { mvB2, mvB3 });
+check("a change cannot start in the past", (await admin("POST", `/admin/finance/schedule/${slotA.id}/move`, { weekday: 4, from: fu_fd(3) })).body?.error === "invalid_date");
+await admin("POST", `/admin/finance/schedule/${slotA.id}/remove`);
+await admin("POST", `/admin/finance/schedule/${slotB.id}/remove`);
+await admin("POST", `/admin/finance/schedule/${mv2.body?.id}/remove`);
+
 // ---------- retention ----------
 check("reception cannot see retention", (await staff("GET", "/admin/stats/retention")).status === 403);
 const ret = await admin("GET", "/admin/stats/retention");

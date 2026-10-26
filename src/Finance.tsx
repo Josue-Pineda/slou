@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ScheduleBoard } from "./ScheduleBoard";
 import { api, errorText, mxn, pesos, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
 import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
@@ -397,6 +398,7 @@ function Teachers({ month }: { month: string }) {
         <button onClick={() => setModal({ kind: "schedule" })} disabled={!active.length}>Horario semanal</button>
         <button className="ghost small" onClick={() => setModal({ kind: "tiers" })}>Tarifa por asistencia</button>
       </div>
+      {modal?.kind === "schedule" ? <ScheduleBoard teachers={active} onClose={() => setModal(null)} /> : null}
 
       <div className="kpis">
         <div className="kpi feature"><span className="tag">Pagado a maestras en {monthName(month, { month: "long" })}</span><strong>{money(totals.paid)}</strong><span className="muted">{totals.classes} clases registradas</span></div>
@@ -484,7 +486,6 @@ function Teachers({ month }: { month: string }) {
       {modal?.kind === "class" ? <ClassForm month={month} teachers={active} tiers={t.data.tiers} initial={modal.teacher} onClose={() => setModal(null)} onSaved={reload} /> : null}
       {modal?.kind === "pay" ? <PayForm month={month} teachers={active} accounts={t.data.accounts} initial={modal.teacher} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
       {modal?.kind === "teacher" ? <TeacherForm teacher={modal.teacher} tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
-      {modal?.kind === "schedule" ? <ScheduleForm teachers={active} onClose={() => setModal(null)} /> : null}
       {modal?.kind === "tiers" ? <TiersForm tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
     </>
   );
@@ -641,106 +642,10 @@ function TeacherForm({ teacher, tiers, onClose, onSaved }: { teacher?: Teacher; 
   );
 }
 
-const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 // Classes always start on the hour: 6 am to 9 pm.
 const HOURS = Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, "0")}:00`);
-interface ScheduleSlot { id: string; teacherId: string; teacher: string; weekday: number; time: string; sourceId: string | null; client: string | null; startsOn: string | null; endsOn: string | null }
-const dayBefore = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-const shortDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
-interface Client { id: string; name: string; classRateCents: number }
 const ampm = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
 
-// The weekly timetable that turns into "Clases de hoy" for reception.
-function ScheduleForm({ teachers, onClose }: { teachers: Teacher[]; onClose: () => void }) {
-  const act = useAction();
-  const voidSlot = useAction();
-  const { data, reload } = useLoad<{ slots: ScheduleSlot[]; clients: Client[] }>("/admin/finance/schedule");
-  const [f, setF] = useState({ teacherId: teachers[0]?.id ?? "", days: [] as number[], hours: [] as string[], sourceId: "" });
-  // Empty = the change is for today on. With a date, new classes start that day
-  // and removed ones stay until the day before (e.g. the schedule of next month).
-  const [from, setFrom] = useState("");
-  const clients = data?.clients ?? [];
-  // Tapping a slot's group tag cycles Estudio -> each client -> Estudio.
-  const cycle = (x: ScheduleSlot) => {
-    const order = [null, ...clients.map((c) => c.id)];
-    const next = order[(order.indexOf(x.sourceId) + 1) % order.length];
-    act(() => api(`/admin/finance/schedule/${x.id}`, { method: "PATCH", body: { sourceId: next } }), next ? `Ahora es clase de ${clients.find((c) => c.id === next)?.name}` : "Ahora es clase del estudio", reload);
-  };
-  const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-  const total = f.days.length * f.hours.length;
-  const add = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!total) return;
-    act(
-      () => api("/admin/finance/schedule", { method: "POST", body: { teacherId: f.teacherId, weekdays: f.days, times: f.hours, sourceId: f.sourceId || null, startsOn: from || null } }),
-      `${total} ${total === 1 ? "clase agregada" : "clases agregadas"} al horario`,
-      () => { setF({ ...f, days: [], hours: [] }); reload(); },
-    );
-  };
-  return (
-    <Modal title="Horario semanal" onClose={onClose}>
-      <label className="schedule-from"><span className="tag">Cambios a partir de <span className="muted">(vacío = desde hoy)</span></span>
-        <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-      </label>
-      <form className="product-form schedule-add" onSubmit={add}>
-        <label><span className="tag">Maestra</span>
-          <select value={f.teacherId} onChange={(e) => setF({ ...f, teacherId: e.target.value })}>{teachers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-        </label>
-        <div>
-          <div className="pick-head"><span className="tag">Días</span>
-            <button type="button" className="link" onClick={() => setF({ ...f, days: [1, 2, 3, 4, 5] })}>Lun a Vie</button>
-          </div>
-          <div className="day-toggles" role="group" aria-label="Días">
-            {WEEKDAYS.map((w, i) => (
-              <button key={w} type="button" aria-pressed={f.days.includes(i + 1)} className={f.days.includes(i + 1) ? "chip on" : "chip"} onClick={() => setF({ ...f, days: toggle(f.days, i + 1) })}>{w}</button>
-            ))}
-          </div>
-        </div>
-        {clients.length ? (
-          <div>
-            <span className="tag">Grupo</span>
-            <div className="seg kind" role="radiogroup" aria-label="Grupo">
-              {[{ id: "", name: "Estudio" }, ...clients].map((g) => (
-                <button key={g.id} type="button" role="radio" aria-checked={f.sourceId === g.id} className={f.sourceId === g.id ? "on" : ""} onClick={() => setF({ ...f, sourceId: g.id })}>{g.name}</button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        <div>
-          <span className="tag">Horas</span>
-          <div className="hour-grid" role="group" aria-label="Horas">
-            {HOURS.map((h) => (
-              <button key={h} type="button" aria-pressed={f.hours.includes(h)} className={f.hours.includes(h) ? "chip on" : "chip"} onClick={() => setF({ ...f, hours: toggle(f.hours, h) })}>{ampm(h)}</button>
-            ))}
-          </div>
-        </div>
-        <button type="submit" className="primary" disabled={!total}>
-          {total ? `Agregar ${total} ${total === 1 ? "clase" : "clases"} (${f.days.length} ${f.days.length === 1 ? "día" : "días"} × ${f.hours.length} ${f.hours.length === 1 ? "hora" : "horas"})` : "Elige días y horas"}
-        </button>
-      </form>
-      {!data ? <Loading /> : (
-        <div className="week">
-          {WEEKDAYS.map((w, i) => {
-            const slots = data.slots.filter((x) => x.weekday === i + 1);
-            return (
-              <div key={w} className="week-day">
-                <h3 className="tag">{w}</h3>
-                {slots.length ? slots.map((x) => (
-                  <div key={x.id} className="week-slot">
-                    <span><strong>{ampm(x.time)}</strong> {x.teacher}{clients.length ? <> <button type="button" className={x.client ? "client-tag on" : "client-tag"} title="Cambiar grupo" onClick={() => cycle(x)}>{x.client ?? "Estudio"}</button></> : null}
-                      {x.startsOn ? <span className="muted small"> desde {shortDay(x.startsOn)}</span> : null}{x.endsOn ? <span className="muted small"> hasta {shortDay(x.endsOn)}</span> : null}</span>
-                    <button className="link" aria-label={`Quitar ${x.teacher} ${w} ${ampm(x.time)}`} onClick={() => voidSlot(() => api(`/admin/finance/schedule/${x.id}/remove`, { method: "POST", body: from ? { lastDay: dayBefore(from) } : {} }), from ? `Se queda hasta el ${shortDay(dayBefore(from))}` : "Quitado del horario", reload)}>×</button>
-                  </div>
-                )) : <span className="muted small">—</span>}
-              </div>
-            );
-          })}
-        </div>
-      )}
-      <p className="muted hint">Recepción ve estas clases cada día en Mostrador → Clases y solo anota cuántas personas llegaron.</p>
-    </Modal>
-  );
-}
 
 function TiersForm({ tiers, onClose, onSaved }: { tiers: Tier[]; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
