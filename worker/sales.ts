@@ -108,6 +108,8 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
     if (customer && customer.email === staff.email && (stamps > 0 || rewardId)) {
       return c.json({ error: "cannot_stamp_self" }, 403);
     }
+    // A class package belongs to someone: it lands in her profile.
+    if (!customer && [...qtyById.keys()].some((id) => byId.get(id)!.package_days)) return c.json({ error: "package_needs_customer" }, 400);
     if (rewardId) {
       if (!customer) return c.json({ error: "reward_needs_customer" }, 400);
       if (!byId.get(rewardId)!.earns_stamp) return c.json({ error: "reward_must_be_smoothie" }, 400);
@@ -131,6 +133,16 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
         db.prepare("INSERT INTO sale_items (id, sale_id, product_id, name, category, unit_price_cents, unit_cost_cents, qty) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
           .bind(crypto.randomUUID(), b.saleId, id, p.name, p.category, p.price_cents, p.cost_cents, q),
       );
+      if (p.package_days) {
+        const today = localToday(c.env);
+        const expires = new Date(Date.parse(`${today}T00:00:00Z`) + (p.package_days - 1) * 86_400_000).toISOString().slice(0, 10);
+        for (let n = 0; n < q; n++) {
+          stmts.push(
+            db.prepare("INSERT INTO client_packages (id, user_id, source, name, credits_total, purchased_on, expires_on, sale_id, created_at) VALUES (?, ?, 'slou', ?, ?, ?, ?, ?, ?)")
+              .bind(crypto.randomUUID(), customer!.id, p.name, p.package_credits, today, expires, b.saleId, at),
+          );
+        }
+      }
       if (p.track_stock) {
         stmts.push(
           db.prepare("INSERT INTO inventory_movements (id, product_id, qty, kind, sale_id, staff_id, created_at) VALUES (?, ?, ?, 'sale', ?, ?, ?)")
@@ -231,6 +243,12 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
         );
       }
     }
+    // Packages it sold go away with it, unless she already took classes with them.
+    const used = await db.prepare(
+      "SELECT 1 FROM client_packages p JOIN client_visits v ON v.package_id = p.id AND v.status = 'attended' WHERE p.sale_id = ? LIMIT 1",
+    ).bind(sale.id).first();
+    if (used) return c.json({ error: "package_already_used" }, 409);
+    stmts.push(db.prepare("DELETE FROM client_packages WHERE sale_id = ?").bind(sale.id));
     // Put sold merch back on the shelf.
     const { results: moves } = await db.prepare("SELECT product_id, SUM(qty) AS qty FROM inventory_movements WHERE sale_id = ? GROUP BY product_id")
       .bind(sale.id)

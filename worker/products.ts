@@ -17,13 +17,15 @@ export interface ProductRow {
   active: number;
   sort: number;
   stock: number | null;
+  package_credits: number | null;
+  package_days: number | null;
 }
 
 const CATEGORIES = ["smoothie", "merch", "other"] as const;
 const DEFAULT_GROUP = { smoothie: "Smoothies", merch: "Tienda", other: "Bebidas" } as const;
 
 export const PRODUCT_SELECT = `
-  SELECT p.id, p.name, p.category, p.group_name, p.price_cents, p.cost_cents, p.earns_stamp, p.track_stock, p.active, p.sort,
+  SELECT p.id, p.name, p.category, p.group_name, p.price_cents, p.cost_cents, p.earns_stamp, p.track_stock, p.active, p.sort, p.package_credits, p.package_days,
          CASE WHEN p.track_stock = 1
               THEN (SELECT COALESCE(SUM(m.qty), 0) FROM inventory_movements m WHERE m.product_id = p.id)
          END AS stock
@@ -43,6 +45,8 @@ export const productView = (p: ProductRow) => ({
   active: p.active === 1,
   sort: p.sort,
   stock: p.stock,
+  // A class package: credits null = unlimited, valid for `days` from the sale.
+  package: p.package_days ? { credits: p.package_credits, days: p.package_days } : null,
 });
 
 const cleanText = (v: unknown, max: number) => {
@@ -51,6 +55,8 @@ const cleanText = (v: unknown, max: number) => {
   return n.length >= 1 && n.length <= max ? n : null;
 };
 const isMoney = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 10_000_000;
+const isCount = (v: unknown, max: number): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max;
+export const PACKAGE_GROUP = "Paquetes de clases";
 
 // Per card-holder sale that includes this product: the stamps it should have
 // earned if the product were a smoothie, minus the ones it already got. Counting
@@ -91,26 +97,29 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
   });
 
   app.post("/staff/catalog", requireRole("staff"), async (c) => {
-    const b = await c.req.json<{ name?: string; category?: string; group?: string; priceCents?: number; costCents?: number | null; trackStock?: boolean; initialStock?: number }>();
+    const b = await c.req.json<{ name?: string; category?: string; group?: string; priceCents?: number; costCents?: number | null; trackStock?: boolean; initialStock?: number; package?: { credits?: number | null; days?: number } | null }>();
     const name = cleanText(b.name, 60);
     const category = CATEGORIES.find((k) => k === b.category);
     if (!name) return c.json({ error: "invalid_product_name" }, 400);
     if (!category) return c.json({ error: "invalid_category" }, 400);
     if (!isMoney(b.priceCents)) return c.json({ error: "invalid_price" }, 400);
+    // Packages are sold like "other" items, with no stock and no stamps.
+    const pack = b.package ?? null;
+    if (pack && (category !== "other" || !isCount(pack.days, 366) || (pack.credits != null && !isCount(pack.credits, 500)))) return c.json({ error: "invalid_package" }, 400);
     if (b.costCents != null && !isMoney(b.costCents)) return c.json({ error: "invalid_cost" }, 400);
-    const group = category === "smoothie" ? null : b.group ? cleanText(b.group, 40) : null;
+    const group = category === "smoothie" ? null : pack ? PACKAGE_GROUP : b.group ? cleanText(b.group, 40) : null;
     if (b.group && category !== "smoothie" && !group) return c.json({ error: "invalid_group" }, 400);
     const dup = await c.env.DB.prepare("SELECT 1 FROM products WHERE LOWER(name) = LOWER(?)").bind(name).first();
     if (dup) return c.json({ error: "product_exists" }, 409);
     // Smoothies earn stamps and are made to order; shop items are counted.
-    const trackStock = b.trackStock ?? category === "merch";
+    const trackStock = !pack && (b.trackStock ?? category === "merch");
     const id = crypto.randomUUID();
     const user = c.get("user");
     const stmts = [
       c.env.DB.prepare(
-        `INSERT INTO products (id, name, category, group_name, price_cents, cost_cents, earns_stamp, track_stock, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(id, name, category, group, b.priceCents, b.costCents ?? null, category === "smoothie" ? 1 : 0, trackStock ? 1 : 0, user.id, now()),
+        `INSERT INTO products (id, name, category, group_name, price_cents, cost_cents, earns_stamp, track_stock, package_credits, package_days, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(id, name, category, group, b.priceCents, b.costCents ?? null, category === "smoothie" ? 1 : 0, trackStock ? 1 : 0, pack ? pack.credits ?? null : null, pack ? pack.days : null, user.id, now()),
       c.env.DB.prepare("INSERT INTO product_changes (id, product_id, field, old_value, new_value, staff_id, created_at) VALUES (?, ?, 'created', NULL, ?, ?, ?)")
         .bind(crypto.randomUUID(), id, name, user.id, now()),
     ];
@@ -129,7 +138,7 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
     const id = c.req.param("id");
     const cur = await loadProduct(c, id);
     if (!cur) return c.json({ error: "product_not_found" }, 404);
-    const b = await c.req.json<{ name?: string; category?: string; group?: string | null; priceCents?: number; costCents?: number | null; active?: boolean; sort?: number; grantStamps?: boolean }>();
+    const b = await c.req.json<{ name?: string; category?: string; group?: string | null; priceCents?: number; costCents?: number | null; active?: boolean; sort?: number; grantStamps?: boolean; package?: { credits?: number | null; days?: number } }>();
 
     const next = { ...cur };
     // The type decides stamps and stock, and every sale line copies it. A product
@@ -141,6 +150,7 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
     if (b.category !== undefined && b.category !== cur.category) {
       const category = CATEGORIES.find((k) => k === b.category);
       if (!category) return c.json({ error: "invalid_category" }, 400);
+      if (cur.package_days) return c.json({ error: "invalid_package" }, 400);
       sold = !!(await c.env.DB.prepare("SELECT 1 FROM sale_items WHERE product_id = ? LIMIT 1").bind(id).first());
       if (sold && c.get("user").role !== "admin") return c.json({ error: "kind_locked" }, 403);
       next.category = category;
@@ -171,6 +181,12 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
       if (b.costCents !== null && !isMoney(b.costCents)) return c.json({ error: "invalid_cost" }, 400);
       next.cost_cents = b.costCents;
     }
+    if (b.package !== undefined) {
+      // Only an existing package changes its terms; what was already sold keeps the old ones.
+      if (!cur.package_days || !b.package || !isCount(b.package.days, 366) || (b.package.credits != null && !isCount(b.package.credits, 500))) return c.json({ error: "invalid_package" }, 400);
+      next.package_credits = b.package.credits ?? null;
+      next.package_days = b.package.days;
+    }
     if (b.active !== undefined) next.active = b.active ? 1 : 0;
     if (Number.isInteger(b.sort)) next.sort = b.sort!;
 
@@ -182,15 +198,17 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
       ["price", cur.price_cents, next.price_cents],
       ["cost", cur.cost_cents, next.cost_cents],
       ["active", cur.active, next.active],
+      ["package_credits", cur.package_credits, next.package_credits],
+      ["package_days", cur.package_days, next.package_days],
     ];
     const user = c.get("user");
     const at = now();
     const db = c.env.DB;
     const stmts = [
       db.prepare(
-        `UPDATE products SET name = ?, category = ?, group_name = ?, price_cents = ?, cost_cents = ?, earns_stamp = ?, track_stock = ?, active = ?, sort = ?
+        `UPDATE products SET name = ?, category = ?, group_name = ?, price_cents = ?, cost_cents = ?, earns_stamp = ?, track_stock = ?, active = ?, sort = ?, package_credits = ?, package_days = ?
          WHERE id = ?`,
-      ).bind(next.name, next.category, next.group_name, next.price_cents, next.cost_cents, next.earns_stamp, next.track_stock, next.active, next.sort, id),
+      ).bind(next.name, next.category, next.group_name, next.price_cents, next.cost_cents, next.earns_stamp, next.track_stock, next.active, next.sort, next.package_credits, next.package_days, id),
       ...fields
         .filter(([, a, z]) => a !== z)
         .map(([field, a, z]) =>

@@ -644,7 +644,9 @@ function TeacherForm({ teacher, tiers, onClose, onSaved }: { teacher?: Teacher; 
 const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 // Classes always start on the hour: 6 am to 9 pm.
 const HOURS = Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, "0")}:00`);
-interface ScheduleSlot { id: string; teacherId: string; teacher: string; weekday: number; time: string; sourceId: string | null; client: string | null }
+interface ScheduleSlot { id: string; teacherId: string; teacher: string; weekday: number; time: string; sourceId: string | null; client: string | null; startsOn: string | null; endsOn: string | null }
+const dayBefore = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+const shortDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
 interface Client { id: string; name: string; classRateCents: number }
 const ampm = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
 
@@ -654,6 +656,9 @@ function ScheduleForm({ teachers, onClose }: { teachers: Teacher[]; onClose: () 
   const voidSlot = useAction();
   const { data, reload } = useLoad<{ slots: ScheduleSlot[]; clients: Client[] }>("/admin/finance/schedule");
   const [f, setF] = useState({ teacherId: teachers[0]?.id ?? "", days: [] as number[], hours: [] as string[], sourceId: "" });
+  // Empty = the change is for today on. With a date, new classes start that day
+  // and removed ones stay until the day before (e.g. the schedule of next month).
+  const [from, setFrom] = useState("");
   const clients = data?.clients ?? [];
   // Tapping a slot's group tag cycles Estudio -> each client -> Estudio.
   const cycle = (x: ScheduleSlot) => {
@@ -667,13 +672,16 @@ function ScheduleForm({ teachers, onClose }: { teachers: Teacher[]; onClose: () 
     e.preventDefault();
     if (!total) return;
     act(
-      () => api("/admin/finance/schedule", { method: "POST", body: { teacherId: f.teacherId, weekdays: f.days, times: f.hours, sourceId: f.sourceId || null } }),
+      () => api("/admin/finance/schedule", { method: "POST", body: { teacherId: f.teacherId, weekdays: f.days, times: f.hours, sourceId: f.sourceId || null, startsOn: from || null } }),
       `${total} ${total === 1 ? "clase agregada" : "clases agregadas"} al horario`,
       () => { setF({ ...f, days: [], hours: [] }); reload(); },
     );
   };
   return (
     <Modal title="Horario semanal" onClose={onClose}>
+      <label className="schedule-from"><span className="tag">Cambios a partir de <span className="muted">(vacío = desde hoy)</span></span>
+        <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+      </label>
       <form className="product-form schedule-add" onSubmit={add}>
         <label><span className="tag">Maestra</span>
           <select value={f.teacherId} onChange={(e) => setF({ ...f, teacherId: e.target.value })}>{teachers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
@@ -719,8 +727,9 @@ function ScheduleForm({ teachers, onClose }: { teachers: Teacher[]; onClose: () 
                 <h3 className="tag">{w}</h3>
                 {slots.length ? slots.map((x) => (
                   <div key={x.id} className="week-slot">
-                    <span><strong>{ampm(x.time)}</strong> {x.teacher}{clients.length ? <> <button type="button" className={x.client ? "client-tag on" : "client-tag"} title="Cambiar grupo" onClick={() => cycle(x)}>{x.client ?? "Estudio"}</button></> : null}</span>
-                    <button className="link" aria-label={`Quitar ${x.teacher} ${w} ${ampm(x.time)}`} onClick={() => voidSlot(() => api(`/admin/finance/schedule/${x.id}/remove`, { method: "POST" }), "Quitado del horario", reload)}>×</button>
+                    <span><strong>{ampm(x.time)}</strong> {x.teacher}{clients.length ? <> <button type="button" className={x.client ? "client-tag on" : "client-tag"} title="Cambiar grupo" onClick={() => cycle(x)}>{x.client ?? "Estudio"}</button></> : null}
+                      {x.startsOn ? <span className="muted small"> desde {shortDay(x.startsOn)}</span> : null}{x.endsOn ? <span className="muted small"> hasta {shortDay(x.endsOn)}</span> : null}</span>
+                    <button className="link" aria-label={`Quitar ${x.teacher} ${w} ${ampm(x.time)}`} onClick={() => voidSlot(() => api(`/admin/finance/schedule/${x.id}/remove`, { method: "POST", body: from ? { lastDay: dayBefore(from) } : {} }), from ? `Se queda hasta el ${shortDay(dayBefore(from))}` : "Quitado del horario", reload)}>×</button>
                   </div>
                 )) : <span className="muted small">—</span>}
               </div>

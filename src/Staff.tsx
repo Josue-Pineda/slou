@@ -300,6 +300,8 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
               <span>Total</span>
               <strong>{mxn(total)}</strong>
             </div>
+            {!member && lines.some((l) => l.product.package) ? <p className="warn">Un paquete de clases necesita a la clienta: búscala arriba para que quede en su ficha.</p> : null}
+            {member && lines.some((l) => l.product.package) ? <p className="muted hint">El paquete queda en la ficha de {member.name?.split(" ")[0] ?? "la clienta"} con sus clases y su vencimiento.</p> : null}
             {member ? <p className="muted hint">{stampsToEarn > 0 ? `Suma ${stampsToEarn} ${stampsToEarn === 1 ? "sello" : "sellos"}` : "Esta venta no suma sellos"}{reward ? " · usa 8 sellos del premio" : ""}</p> : null}
             {needsPayment ? (
               <>

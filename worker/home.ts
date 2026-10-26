@@ -33,6 +33,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
          LEFT JOIN teacher_classes k ON k.schedule_id = s.id AND k.class_date = ?1 AND k.voided_at IS NULL
          LEFT JOIN teachers kt ON kt.id = k.teacher_id
          WHERE s.weekday = ?2 AND (s.active = 1 OR k.id IS NOT NULL) AND (t.active = 1 OR k.id IS NOT NULL)
+           AND (k.id IS NOT NULL OR ((s.starts_on IS NULL OR s.starts_on <= ?1) AND (s.ends_on IS NULL OR s.ends_on >= ?1)))
          ORDER BY s.class_time, t.name`,
       ).bind(date, weekdayOf(date)),
       // Extra classes added for that day only: shown in the grid like any slot.
@@ -146,6 +147,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
            FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id AND t.active = 1
            LEFT JOIN teacher_classes k ON k.schedule_id = s.id AND k.class_date = ?2 AND k.voided_at IS NULL
            WHERE s.active = 1 AND s.weekday = ?3
+             AND (s.starts_on IS NULL OR s.starts_on <= ?2) AND (s.ends_on IS NULL OR s.ends_on >= ?2)
            UNION ALL
            SELECT p.class_time, (k.id IS NOT NULL)
            FROM class_day_plan p LEFT JOIN teacher_classes k ON k.day_plan_id = p.id AND k.voided_at IS NULL

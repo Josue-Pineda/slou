@@ -676,6 +676,38 @@ check("after 'Omitir' she leaves the card", in_skip.status === 200 && !((await s
 await staff("POST", `/staff/messages/${in_skip.body.id}/void`);
 check("'Deshacer' brings her back", ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "ft_lost")?.people?.some((p) => p.id === in_lost.id));
 
+// ---------- class packages sold at the counter ----------
+const pk = await staff("POST", "/staff/catalog", { name: `8 Clases ${run}`, category: "other", priceCents: 120000, package: { credits: 8, days: 30 } });
+check("a class package is created with its terms", pk.status === 200 && pk.body.product.package?.credits === 8 && pk.body.product.package.days === 30 && pk.body.product.group === "Paquetes de clases" && !pk.body.product.trackStock, pk.body);
+check("a package must say how long it lasts", (await staff("POST", "/staff/catalog", { name: `Malo ${run}`, category: "other", priceCents: 1, package: { credits: 8 } })).body?.error === "invalid_package");
+const pkUnl = await staff("POST", "/staff/catalog", { name: `Mensualidad ${run}`, category: "other", priceCents: 150000, package: { credits: null, days: 30 } });
+check("a package without classes is unlimited", pkUnl.body?.product?.package?.credits === null);
+check("selling a package needs the client", (await sell(staff, { items: [{ productId: pk.body.product.id, qty: 1 }], paymentMethod: "card" })).body?.error === "package_needs_customer");
+const pkSale = await sell(staff, { customerPublicId: anaUser.publicId, items: [{ productId: pk.body.product.id, qty: 1 }, { productId: verde.id, qty: 1 }], paymentMethod: "card" });
+const pkProf = await staff("GET", `/staff/customers/${anaUser.id}/profile`);
+const pkMine = pkProf.body?.packages?.find((p) => p.name === `8 Clases ${run}`);
+check("the package sold lands in her profile: 8 classes, 30 days, active", pkSale.status === 200 && pkSale.body.stampsAdded === 1 && pkMine?.credits === 8 && pkMine.left === 8 && pkMine.state === "active" && pkMine.purchasedOn === fu_fd(0) && pkMine.expiresOn === fu_fd(-29), { sale: pkSale.body, pkMine });
+check("her profile shows the counter purchase", pkProf.body?.sales?.some((x) => /8 Clases/.test(x.items)) && pkProf.body.totals.spentCents >= 120000, pkProf.body?.totals);
+await staff("POST", `/staff/sales/${pkSale.body.sale.id}/void`, { reason: "prueba" });
+check("voiding the sale takes the package back", !(await staff("GET", `/staff/customers/${anaUser.id}/profile`)).body?.packages?.some((p) => p.name === `8 Clases ${run}`));
+check("a package cannot become a smoothie", (await admin("PATCH", `/staff/catalog/${pk.body.product.id}`, { category: "smoothie" })).body?.error === "invalid_package");
+
+// ---------- timetable changes with a date ----------
+const tt = (await admin("GET", "/admin/finance/teachers")).body?.teachers?.[0];
+const ttFrom = fu_fd(-7), ttWd = ((new Date(`${ttFrom}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+await admin("POST", "/admin/finance/schedule", { teacherId: tt.id, weekdays: [ttWd], times: ["21:00"], startsOn: ttFrom });
+const ttSlot = (await admin("GET", "/admin/finance/schedule")).body?.slots?.find((x) => x.teacherId === tt.id && x.time === "21:00" && x.weekday === ttWd);
+const dayHas = async (d) => JSON.stringify((await staff("GET", `/staff/classes/day?date=${d}`)).body ?? {}).includes(ttSlot?.id ?? "none");
+check("a slot that starts on a date shows from that day only", ttSlot?.startsOn === ttFrom && (await dayHas(ttFrom)) && !(await dayHas(fu_fd(0))), ttSlot);
+await admin("POST", `/admin/finance/schedule/${ttSlot.id}/remove`, { lastDay: fu_fd(-14) });
+check("a slot removed with a last day stays until then", (await dayHas(fu_fd(-14))) && !(await dayHas(fu_fd(-21))) && (await admin("GET", "/admin/finance/schedule")).body?.slots?.find((x) => x.id === ttSlot.id)?.endsOn === fu_fd(-14));
+await admin("POST", `/admin/finance/schedule/${ttSlot.id}/remove`);
+
+// ---------- retention ----------
+check("reception cannot see retention", (await staff("GET", "/admin/stats/retention")).status === 403);
+const ret = await admin("GET", "/admin/stats/retention");
+check("retention: 6 months, the current one marked partial, list of who stopped coming", ret.status === 200 && ret.body.months.length === 6 && ret.body.months[5].partial && ret.body.months.every((m) => m.active >= m.stayed && m.firstTime >= m.converted) && Array.isArray(ret.body.lost), ret.body);
+
 const evil = await staff("POST", "/staff/sales", { saleId: id(), items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" }, { Origin: "https://evil.example" });
 check("cross-origin POST blocked", evil.status === 403 && evil.body?.error === "bad_origin", evil);
 

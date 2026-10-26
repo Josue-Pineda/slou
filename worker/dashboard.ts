@@ -3,6 +3,7 @@ import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { STAMPS_PER_REWARD, STUDIO_BEDS } from "./rules";
 import { localToday, tz } from "./util";
+import { RETURNED_SQL } from "./messages";
 
 const PERIODS = [7, 30, 90] as const;
 
@@ -96,6 +97,59 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
       summary: summary.results[0], byTeacher: byTeacher.results, byHour: byHour.results, byWeekday: byWeekday.results,
       bySlot: bySlot.results, best: best.results, worst: worst.results, byGroup: byGroup.results,
     });
+  });
+
+  // Retention by month: who came, who was new, who stayed from the month before
+  // and who stopped coming; plus First Time conversion by the month it was bought.
+  app.get("/admin/stats/retention", requireRole("admin"), async (c) => {
+    const today = localToday(c.env);
+    const months = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - (6 - i), 1));
+      return d.toISOString().slice(0, 7);
+    });
+    const db = c.env.DB;
+    const [active, first, ft, names] = await db.batch([
+      db.prepare(`SELECT user_id AS u, substr(class_date, 1, 7) AS m, MAX(class_date) AS last FROM client_visits
+                  WHERE status = 'attended' AND class_date >= ? AND class_date <= ? GROUP BY u, m`).bind(`${months[0]}-01`, today),
+      db.prepare("SELECT user_id AS u, substr(MIN(class_date), 1, 7) AS m FROM client_visits WHERE status = 'attended' GROUP BY user_id"),
+      db.prepare(`SELECT p.user_id AS u, substr(COALESCE(p.purchased_on, (SELECT MIN(f.class_date) FROM client_visits f WHERE f.package_id = p.id)), 1, 7) AS m,
+                         ${RETURNED_SQL} AS returned
+                  FROM client_packages p WHERE LOWER(p.name) LIKE '%first time%'`),
+      db.prepare("SELECT id, first_name AS first, last_name AS last, phone FROM users WHERE deleted_at IS NULL AND id IN (SELECT user_id FROM client_visits WHERE status = 'attended' AND class_date >= ?)").bind(`${months[4]}-01`),
+    ]);
+    const byMonth = new Map<string, Map<string, string>>();
+    for (const r of active.results as { u: string; m: string; last: string }[]) {
+      if (!byMonth.has(r.m)) byMonth.set(r.m, new Map());
+      byMonth.get(r.m)!.set(r.u, r.last);
+    }
+    const firstMonth = new Map((first.results as { u: string; m: string }[]).map((r) => [r.u, r.m]));
+    // One First Time per client: the earliest; she converted if any of hers did.
+    const ftBy = new Map<string, { m: string; returned: boolean }>();
+    for (const r of ft.results as { u: string; m: string | null; returned: number }[]) {
+      if (!r.m) continue;
+      const prev = ftBy.get(r.u);
+      ftBy.set(r.u, { m: prev && prev.m < r.m ? prev.m : r.m, returned: !!r.returned || !!prev?.returned });
+    }
+    const rows = months.slice(1).map((m, i) => {
+      const cur = byMonth.get(m) ?? new Map();
+      const prev = byMonth.get(months[i]) ?? new Map();
+      const stayed = [...prev.keys()].filter((u) => cur.has(u)).length;
+      const fts = [...ftBy.values()].filter((f) => f.m === m);
+      return {
+        month: m, partial: today.startsWith(m), active: cur.size,
+        newClients: [...cur.keys()].filter((u) => firstMonth.get(u) === m).length,
+        stayed, lost: prev.size - stayed, prevActive: prev.size,
+        retention: prev.size ? Math.round((stayed / prev.size) * 100) : null,
+        firstTime: fts.length, converted: fts.filter((f) => f.returned).length,
+      };
+    });
+    // Who came last month and has not come this month: the list to call.
+    const who = new Map((names.results as { id: string; first: string | null; last: string | null; phone: string | null }[]).map((r) => [r.id, r]));
+    const lastM = byMonth.get(months[5]) ?? new Map(), thisM = byMonth.get(months[6]) ?? new Map();
+    const lost = [...lastM].filter(([u]) => !thisM.has(u)).map(([u, last]) => ({
+      id: u, name: [who.get(u)?.first, who.get(u)?.last].filter(Boolean).join(" ") || "Clienta", phone: who.get(u)?.phone ?? null, lastVisit: last,
+    })).sort((a, b) => b.lastVisit.localeCompare(a.lastVisit));
+    return c.json({ months: rows, lost, lostMonth: months[5] });
   });
 
   app.get("/admin/dashboard", requireRole("admin"), async (c) => {

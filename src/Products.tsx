@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, errorText, mxn, pesos, type Category, type Product, type User } from "./api";
 import { Empty, Loading, staffNav, useToast, WorkBar } from "./ui";
 
-type Kind = "smoothie" | "merch" | "other";
+type Kind = "smoothie" | "merch" | "other" | "package";
 
 // Catalog for reception and admin. Every change is recorded with who made it;
 // the history lives on each product's page.
@@ -15,7 +15,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
   const [showHidden, setShowHidden] = useState(false);
   const [adding, setAdding] = useState(false);
   // No type preselected: it decides stamps and stock, so reception picks it on purpose.
-  const [form, setForm] = useState({ kind: null as Kind | null, name: "", group: "", price: "", cost: "", stock: "" });
+  const [form, setForm] = useState({ kind: null as Kind | null, name: "", group: "", price: "", cost: "", stock: "", credits: "", days: "30" });
   const looksLikeSmoothie = form.kind === "merch" && /smoothie|licuado|batido/i.test(`${form.name} ${form.group}`);
   const [restockFor, setRestockFor] = useState<{ id: string; qty: string } | null>(null);
 
@@ -41,7 +41,8 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
         method: "POST",
         body: {
           name: form.name,
-          category: form.kind as Category,
+          category: (form.kind === "package" ? "other" : form.kind) as Category,
+          package: form.kind === "package" ? { credits: form.credits.trim() ? Number(form.credits) : null, days: Number(form.days) } : undefined,
           group: form.kind === "merch" ? form.group || undefined : undefined,
           priceCents,
           costCents,
@@ -94,13 +95,14 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
             <button type="button" role="radio" aria-checked={form.kind === "merch"} className={form.kind === "merch" ? "on" : ""} onClick={() => setForm({ ...form, kind: "merch" })}>Producto de tienda</button>
             <button type="button" role="radio" aria-checked={form.kind === "smoothie"} className={form.kind === "smoothie" ? "on" : ""} onClick={() => setForm({ ...form, kind: "smoothie" })}>Smoothie</button>
             <button type="button" role="radio" aria-checked={form.kind === "other"} className={form.kind === "other" ? "on" : ""} onClick={() => setForm({ ...form, kind: "other" })}>Bebida sin sello</button>
+            <button type="button" role="radio" aria-checked={form.kind === "package"} className={form.kind === "package" ? "on" : ""} onClick={() => setForm({ ...form, kind: "package" })}>Paquete de clases</button>
           </div>
           <p className={form.kind ? "muted hint" : "hint strong"}>
-            {form.kind === "merch" ? "Pinzas, calcetas, ropa, botellas… Llevan inventario y no suman sellos." : form.kind === "smoothie" ? "Suma 1 sello por cada uno. No lleva inventario." : form.kind === "other" ? "Café, matcha y otras bebidas: se venden en Nueva venta pero no suman sellos ni llevan inventario." : "Primero elige qué es: un smoothie suma sellos; un producto de tienda lleva inventario; una bebida sin sello solo se vende."}
+            {form.kind === "merch" ? "Pinzas, calcetas, ropa, botellas… Llevan inventario y no suman sellos." : form.kind === "smoothie" ? "Suma 1 sello por cada uno. No lleva inventario." : form.kind === "other" ? "Café, matcha y otras bebidas: se venden en Nueva venta pero no suman sellos ni llevan inventario." : form.kind === "package" ? "8 clases, mensualidad, First Time… Al venderlo en Nueva venta (con la clienta elegida) queda en su ficha con sus clases y su vencimiento, y entra a Finanzas." : "Primero elige qué es: un smoothie suma sellos; un producto de tienda lleva inventario; una bebida sin sello solo se vende."}
           </p>
           {looksLikeSmoothie ? <p className="warn">¿Es un smoothie? Elige <strong>Smoothie</strong> para que sume sellos a la clienta.</p> : null}
           <div className="form-row">
-            <label><span className="tag">Nombre</span><input required autoFocus value={form.name} placeholder={form.kind === "merch" ? "Ej. Pinzas carey · par" : form.kind === "other" ? "Ej. Matcha latte" : "Ej. Pumpkin Pulse"} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+            <label><span className="tag">Nombre</span><input required autoFocus value={form.name} placeholder={form.kind === "merch" ? "Ej. Pinzas carey · par" : form.kind === "other" ? "Ej. Matcha latte" : form.kind === "package" ? "Ej. 8 Clases" : "Ej. Pumpkin Pulse"} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             {form.kind === "merch" ? (
               <label>
                 <span className="tag">Grupo</span>
@@ -110,6 +112,12 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
             ) : null}
             <label><span className="tag">Precio de venta</span><input required inputMode="decimal" placeholder="$" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></label>
             <label><span className="tag">Costo <span className="muted">(opcional)</span></span><input inputMode="decimal" placeholder="Para ver el margen" value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} /></label>
+            {form.kind === "package" ? (
+              <>
+                <label><span className="tag">Clases <span className="muted">(vacío = ilimitado)</span></span><input inputMode="numeric" placeholder="Ilimitado" value={form.credits} onChange={(e) => setForm({ ...form, credits: e.target.value })} /></label>
+                <label><span className="tag">Vigencia en días</span><input required inputMode="numeric" value={form.days} onChange={(e) => setForm({ ...form, days: e.target.value })} /></label>
+              </>
+            ) : null}
             {form.kind === "merch" ? (
               <label><span className="tag">Piezas que tienes hoy</span><input inputMode="numeric" placeholder="0" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} /></label>
             ) : null}
@@ -144,7 +152,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
                 <span className="num">{mxn(p.priceCents)}{p.costCents != null ? <span className="muted block small">costo {mxn(p.costCents)}</span> : null}</span>
                 {p.trackStock ? (
                   <span className={`stock${(p.stock ?? 0) <= 0 ? " out" : (p.stock ?? 0) <= 3 ? " low" : ""}`}>{(p.stock ?? 0) < 0 ? "Revisar conteo" : (p.stock ?? 0) === 0 ? "Agotado" : `${p.stock} ${p.stock === 1 ? "pza" : "pzas"}`}</span>
-                ) : <span className="muted small">{p.earnsStamp ? "Da 1 sello" : "Sin inventario"}</span>}
+                ) : <span className="muted small">{p.package ? `${p.package.credits ?? "Ilimitadas"} ${p.package.credits === 1 ? "clase" : "clases"} · ${p.package.days} días` : p.earnsStamp ? "Da 1 sello" : "Sin inventario"}</span>}
                 <span className="product-actions">
                   {p.trackStock ? <button className="link" onClick={() => setRestockFor({ id: p.id, qty: "" })}>Entrada</button> : null}
                   <a className="link" href={`/staff/productos/${p.id}`}>Ver detalle</a>

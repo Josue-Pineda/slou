@@ -217,10 +217,11 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
 
   app.get("/admin/finance/schedule", admin, async (c) => {
     const { results } = await c.env.DB.prepare(
-      `SELECT s.id, s.teacher_id AS teacherId, t.name AS teacher, s.weekday, s.class_time AS time, s.source_id AS sourceId, src.name AS client
+      `SELECT s.id, s.teacher_id AS teacherId, t.name AS teacher, s.weekday, s.class_time AS time, s.source_id AS sourceId, src.name AS client,
+              s.starts_on AS startsOn, s.ends_on AS endsOn
        FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id LEFT JOIN income_sources src ON src.id = s.source_id
-       WHERE s.active = 1 ORDER BY s.weekday, s.class_time, t.name`,
-    ).all();
+       WHERE s.active = 1 AND (s.ends_on IS NULL OR s.ends_on >= ?) ORDER BY s.weekday, s.class_time, t.name`,
+    ).bind(localToday(c.env)).all();
     const clients = await c.env.DB.prepare(
       "SELECT id, name, class_rate_cents AS classRateCents FROM income_sources WHERE active = 1 AND class_rate_cents IS NOT NULL ORDER BY name",
     ).all();
@@ -228,7 +229,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   });
 
   app.post("/admin/finance/schedule", admin, async (c) => {
-    const b = await c.req.json<{ teacherId?: string; weekdays?: number[]; time?: string; times?: string[]; sourceId?: string | null }>();
+    const b = await c.req.json<{ teacherId?: string; weekdays?: number[]; time?: string; times?: string[]; sourceId?: string | null; startsOn?: string | null }>();
+    if (b.startsOn != null && !isDate(b.startsOn)) return bad(c, "invalid_date");
     const client = await classClient(c, b.sourceId);
     if (client === false) return bad(c, "source_not_found", 404);
     const teacher = b.teacherId ? await c.env.DB.prepare("SELECT id FROM teachers WHERE id = ? AND active = 1").bind(b.teacherId).first() : null;
@@ -240,10 +242,10 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     // Every day x hour combination in one statement (D1 counts each batch statement as a query).
     const combos = days.flatMap((d) => times.map((t) => ({ id: crypto.randomUUID(), d, t })));
     const res = await c.env.DB.prepare(
-      `INSERT INTO class_schedule (id, teacher_id, weekday, class_time, source_id, created_at)
-       SELECT j.value ->> 'id', ?1, j.value ->> 'd', j.value ->> 't', ?4, ?2 FROM json_each(?3) j
+      `INSERT INTO class_schedule (id, teacher_id, weekday, class_time, source_id, starts_on, created_at)
+       SELECT j.value ->> 'id', ?1, j.value ->> 'd', j.value ->> 't', ?4, ?5, ?2 FROM json_each(?3) j
        WHERE NOT EXISTS (SELECT 1 FROM class_schedule s WHERE s.active = 1 AND s.teacher_id = ?1 AND s.weekday = j.value ->> 'd' AND s.class_time = j.value ->> 't')`,
-    ).bind(b.teacherId, now(), JSON.stringify(combos), client).run();
+    ).bind(b.teacherId, now(), JSON.stringify(combos), client, b.startsOn ?? null).run();
     return c.json({ ok: true, added: res.meta.changes });
   });
 
@@ -257,9 +259,15 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
   });
 
-  // Removing a slot keeps the classes already recorded from it.
+  // Removing a slot keeps the classes already recorded from it. With `lastDay`
+  // it stays until that date (a teacher who leaves at the end of the month).
   app.post("/admin/finance/schedule/:id/remove", admin, async (c) => {
-    const res = await c.env.DB.prepare("UPDATE class_schedule SET active = 0 WHERE id = ? AND active = 1").bind(c.req.param("id")).run();
+    const b = await c.req.json<{ lastDay?: string }>().catch(() => ({}) as { lastDay?: string });
+    if (b.lastDay != null && !isDate(b.lastDay)) return bad(c, "invalid_date");
+    const res = await (b.lastDay
+      ? c.env.DB.prepare("UPDATE class_schedule SET ends_on = ? WHERE id = ? AND active = 1").bind(b.lastDay, c.req.param("id"))
+      : c.env.DB.prepare("UPDATE class_schedule SET active = 0 WHERE id = ? AND active = 1").bind(c.req.param("id"))
+    ).run();
     return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
   });
 
@@ -324,7 +332,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       // Earned after this week: payments cover the oldest classes first, so what is
       // owed beyond this amount belongs to this week or earlier ones.
       db.prepare("SELECT teacher_id AS teacherId, SUM(pay_cents) AS cents FROM teacher_classes WHERE voided_at IS NULL AND class_date > ? GROUP BY teacher_id").bind(sun),
-      db.prepare("SELECT s.id, s.weekday, s.teacher_id AS teacherId, s.class_time AS time, src.name AS client FROM class_schedule s LEFT JOIN income_sources src ON src.id = s.source_id WHERE s.active = 1"),
+      db.prepare("SELECT s.id, s.weekday, s.teacher_id AS teacherId, s.class_time AS time, s.starts_on AS startsOn, s.ends_on AS endsOn, src.name AS client FROM class_schedule s LEFT JOIN income_sources src ON src.id = s.source_id WHERE s.active = 1"),
       db.prepare("SELECT schedule_id AS scheduleId, class_date AS date, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'override' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
       db.prepare("SELECT id, class_date AS date, class_time AS time, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'extra' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
       db.prepare(
@@ -340,8 +348,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     // Still to come (today and later) or still to record (earlier days): classes she has that day without a record.
     const pendingOf = (teacherId: string, day: string) => {
       const wd = ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
-      const fromTimetable = (slots.results as { id: string; weekday: number; teacherId: string; time: string; client: string | null }[])
-        .filter((s) => s.weekday === wd && (override.get(`${s.id}|${day}`) ?? s.teacherId) === teacherId && !done.has(`${s.id}|${day}`))
+      const fromTimetable = (slots.results as { id: string; weekday: number; teacherId: string; time: string; client: string | null; startsOn: string | null; endsOn: string | null }[])
+        .filter((s) => s.weekday === wd && (!s.startsOn || s.startsOn <= day) && (!s.endsOn || s.endsOn >= day) && (override.get(`${s.id}|${day}`) ?? s.teacherId) === teacherId && !done.has(`${s.id}|${day}`))
         .map((s) => ({ time: s.time, client: s.client }));
       const fromExtras = (extras.results as { id: string; date: string; time: string; teacherId: string }[])
         .filter((x) => x.date === day && x.teacherId === teacherId && !done.has(x.id)).map((x) => ({ time: x.time, client: null }));

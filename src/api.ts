@@ -51,6 +51,7 @@ export interface Product {
   active: boolean;
   sort: number;
   stock: number | null;
+  package?: { credits: number | null; days: number } | null;
 }
 
 export interface SaleItem {
@@ -138,6 +139,9 @@ export const ERROR_TEXT: Record<string, string> = {
   void_needs_admin: "Solo puedes cancelar tus ventas de los últimos 30 minutos. Para otras, pide a administración.",
   already_voided: "Esta venta ya estaba cancelada.",
   stamps_already_used: "La clienta ya canjeó esos sellos. Pide a administración un ajuste.",
+  package_needs_customer: "Un paquete de clases necesita a la clienta: búscala o regístrala antes de cobrar.",
+  package_already_used: "La clienta ya tomó clases con ese paquete; no se puede cancelar la venta.",
+  invalid_package: "Revisa el paquete: días de vigencia (1 a 366) y clases (vacío = ilimitado).",
   invalid_price: "Revisa el precio.",
   invalid_cost: "Revisa el costo.",
   invalid_group: "El grupo puede tener hasta 40 caracteres.",
