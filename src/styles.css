@@ -586,15 +586,12 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .save-bar .primary { background: var(--page); color: var(--ink); min-height: 44px; }
 .slot-who .small-note { display: block; margin-top: 4px; }
 /* Pagar maestras: semana */
-.week-board { grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); }
-.week-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
-.week-days .wd { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border-radius: 8px; background: var(--page); font-size: 12px; min-width: 0; }
-.week-days .wd.has { background: var(--surface); border: 1px solid var(--line); }
-.week-days .wd.today { outline: 2px solid var(--ink); }
-.week-days .wd-name { font-weight: 700; text-transform: uppercase; font-size: 11px; color: var(--muted); }
-.week-days .wd-cents { font-weight: 700; font-size: 13px; white-space: nowrap; }
-.week-days .wd-sub { color: var(--muted); font-size: 11px; text-align: center; }
-.week-days .wd-sub em { color: var(--ink); font-style: normal; font-weight: 700; }
+.week-board { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); align-items: start; }
+.pay-days { display: flex; flex-direction: column; gap: 10px; }
+.pay-day-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; text-transform: capitalize; margin-bottom: 4px; color: var(--ink-soft); }
+.pay-day.today .pay-day-head { color: var(--ink); }
+.pay-day.today .pay-classes { outline: 2px solid var(--ink); }
+.pay-classes li.pending { color: var(--muted); }
 .kpi .primary.small { margin-top: 6px; align-self: flex-start; }
 /* Estadísticas de clases */
 .rank { margin: 8px 0 0; padding-left: 22px; display: grid; gap: 8px; }
@@ -622,3 +619,18 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .insight, .insight-people .who { text-align: left; align-items: flex-start; }
 .insight header { align-items: flex-start; }
 .insight .small-note, .insight h3 { text-align: left; }
+.seg.wrap { display: flex; flex-wrap: wrap; }
+/* Inicio: accesos rápidos arriba, clientas en barra lateral */
+.quick-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.quick-tile { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); font-weight: 700; text-decoration: none; min-height: 56px; }
+.quick-tile span { font-size: 22px; line-height: 1; }
+.quick-tile.main { background: var(--ink); border-color: var(--ink); color: var(--pass-mid); }
+.quick-tile:hover { border-color: var(--cup); }
+.home-grid { display: grid; gap: 18px; align-items: start; }
+.home-main, .home-side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+@media (min-width: 980px) {
+  .home-grid { grid-template-columns: minmax(0, 1fr) 380px; }
+  .home-side { position: sticky; top: 120px; max-height: calc(100vh - 140px); overflow-y: auto; padding-right: 2px; }
+}
+.home-side .insights { grid-template-columns: 1fr; }
+.home-side .section-title { margin-top: 0; }

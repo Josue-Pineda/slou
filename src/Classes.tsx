@@ -215,30 +215,37 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
         </div>
       ) : null}
 
-      {extra && day ? <ExtraModal date={day.date} teachers={day.teachers} onClose={() => setExtra(false)} onSaved={() => { setExtra(false); load(); }} /> : null}
+      {extra && day ? <ExtraModal date={day.date} today={day.today} beds={day.beds} teachers={day.teachers} onClose={() => setExtra(false)} onSaved={() => { setExtra(false); load(); }} /> : null}
     </main>
   );
 }
 
 // An extra class for this day only: hour and teacher now; attendance goes in
 // its card in the grid, like any other class.
-function ExtraModal({ date, teachers, onClose, onSaved }: { date: string; teachers: { id: string; name: string }[]; onClose: () => void; onSaved: () => void }) {
+function ExtraModal({ date, today, beds, teachers, onClose, onSaved }: { date: string; today: string; beds: number; teachers: { id: string; name: string }[]; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
-  const [f, setF] = useState({ teacherId: teachers[0]?.id ?? "", time: "" });
+  const [f, setF] = useState<{ teacherId: string; time: string; people: number | null }>({ teacherId: teachers[0]?.id ?? "", time: "", people: null });
+  const canCount = date <= today;
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api("/staff/classes/extra", { method: "POST", body: { date, teacherId: f.teacherId, time: f.time } });
-      toast("Clase extra agregada para este día");
+      const { id } = await api<{ id: string }>("/staff/classes/extra", { method: "POST", body: { date, teacherId: f.teacherId, time: f.time } });
+      if (canCount && f.people !== null) {
+        await api("/staff/classes", { method: "POST", body: { planId: id, teacherId: f.teacherId, date, people: f.people } });
+        toast(`Clase extra registrada: ${f.people} ${f.people === 1 ? "persona" : "personas"}`);
+      } else {
+        toast("Clase extra agregada; las personas se registran en su tarjeta");
+      }
       onSaved();
     } catch (err) {
       toast(errorText(err), "error");
+      onSaved();
     }
   };
   return (
     <Modal title="Clase extra" onClose={onClose}>
       <form className="product-form" onSubmit={submit}>
-        <p className="muted hint">Solo para este día: aparece en la cuadrícula y ahí se registra cuántas personas llegaron.</p>
+        <p className="muted hint">Solo para este día: aparece en la cuadrícula. Si todavía no sabes cuántas personas van, déjalo en "Aún no se sabe" y regístralo después en su tarjeta.</p>
         <div className="form-row">
           <label><span className="tag">Hora</span>
             <select required value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })}>
@@ -250,7 +257,18 @@ function ExtraModal({ date, teachers, onClose, onSaved }: { date: string; teache
             <select value={f.teacherId} onChange={(e) => setF({ ...f, teacherId: e.target.value })}>{teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
           </label>
         </div>
-        <button type="submit" className="primary">Agregar a la cuadrícula</button>
+        {canCount ? (
+          <div>
+            <span className="tag">Personas <span className="muted">· opcional</span></span>
+            <div className="seg compact wrap" role="radiogroup" aria-label="Personas">
+              <button type="button" role="radio" aria-checked={f.people === null} className={f.people === null ? "on" : ""} onClick={() => setF({ ...f, people: null })}>Aún no se sabe</button>
+              {Array.from({ length: beds + 1 }, (_, n) => (
+                <button type="button" key={n} role="radio" aria-checked={f.people === n} className={f.people === n ? "on" : ""} onClick={() => setF({ ...f, people: n })}>{n}</button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        <button type="submit" className="primary">{canCount && f.people !== null ? "Registrar clase extra" : "Agregar a la cuadrícula"}</button>
       </form>
     </Modal>
   );

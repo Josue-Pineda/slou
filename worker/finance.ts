@@ -316,45 +316,55 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
          FROM teachers t WHERE t.active = 1 ORDER BY partner, t.name`,
       ),
       db.prepare(
-        `SELECT teacher_id AS teacherId, class_date AS date, cancelled, people, pay_cents AS payCents, schedule_id AS scheduleId, day_plan_id AS planId
-         FROM teacher_classes WHERE voided_at IS NULL AND class_date BETWEEN ? AND ?`,
+        `SELECT k.teacher_id AS teacherId, k.class_date AS date, k.class_time AS time, k.cancelled, k.people, k.pay_cents AS payCents,
+                k.schedule_id AS scheduleId, k.day_plan_id AS planId, src.name AS client
+         FROM teacher_classes k LEFT JOIN income_sources src ON src.id = k.source_id
+         WHERE k.voided_at IS NULL AND k.class_date BETWEEN ? AND ? ORDER BY k.class_time`,
       ).bind(mon, sun),
       // Earned after this week: payments cover the oldest classes first, so what is
       // owed beyond this amount belongs to this week or earlier ones.
       db.prepare("SELECT teacher_id AS teacherId, SUM(pay_cents) AS cents FROM teacher_classes WHERE voided_at IS NULL AND class_date > ? GROUP BY teacher_id").bind(sun),
-      db.prepare("SELECT id, weekday, teacher_id AS teacherId FROM class_schedule WHERE active = 1"),
+      db.prepare("SELECT s.id, s.weekday, s.teacher_id AS teacherId, s.class_time AS time, src.name AS client FROM class_schedule s LEFT JOIN income_sources src ON src.id = s.source_id WHERE s.active = 1"),
       db.prepare("SELECT schedule_id AS scheduleId, class_date AS date, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'override' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
-      db.prepare("SELECT id, class_date AS date, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'extra' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
+      db.prepare("SELECT id, class_date AS date, class_time AS time, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'extra' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
       db.prepare(
         `SELECT p.id, p.teacher_id AS teacherId, t.name AS teacher, p.paid_on AS date, p.amount_cents AS amountCents, p.method, p.paid_from AS paidFrom, p.week_start AS weekStart
          FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id WHERE p.voided_at IS NULL ORDER BY p.created_at DESC LIMIT 12`,
       ),
     ]);
-    type K = { teacherId: string; date: string; cancelled: number; people: number | null; payCents: number; scheduleId: string | null; planId: string | null };
+    type K = { teacherId: string; date: string; time: string | null; cancelled: number; people: number | null; payCents: number; scheduleId: string | null; planId: string | null; client: string | null };
     const recorded = classes.results as K[];
     const done = new Set(recorded.flatMap((k) => [k.scheduleId ? `${k.scheduleId}|${k.date}` : "", k.planId ?? ""]).filter(Boolean));
     const override = new Map((overrides.results as { scheduleId: string; date: string; teacherId: string }[]).map((o) => [`${o.scheduleId}|${o.date}`, o.teacherId]));
     const laterBy = new Map((later.results as { teacherId: string; cents: number }[]).map((p) => [p.teacherId, p.cents]));
-    // Still to come: today and later, not recorded yet.
-    const upcoming = (teacherId: string, day: string) => {
-      if (day < today) return 0;
+    // Still to come (today and later) or still to record (earlier days): classes she has that day without a record.
+    const pendingOf = (teacherId: string, day: string) => {
       const wd = ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
-      const fromTimetable = (slots.results as { id: string; weekday: number; teacherId: string }[])
-        .filter((s) => s.weekday === wd && (override.get(`${s.id}|${day}`) ?? s.teacherId) === teacherId && !done.has(`${s.id}|${day}`)).length;
-      const fromExtras = (extras.results as { id: string; date: string; teacherId: string }[]).filter((x) => x.date === day && x.teacherId === teacherId && !done.has(x.id)).length;
-      return fromTimetable + fromExtras;
+      const fromTimetable = (slots.results as { id: string; weekday: number; teacherId: string; time: string; client: string | null }[])
+        .filter((s) => s.weekday === wd && (override.get(`${s.id}|${day}`) ?? s.teacherId) === teacherId && !done.has(`${s.id}|${day}`))
+        .map((s) => ({ time: s.time, client: s.client }));
+      const fromExtras = (extras.results as { id: string; date: string; time: string; teacherId: string }[])
+        .filter((x) => x.date === day && x.teacherId === teacherId && !done.has(x.id)).map((x) => ({ time: x.time, client: null }));
+      return [...fromTimetable, ...fromExtras].sort((a, b) => a.time.localeCompare(b.time));
     };
     type T = { id: string; name: string; scheme: string; rateCents: number | null; partner: number; owedCents: number; balanceFrom: string; lastMethod: string | null; lastPaidFrom: string | null };
     const rows = (teachers.results as T[]).map((t) => {
       const perDay = days.map((day) => {
         const mine = recorded.filter((k) => k.teacherId === t.id && k.date === day);
+        const open = pendingOf(t.id, day);
         return {
           date: day,
           classes: mine.filter((k) => !k.cancelled).length,
           cancelled: mine.filter((k) => k.cancelled).length,
           people: mine.reduce((n, k) => n + (k.people ?? 0), 0),
           cents: mine.reduce((n, k) => n + k.payCents, 0),
-          upcoming: upcoming(t.id, day),
+          upcoming: day >= today ? open.length : 0,
+          unrecorded: day < today ? open.length : 0,
+          // Each class with why it pays what it pays; then the ones not recorded yet.
+          items: [
+            ...mine.map((k) => ({ time: k.time, people: k.people, cancelled: !!k.cancelled, payCents: k.payCents, client: k.client, recorded: true })),
+            ...open.map((o) => ({ time: o.time, people: null, cancelled: false, payCents: 0, client: o.client, recorded: false })),
+          ].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? "")),
         };
       });
       const weekCents = perDay.reduce((n, d) => n + d.cents, 0);
@@ -363,7 +373,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       const owedUpToWeek = Math.max(0, t.owedCents - (laterBy.get(t.id) ?? 0));
       const pendingCents = Math.min(countedCents, owedUpToWeek);
       return {
-        id: t.id, name: t.name, partner: !!t.partner, perClassCents: t.scheme === "per_class_flat" ? t.rateCents : null,
+        id: t.id, name: t.name, partner: !!t.partner, scheme: t.scheme, perClassCents: t.scheme === "per_class_flat" ? t.rateCents : null,
         days: perDay, weekCents, paidCents: weekCents - pendingCents, pendingCents,
         // What she is still owed from weeks before this one.
         earlierCents: owedUpToWeek - pendingCents,
@@ -371,7 +381,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
         lastMethod: t.lastMethod ?? "transfer", lastPaidFrom: t.lastPaidFrom ?? STUDIO_ACCOUNT,
       };
     });
-    return c.json({ today, week: { start: mon, end: sun, days }, teachers: rows, recent: recent.results });
+    const tiers = await db.prepare("SELECT min_people AS minPeople, rate_cents AS rateCents FROM pay_tiers ORDER BY min_people").all();
+    return c.json({ today, week: { start: mon, end: sun, days }, teachers: rows, recent: recent.results, tiers: tiers.results });
   });
 
   // Several payments in one go ("Pagar a todas"), one statement; returns their ids for "Deshacer".

@@ -444,6 +444,8 @@ const rec1 = await staff("POST", "/staff/classes", { scheduleId: slot.slotId, te
 const rollAfter = (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli);
 check("payroll board: once recorded, today adds to the week, apart from earlier weeks", todayCell(rollAfter)?.cents === 20000 && todayCell(rollAfter).people === 3 && todayCell(rollAfter).upcoming === todayCell(rollBefore).upcoming - 1
   && rollAfter.weekCents === 20000 && rollAfter.pendingCents === 20000 && rollAfter.earlierCents === 20000, rollAfter);
+check("payroll board: each class shows its people and what it pays, plus the ones still to give", todayCell(rollAfter)?.items?.some((k) => k.recorded && k.time === slotTime && k.people === 3 && k.payCents === 20000)
+  && rollBefore.days.find((x) => x.date === todayIso)?.items?.some((k) => !k.recorded && k.time === slotTime), todayCell(rollAfter)?.items);
 check("reception records a class without seeing its pay", rec1.status === 200 && rec1.body?.id && !("payCents" in rec1.body), rec1.body);
 check("the same slot cannot be recorded twice", (await staff("POST", "/staff/classes", { scheduleId: slot.slotId, teacherId: meli, date: todayIso, people: 3 })).body?.error === "class_already_recorded");
 const after = (await staff("GET", "/staff/classes/day")).body?.slots?.find((x) => x.slotId === slot.slotId);
@@ -472,6 +474,9 @@ check("recording the extra fills its card", exRec.status === 200 && (await staff
 check("a recorded extra cannot be removed", (await staff("POST", `/staff/classes/extra/${ex.body.id}/void`)).status >= 400);
 check("the same extra cannot be recorded twice", (await staff("POST", "/staff/classes", { planId: ex.body.id, teacherId: sof, date: todayIso, people: 2 })).status >= 400);
 const ex2 = await staff("POST", "/staff/classes/extra", { date: todayIso, time: "21:45", teacherId: sof });
+const exFuture = await staff("POST", "/staff/classes/extra", { date: tomorrowIso, time: "10:00", teacherId: sof });
+check("an extra can be scheduled before its day, without people", exFuture.status === 200 && (await staff("GET", `/staff/classes/day?date=${tomorrowIso}`)).body?.slots?.some((x) => x.planId === exFuture.body?.id && x.classId === null));
+await staff("POST", `/staff/classes/extra/${exFuture.body?.id}/void`);
 check("an extra not given yet can be removed", (await staff("POST", `/staff/classes/extra/${ex2.body?.id}/void`)).status === 200 && !(await staff("GET", "/staff/classes/day")).body?.slots?.some((x) => x.planId === ex2.body?.id));
 check("class statistics are admin-only", (await staff("GET", "/admin/stats/classes?days=7")).status === 403);
 const cst = (await admin("GET", "/admin/stats/classes?days=7")).body;

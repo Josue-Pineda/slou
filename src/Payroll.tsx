@@ -8,17 +8,33 @@ import { Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from 
 // last time, with "Deshacer". The month view lives in Finanzas → Maestras.
 
 type Method = "transfer" | "cash";
-interface DayCell { date: string; classes: number; cancelled: number; people: number; cents: number; upcoming: number }
+interface Item { time: string | null; people: number | null; cancelled: boolean; payCents: number; client: string | null; recorded: boolean }
+interface DayCell { date: string; classes: number; cancelled: number; people: number; cents: number; upcoming: number; unrecorded: number; items: Item[] }
 interface Row {
-  id: string; name: string; partner: boolean; perClassCents: number | null; days: DayCell[];
+  id: string; name: string; partner: boolean; scheme: string; perClassCents: number | null; days: DayCell[];
   weekCents: number; paidCents: number; pendingCents: number; earlierCents: number; upcoming: number;
   lastMethod: Method; lastPaidFrom: string; owedCents?: number;
 }
 interface Recent { id: string; teacher: string; date: string; amountCents: number; method: Method; paidFrom: string; weekStart: string | null }
-interface Board { today: string; week: { start: string; end: string; days: string[] }; teachers: Row[]; recent: Recent[] }
+interface Board { today: string; week: { start: string; end: string; days: string[] }; teachers: Row[]; recent: Recent[]; tiers: { minPeople: number; rateCents: number }[] }
 
 const METHOD: Record<Method, string> = { transfer: "Transferencia", cash: "Efectivo" };
-const WD = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const hour = (t: string | null) => (t ? new Date(`2000-01-01T${t}:00`).toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" }) : "Sin hora");
+const persons = (n: number) => `${n} ${n === 1 ? "persona" : "personas"}`;
+// "0 personas → $100 · 1 o más → $200"
+const tierText = (tiers: Board["tiers"]) =>
+  tiers.map((t, i) => {
+    const next = tiers[i + 1]?.minPeople;
+    const range = next === undefined ? `${t.minPeople} o más` : next - 1 === t.minPeople ? persons(t.minPeople) : `${t.minPeople} a ${next - 1}`;
+    return `${range} → ${mxn(t.rateCents)}`;
+  }).join(" · ");
+// Why a class pays what it pays.
+const why = (r: Row, k: Item) =>
+  k.cancelled ? "cancelada"
+  : r.partner ? (k.people != null ? persons(k.people) : "socia")
+  : r.scheme === "weekly_fixed" ? (k.payCents ? "sueldo de la semana" : "incluida en el sueldo")
+  : r.scheme === "per_class_flat" ? `${k.people != null ? `${persons(k.people)} · ` : ""}tarifa fija`
+  : k.people != null ? persons(k.people) : "";
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" });
 const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
 const shift = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -72,7 +88,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
       <div className="page-head">
         <div>
           <h1>Pagar maestras</h1>
-          {d ? <p className="muted">Se paga al cierre de cada semana (lunes a domingo)</p> : null}
+          {d ? <p className="muted">Se paga al cierre de cada semana (lunes a domingo){d.tiers.length ? <> · Tabulador: {tierText(d.tiers)}</> : null}</p> : null}
         </div>
         {d ? (
           <div className="day-pick">
@@ -98,19 +114,28 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
                 <div className="pay-main">
                   <div className="pay-who">
                     <h2>{r.name}</h2>
-                    <span className="muted small-note">{r.partner ? "Socia · no cobra" : r.perClassCents ? `${mxn(r.perClassCents)} por clase` : "Por asistencia"}{r.upcoming ? ` · ${r.upcoming} por dar` : ""}</span>
+                    <span className="muted small-note">{r.partner ? "Socia · no cobra" : r.perClassCents ? `${mxn(r.perClassCents)} por clase, sin importar cuántas vayan` : r.scheme === "weekly_fixed" ? "Sueldo semanal" : "Por asistencia (tabulador)"}{r.upcoming ? ` · ${r.upcoming} por dar` : ""}</span>
                   </div>
                   <strong className="pay-amount">{mxn(r.weekCents)}</strong>
                 </div>
-                <div className="week-days" role="table" aria-label={`Semana de ${r.name}`}>
-                  {r.days.map((x, i) => (
-                    <div key={x.date} role="cell" className={`wd${x.date === d.today ? " today" : ""}${x.classes || x.cancelled ? " has" : ""}`}>
-                      <span className="wd-name">{WD[i]}</span>
-                      <span className="wd-cents">{x.cents ? mxn(x.cents) : x.classes ? "$0" : "—"}</span>
-                      <span className="wd-sub">{x.classes ? `${x.classes} cl · ${x.people} p` : ""}{x.cancelled ? ` ${x.cancelled}✕` : ""}{x.upcoming ? <em> +{x.upcoming}</em> : null}</span>
-                    </div>
-                  ))}
-                </div>
+                {r.days.some((x) => x.items.length) ? (
+                  <div className="pay-days">
+                    {r.days.filter((x) => x.items.length).map((x) => (
+                      <div key={x.date} className={x.date === d.today ? "pay-day today" : "pay-day"}>
+                        <div className="pay-day-head"><span>{x.date === d.today ? "Hoy · " : ""}{day(x.date)}</span><strong>{mxn(x.cents)}</strong></div>
+                        <ul className="pay-classes">
+                          {x.items.map((k, i) => (
+                            <li key={i} className={k.recorded ? "" : "pending"}>
+                              <span>{hour(k.time)}{k.client ? <span className="client-tag on">{k.client}</span> : null}</span>
+                              <span className="muted">{k.recorded ? why(r, k) : x.date >= d.today ? "por dar" : "sin registrar"}</span>
+                              <span>{k.recorded ? mxn(k.payCents) : "—"}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="muted small-note">Sin clases esta semana.</p>}
                 {r.partner ? null : (
                   <>
                     <p className="small-note">
@@ -135,7 +160,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
               </article>
             ))}
           </div>
-          <p className="muted small-note">Cada día: lo que generó · clases y personas · <em>+N</em> clases que faltan por dar. El mes completo de cada maestra está en <a href="/admin/finanzas/maestras">Finanzas → Maestras</a>.</p>
+          <p className="muted small-note">El mes completo de cada maestra está en <a href="/admin/finanzas/maestras">Finanzas → Maestras</a>.</p>
 
           {d.recent.length ? (
             <section className="panel">

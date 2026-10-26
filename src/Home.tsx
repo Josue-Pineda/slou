@@ -61,6 +61,17 @@ export function StaffAlerts() {
   return <Alerts alerts={alerts} max={1} />;
 }
 
+// Most used first: what reception and the owner do every day.
+const QUICK = [
+  { href: "/staff", label: "Nueva venta", icon: "🛒", main: true },
+  { href: "/staff/clases", label: "Registrar clases", icon: "🧘", main: true },
+  { href: "/admin/pagos", label: "Pagar maestras", icon: "💸", main: true },
+  { href: "/staff/mensajes", label: "Seguimiento", icon: "💬" },
+  { href: "/admin/finanzas/gastos", label: "Registrar gasto", icon: "🧾" },
+  { href: "/admin/finanzas/ingresos", label: "Registrar ingreso", icon: "💰" },
+  { href: "/admin/ventas", label: "Estadísticas", icon: "📊" },
+];
+
 const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches";
@@ -85,47 +96,45 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
       </div>
       {error ? <p className="error">{error}</p> : null}
       {!d && !error ? <Loading /> : null}
+      <nav className="quick-tiles" aria-label="Accesos rápidos">
+        {QUICK.map((q) => (
+          <a key={q.href} className={q.main ? "quick-tile main" : "quick-tile"} href={q.href}><span aria-hidden="true">{q.icon}</span>{q.label}</a>
+        ))}
+      </nav>
       {d ? (
-        <>
-          <Alerts alerts={d.alerts} onDone={load} />
-          {!d.alerts.length ? <p className="all-clear">✓ Todo al día: no hay pendientes.</p> : null}
+        <div className="home-grid">
+          <div className="home-main">
+            <Alerts alerts={d.alerts} onDone={load} />
+            {!d.alerts.length ? <p className="all-clear">✓ Todo al día: no hay pendientes.</p> : null}
 
-          <ClientInsights />
+            <h2 className="tag section-title">Hoy</h2>
+            <div className="kpis">
+              <a className="kpi link-card" href="/staff/hoy"><span className="tag">Ventas de hoy</span><strong>{mxn(d.sales.cents)}</strong><span className="muted">{d.sales.sales} {d.sales.sales === 1 ? "ticket" : "tickets"}</span></a>
+              <a className={d.classes.overdue ? "kpi link-card due" : "kpi link-card"} href="/staff/clases">
+                <span className="tag">Clases de hoy</span>
+                <strong>{d.classes.recorded}/{d.classes.scheduled}</strong>
+                <span className="muted">{d.classes.scheduled ? (d.classes.overdue ? `${d.classes.overdue} sin registrar` : "registradas") : "Sin horario cargado"}</span>
+              </a>
+            </div>
 
-          <h2 className="tag section-title">Hoy</h2>
-          <div className="kpis">
-            <a className="kpi link-card" href="/staff/hoy"><span className="tag">Ventas de hoy</span><strong>{mxn(d.sales.cents)}</strong><span className="muted">{d.sales.sales} {d.sales.sales === 1 ? "ticket" : "tickets"}</span></a>
-            <a className={d.classes.overdue ? "kpi link-card due" : "kpi link-card"} href="/staff/clases">
-              <span className="tag">Clases de hoy</span>
-              <strong>{d.classes.recorded}/{d.classes.scheduled}</strong>
-              <span className="muted">{d.classes.scheduled ? (d.classes.overdue ? `${d.classes.overdue} sin registrar` : "registradas") : "Sin horario cargado"}</span>
-            </a>
+            {d.finance ? (
+              <>
+                <h2 className="tag section-title">Este mes · {monthLabel}</h2>
+                <div className="kpis">
+                  <a className={d.finance.result >= 0 ? "kpi feature link-card" : "kpi feature negative link-card"} href="/admin/finanzas">
+                    <span className="tag">Resultado</span><strong>{mxn(d.finance.result)}</strong><span className="muted">Ingresos menos gastos registrados</span>
+                  </a>
+                  <a className="kpi link-card" href="/admin/finanzas/ingresos"><span className="tag">Ingresos</span><strong>{mxn(d.finance.income)}</strong><span className="muted">Plataformas, mostrador y otros</span></a>
+                  <a className="kpi link-card" href="/admin/finanzas/gastos"><span className="tag">Gastos</span><strong>{mxn(d.finance.expenses)}</strong><span className="muted">{d.finance.fixedPending.length ? `${d.finance.fixedPending.length} fijos por pagar` : "Fijos al día"}</span></a>
+                  <a className={d.finance.owed ? "kpi link-card due" : "kpi link-card"} href="/admin/pagos"><span className="tag">Por pagar a maestras</span><strong>{mxn(d.finance.owed)}</strong><span className="muted">{d.finance.owed ? "Toca para pagar" : "Al corriente"}</span></a>
+                </div>
+              </>
+            ) : null}
           </div>
-
-          {d.finance ? (
-            <>
-              <h2 className="tag section-title">Este mes · {monthLabel}</h2>
-              <div className="kpis">
-                <a className={d.finance.result >= 0 ? "kpi feature link-card" : "kpi feature negative link-card"} href="/admin/finanzas">
-                  <span className="tag">Resultado</span><strong>{mxn(d.finance.result)}</strong><span className="muted">Ingresos menos gastos registrados</span>
-                </a>
-                <a className="kpi link-card" href="/admin/finanzas/ingresos"><span className="tag">Ingresos</span><strong>{mxn(d.finance.income)}</strong><span className="muted">Plataformas, mostrador y otros</span></a>
-                <a className="kpi link-card" href="/admin/finanzas/gastos"><span className="tag">Gastos</span><strong>{mxn(d.finance.expenses)}</strong><span className="muted">{d.finance.fixedPending.length ? `${d.finance.fixedPending.length} fijos por pagar` : "Fijos al día"}</span></a>
-                <a className={d.finance.owed ? "kpi link-card due" : "kpi link-card"} href="/admin/pagos"><span className="tag">Por pagar a maestras</span><strong>{mxn(d.finance.owed)}</strong><span className="muted">{d.finance.owed ? "Toca para pagar" : "Al corriente"}</span></a>
-              </div>
-            </>
-          ) : null}
-
-          <h2 className="tag section-title">Accesos rápidos</h2>
-          <div className="quick">
-            <a className="button primary" href="/staff">Nueva venta</a>
-            <a className="button primary" href="/admin/pagos">Pagar maestras</a>
-            <a className="button" href="/staff/clases">Registrar clases</a>
-            <a className="button" href="/admin/finanzas/gastos">Registrar gasto</a>
-            <a className="button" href="/admin/finanzas/ingresos">Registrar ingreso</a>
-            <a className="button ghost" href="/admin/ventas">Estadísticas</a>
-          </div>
-        </>
+          <aside className="home-side">
+            <ClientInsights />
+          </aside>
+        </div>
       ) : null}
     </main>
   );

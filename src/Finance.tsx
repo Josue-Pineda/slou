@@ -502,12 +502,18 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
     : teacher.scheme === "per_class_tiered" ? (people === null ? null : tierFor(tiers, people))
     : teacher.scheme === "per_class_flat" ? teacher.rateCents
     : null;
+  // Without a head count yet (a class ahead of time, or one whose count comes later) it is
+  // scheduled for that day instead: it shows in Clases, where the count is recorded.
+  const plan = !f.cancelled && (f.date > todayLocal() || people === null);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     act(
-      () => api<{ payCents: number }>("/admin/finance/classes", { method: "POST", body: { teacherId: f.teacherId, date: f.date, time: f.time || null, people: f.cancelled ? null : people, cancelled: f.cancelled } })
-        .then((r) => setLog((l) => [`${teacher?.name} · ${dayLabel(f.date)} ${f.time} · ${money(r.payCents)}`, ...l])),
-      "Clase registrada",
+      () => plan
+        ? api("/staff/classes/extra", { method: "POST", body: { teacherId: f.teacherId, date: f.date, time: f.time } })
+          .then(() => setLog((l) => [`${teacher?.name} · ${dayLabel(f.date)} ${ampm(f.time)} · agendada, falta registrar personas`, ...l]))
+        : api<{ payCents: number }>("/admin/finance/classes", { method: "POST", body: { teacherId: f.teacherId, date: f.date, time: f.time || null, people: f.cancelled ? null : people, cancelled: f.cancelled } })
+          .then((r) => setLog((l) => [`${teacher?.name} · ${dayLabel(f.date)} ${f.time} · ${money(r.payCents)}`, ...l])),
+      plan ? "Clase agendada" : "Clase registrada",
       () => { setF({ ...f, time: "", people: "", cancelled: false }); onSaved(); },
     );
   };
@@ -522,19 +528,19 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
         </div>
         <div className="form-row">
           <label><span className="tag">Hora</span>
-            <select value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })}>
+            <select required={plan} value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })}>
               <option value="">—</option>
               {HOURS.map((h) => <option key={h} value={h}>{ampm(h)}</option>)}
             </select>
           </label>
-          <label><span className="tag">Personas</span><input type="number" inputMode="numeric" min={0} max={6} disabled={f.cancelled} required={!f.cancelled && teacher?.scheme === "per_class_tiered"} value={f.cancelled ? "" : f.people} onChange={(e) => setF({ ...f, people: e.target.value })} /></label>
+          <label><span className="tag">Personas <span className="muted">· opcional</span></span><input type="number" inputMode="numeric" min={0} max={6} placeholder="Aún no se sabe" disabled={f.cancelled || f.date > todayLocal()} value={f.cancelled || f.date > todayLocal() ? "" : f.people} onChange={(e) => setF({ ...f, people: e.target.value })} /></label>
         </div>
         <label className="toggle"><input type="checkbox" checked={f.cancelled} onChange={(e) => setF({ ...f, cancelled: e.target.checked })} /> Se canceló antes (paga $0)</label>
         <p className="muted hint">
           {teacher ? schemeText(teacher) : ""}
-          {preview !== null ? <> · Esta clase paga <strong>{money(preview)}</strong></> : teacher?.scheme === "weekly_fixed" ? " · El sueldo se suma una vez por semana, con su primera clase." : teacher?.scheme === "per_class_tiered" ? ` · ${tierText(tiers)}` : ""}
+          {plan ? " · Sin personas todavía: se agenda para ese día y aparece en Clases, donde se registra cuántas llegaron." : preview !== null ? <> · Esta clase paga <strong>{money(preview)}</strong></> : teacher?.scheme === "weekly_fixed" ? " · El sueldo se suma una vez por semana, con su primera clase." : teacher?.scheme === "per_class_tiered" ? ` · ${tierText(tiers)}` : ""}
         </p>
-        <button type="submit" className="primary">Guardar clase</button>
+        <button type="submit" className="primary">{plan ? "Agendar clase" : "Guardar clase"}</button>
       </form>
       {log.length ? <ul className="changes">{log.map((l, i) => <li key={i}>✓ {l}</li>)}</ul> : null}
     </Modal>
