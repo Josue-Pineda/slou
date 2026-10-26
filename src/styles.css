@@ -5,7 +5,8 @@
   --pass-top: #e8e0d5;
   --pass-mid: #f1e9df;
   --pass-bottom: #e6ddd2;
-  --ink: #272211; /* brand dark brown */
+  --ink: #282313; /* brand secondary (BRAND.md) */
+  --brand-primary: #b79e81; /* brand primary: fills and accents, not text on white */
   --text: #3b3129;
   --muted: #8a7d70;
   --cup: #9a6b55;
@@ -265,7 +266,7 @@ button.big { padding: 16px 20px; font-size: 18px; width: 100%; }
 .hbars li { display: grid; grid-template-columns: minmax(110px, 46%) 1fr auto; align-items: center; gap: 10px; }
 .hbar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hbar-track { height: 12px; background: var(--pass-top); border-radius: 999px; overflow: hidden; }
-.hbar-fill { display: block; height: 100%; background: var(--cup); border-radius: 999px; }
+.hbar-fill { display: block; height: 100%; background: var(--brand-primary); border-radius: 999px; }
 .hbar-value { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 .split { display: flex; height: 18px; border-radius: 999px; overflow: hidden; background: var(--pass-top); }
 .split-cash { background: var(--ok); }
@@ -639,7 +640,7 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .goal-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-weight: 600; color: var(--ink); }
 .goal-head strong { font-size: 24px; }
 .goal-track { height: 10px; border-radius: 999px; background: var(--pass-top); overflow: hidden; }
-.goal-fill { display: block; height: 100%; background: var(--cup); border-radius: 999px; }
+.goal-fill { display: block; height: 100%; background: var(--brand-primary); border-radius: 999px; }
 .goal.met .goal-fill { background: var(--ok); }
 .goal .small-note { text-align: left; margin: 0; }
 .phone-input { width: 120px; padding: 6px 10px; font-size: 14px; }
