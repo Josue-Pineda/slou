@@ -18,6 +18,7 @@ const DAY = 86_400_000;
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const short = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("es-MX", { day: "numeric", month: "short", timeZone: "UTC" });
 const FIRST_TIME_CREDITS = 2;
+const FIRST_TIME_DAYS = 14;
 
 interface FirstTime {
   userId: string; first: string | null; last: string | null; phone: string | null; optIn: number;
@@ -44,7 +45,16 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
   const name = (r: FirstTime) => [r.first, r.last].filter(Boolean).join(" ") || "Clienta";
   // When she got it: the purchase date, or her first class when only the classes are known.
   const boughtOn = (r: FirstTime) => r.purchasedOn ?? r.firstClass;
-  const rows = packs.results as FirstTime[];
+  // One row per client: her latest First Time; she "came back" if any of them did.
+  const latest = new Map<string, FirstTime>();
+  for (const r of packs.results as FirstTime[]) {
+    const prev = latest.get(r.userId);
+    if (!prev || (boughtOn(r) ?? "") > (boughtOn(prev) ?? "")) latest.set(r.userId, { ...r, returned: r.returned || prev?.returned || 0 });
+    else prev.returned = prev.returned || r.returned;
+  }
+  const rows = [...latest.values()];
+  // Fitune's "2 semanas" when the purchase (and its expiry) is not in the report.
+  const expiry = (r: FirstTime) => r.expiresOn ?? (boughtOn(r) ? addDays(boughtOn(r)!, FIRST_TIME_DAYS) : null);
   const cards: Insight[] = [];
 
   // 1. Bought First Time this month, and how each one is going.
@@ -64,7 +74,7 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
 
   // 2. Finished First Time (both classes, or it expired) and did not buy anything after it.
   const lost = rows
-    .filter((r) => !r.returned && (r.used >= FIRST_TIME_CREDITS || (r.expiresOn !== null && r.expiresOn < today)))
+    .filter((r) => !r.returned && (r.used >= FIRST_TIME_CREDITS || (expiry(r) !== null && expiry(r)! < today)))
     .filter((r) => !done.has(`${r.userId}|promo:firsttime:${r.packageId}`))
     .sort((a, b) => (b.lastClass ?? boughtOn(b) ?? "").localeCompare(a.lastClass ?? boughtOn(a) ?? ""));
   if (lost.length) {
@@ -74,7 +84,7 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
       subtitle: "Terminaron su First Time y no han comprado otro paquete ni vuelto a clase. Es el mejor momento para ofrecerles su primer paquete.",
       people: lost.map((r) => ({
         id: r.userId, name: name(r), phone: r.phone, optIn: !!r.optIn,
-        note: r.lastClass ? `última clase ${short(r.lastClass)} · ${Math.round((Date.parse(today) - Date.parse(r.lastClass)) / DAY)} días` : `venció ${short(r.expiresOn!)} sin usarlo`,
+        note: r.lastClass ? `${r.used < FIRST_TIME_CREDITS ? `usó ${r.used} de ${FIRST_TIME_CREDITS} · ` : ""}última clase ${short(r.lastClass)} · ${Math.round((Date.parse(today) - Date.parse(r.lastClass)) / DAY)} días` : `venció ${short(expiry(r)!)} sin usarlo`,
         triggerKey: `promo:firsttime:${r.packageId}`,
         text: `¡Hola ${(r.first ?? "").trim().split(/\s+/)[0]}! 🤍 Nos encantó tenerte en tus clases First Time en SLOU. Si quieres seguir, tenemos una promoción especial en tu primer paquete. ¿Te cuento?`,
       })),
