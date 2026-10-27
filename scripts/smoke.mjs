@@ -1046,6 +1046,9 @@ const fid = await faceId("POST", "/auth/device", { token: dev.body.token });
 check("the device token opens her account", fid.body?.user?.id === done.body.user.id && (await faceId("GET", "/me")).status === 200, fid.body);
 const dev2 = await nueva("POST", "/auth/device/register", { deviceId, name: "iPhone" });
 check("one token per device: a new one replaces the old", (await client()("POST", "/auth/device", { token: dev.body.token })).status === 401 && dev2.body?.token);
+const dev3 = await faceId("POST", "/auth/device/register", { deviceId: `${deviceId}-2` });
+await faceId("POST", "/auth/device/forget", { deviceId: `${deviceId}-2` });
+check("switching Face ID off forgets that device", (await client()("POST", "/auth/device", { token: dev3.body?.token })).status === 401);
 await faceId("POST", "/auth/logout", { deviceId });
 check("signing out on the device revokes its token", (await client()("POST", "/auth/device", { token: dev2.body.token })).status === 401);
 

@@ -14,6 +14,7 @@ struct SLOUApp: App {
                 case .signedIn: if model.isStaff { StaffTabs() } else { MainTabs() }
                 }
             }
+            .faceIDOffer()
             .environmentObject(model)
             .tint(.ink)
             .task { await model.start() }

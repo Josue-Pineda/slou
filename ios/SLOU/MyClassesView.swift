@@ -120,6 +120,7 @@ struct AccountView: View {
                     if let s = near.status { Text(s).font(.footnote).foregroundStyle(Color.muted) }
                 } header: { Text("Notificaciones") } footer: { Text("Te avisamos antes de cada clase y, si quieres, al llegar al estudio con tu clase y tu cama. Tu ubicación no sale del iPhone.") }
                 Section {
+                    FaceIDToggle()
                     Link("Aviso de privacidad", destination: APIConfig.base.appending(path: "privacidad"))
                     Button("Cerrar sesión", role: .destructive) { Task { await model.signOut() } }
                 }

@@ -6,7 +6,9 @@ import VisionKit
 struct WelcomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var sheet: Sheet?
-    enum Sheet: String, Identifiable { case register, recover, staff; var id: String { rawValue } }
+    @State private var faceID = FaceID.saved
+    @State private var error: String?
+    enum Sheet: String, Identifiable { case entrar, register, recover; var id: String { rawValue } }
 
     var body: some View {
         ZStack {
@@ -18,12 +20,16 @@ struct WelcomeView: View {
                 Text("Breathe. Align. Move SLOU").font(.tag).tracking(1).foregroundStyle(Color.muted)
                 Spacer()
                 VStack(spacing: 12) {
-                    Button("Crear mi cuenta") { sheet = .register }.buttonStyle(PrimaryButtonStyle())
-                    Button("Ya soy clienta: entrar con mi código") { sheet = .recover }
-                        .buttonStyle(PrimaryButtonStyle(tint: .brand))
-                    Link("Ver paquetes y horario", destination: APIConfig.base.appending(path: "sitio"))
+                    if faceID {
+                        Button { Task { await faceIDSignIn() } } label: { Label("Entrar con Face ID", systemImage: "faceid") }
+                            .buttonStyle(PrimaryButtonStyle())
+                    }
+                    Button("Entrar") { sheet = .entrar }.buttonStyle(PrimaryButtonStyle(tint: faceID ? .brand : .ink))
+                    Button("Crear mi cuenta") { sheet = .register }.buttonStyle(PrimaryButtonStyle(tint: .brand))
+                    if let error { Text(error).font(.footnote).foregroundStyle(Color.danger) }
+                    Button("Tengo el código de recepción") { sheet = .recover }
                         .font(.subheadline).foregroundStyle(Color.bodyText).padding(.top, 4)
-                    Button("Soy del equipo SLOU") { sheet = .staff }
+                    Link("Ver paquetes y horario", destination: APIConfig.base.appending(path: "sitio"))
                         .font(.footnote).foregroundStyle(Color.muted)
                 }
             }
@@ -32,12 +38,29 @@ struct WelcomeView: View {
         .sheet(item: $sheet) { s in
             NavigationStack {
                 switch s {
+                case .entrar: EntrarView()
                 case .register: RegisterView()
                 case .recover: RecoverView()
-                case .staff: StaffLoginView()
                 }
             }
                 .environmentObject(model)
+        }
+        #if DEBUG
+        .task {
+            let env = ProcessInfo.processInfo.environment
+            if let s = env["SLOU_SHEET"] { sheet = Sheet(rawValue: s) }
+            if faceID, env["SLOU_FACEID"] == "login" { await faceIDSignIn() }
+        }
+        #endif
+    }
+
+    private func faceIDSignIn() async {
+        error = nil
+        do {
+            if try await FaceID.signIn() { await model.start() }
+        } catch {
+            faceID = FaceID.saved
+            self.error = "Tu acceso con Face ID venció. Entra de nuevo."
         }
     }
 }

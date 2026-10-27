@@ -2,7 +2,7 @@ import AuthenticationServices
 import CryptoKit
 import SwiftUI
 
-// Reception and admins sign in with their Google account, as on the web.
+// Google sign-in for "Entrar" (clients and staff), as on the web.
 // OAuth with PKCE in the system browser sheet (no Google SDK): the app's own
 // "iOS" client in Google Cloud returns a code, the code buys an ID token, and
 // /auth/google turns the token into the same session the web uses.
@@ -70,64 +70,5 @@ final class GoogleSignIn: NSObject, ASWebAuthenticationPresentationContextProvid
 
     private static func base64url(_ d: Data) -> String {
         d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-    }
-}
-
-struct StaffConfig: Decodable { let googleIosClientId: String?; let devLogin: Bool? }
-
-struct StaffLoginView: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var config: StaffConfig?
-    @State private var busy = false
-    @State private var error: String?
-    @State private var devEmail = "admin@slou.test"
-    @State private var google = GoogleSignIn()
-
-    var body: some View {
-        Form {
-            Section {
-                Text("Para recepción y administración. Entra con la cuenta de Google que el estudio dio de alta.")
-                    .foregroundStyle(Color.bodyText)
-            }
-            if let id = config?.googleIosClientId {
-                Section {
-                    Button(busy ? "Entrando…" : "Entrar con Google") { Task { await signIn(clientId: id) } }.disabled(busy)
-                }
-            } else if config != nil {
-                Section { Text("El acceso del equipo desde la app todavía no está activado. Usa la administración web.").foregroundStyle(Color.muted) }
-            }
-            #if DEBUG
-            if config?.devLogin == true {
-                Section("Servidor de desarrollo") {
-                    TextField("Correo", text: $devEmail).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
-                    Button("Entrar sin Google") { Task { await devSignIn() } }
-                }
-            }
-            #endif
-            if let error { Section { Text(error).foregroundStyle(Color.danger) } }
-        }
-        .scrollContentBackground(.hidden).background(Color.page)
-        .navigationTitle("Equipo SLOU")
-        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } }
-        .task { config = try? await API.shared.get("/config", as: StaffConfig.self) }
-    }
-
-    private func signIn(clientId: String) async {
-        busy = true; error = nil
-        do {
-            if let token = try await google.idToken(clientId: clientId) {
-                try await API.shared.post("/auth/google", body: ["credential": token])
-                await model.start()
-            }
-        } catch { self.error = error.localizedDescription }
-        busy = false
-    }
-
-    private func devSignIn() async {
-        do {
-            try await API.shared.post("/auth/dev", body: ["email": devEmail])
-            await model.start()
-        } catch { self.error = error.localizedDescription }
     }
 }

@@ -55,6 +55,11 @@ struct StaffAccountMenu: ViewModifier {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Text(model.me?.user.name ?? model.me?.user.email ?? "")
+                    if FaceID.available {
+                        Button(FaceID.saved ? "Quitar Face ID" : "Entrar con Face ID la próxima vez") {
+                            Task { if FaceID.saved { try? await FaceID.forget() } else { try? await FaceID.enroll() } }
+                        }
+                    }
                     Link("Abrir la administración web", destination: APIConfig.base.appending(path: model.me?.user.role == "admin" ? "admin" : "staff"))
                     Button("Cerrar sesión", role: .destructive) { Task { await model.signOut() } }
                 } label: { Image(systemName: "person.crop.circle") }

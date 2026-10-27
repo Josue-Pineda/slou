@@ -12,13 +12,27 @@ final class AppModel: ObservableObject {
     @Published var error: String?
     @Published var tab = "inicio"
     @Published var showMine = false
+    /// Ask "¿Entrar con Face ID la próxima vez?" once she is in.
+    @Published var offerFaceID = false
+    #if DEBUG
+    private static var debugHooksDone = false   // the launch hooks run once, not on every start()
+    #endif
 
     func start() async {
         #if DEBUG
+        defer { Self.debugHooksDone = true }
         // Unattended checks in the simulator, against a server with dev login:
         // SIMCTL_CHILD_SLOU_DEV_LOGIN=admin@slou.test SIMCTL_CHILD_SLOU_TAB=nomina xcrun simctl launch booted mx.com.sloustudio.app
-        let env = ProcessInfo.processInfo.environment
+        let env = Self.debugHooksDone ? [:] : ProcessInfo.processInfo.environment
+        // SLOU_CLEAR_SESSION=1 drops the cookie (to land on the welcome screen, e.g. for Face ID);
+        // SLOU_CODE_LOGIN=<email> signs in with an email code the dev server hands back.
+        if env["SLOU_CLEAR_SESSION"] == "1" { await API.shared.clearSession() }
         if let email = env["SLOU_DEV_LOGIN"] { _ = try? await API.shared.post("/auth/dev", body: ["email": email]) }
+        if let email = env["SLOU_CODE_LOGIN"], let sent = try? await API.shared.post("/auth/code/send", body: ["channel": "email", "to": email], as: DevCode.self),
+           let code = sent.devCode {
+            _ = try? await API.shared.post("/auth/code/verify", body: ["channel": "email", "to": email, "code": code], as: SignInResult.self)
+            offerFaceID = FaceID.available && !FaceID.saved
+        }
         if let t = env["SLOU_TAB"] { tab = t }
         #endif
         do {
@@ -46,7 +60,9 @@ final class AppModel: ObservableObject {
 
     func signOut() async {
         await Reminders.shared.disable()   // this phone stops getting her reminders
-        _ = try? await API.shared.post("/auth/logout", body: Optional<[String: String]>.none)
+        // Signing out also drops this iPhone's Face ID token, here and on the server.
+        _ = try? await API.shared.post("/auth/logout", body: ["deviceId": FaceID.deviceId])
+        FaceID.remove()
         await API.shared.clearSession()
         me = nil; schedule = nil
         phase = .signedOut
@@ -71,3 +87,7 @@ final class AppModel: ObservableObject {
         schedule?.packages.first { $0.left == nil || ($0.left ?? 0) > 0 }
     }
 }
+
+#if DEBUG
+private struct DevCode: Decodable { let devCode: String? }
+#endif

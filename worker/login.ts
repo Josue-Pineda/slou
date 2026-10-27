@@ -342,6 +342,13 @@ export function registerLoginRoutes(app: Hono<AppEnv>) {
     return c.json({ token, expiresInDays: DEVICE_DAYS });
   });
 
+  // Face ID switched off in the app: that device's token stops working.
+  app.post("/auth/device/forget", requireRole("customer"), async (c) => {
+    const { deviceId } = await c.req.json<{ deviceId?: string }>();
+    await c.env.DB.prepare("DELETE FROM device_tokens WHERE user_id = ? AND device_id = ?").bind(c.get("user").id, typeof deviceId === "string" ? deviceId : "").run();
+    return c.json({ ok: true });
+  });
+
   // Face ID passed on the phone: the token opens a new session.
   app.post("/auth/device", async (c) => {
     const { token } = await c.req.json<{ token?: string }>();
