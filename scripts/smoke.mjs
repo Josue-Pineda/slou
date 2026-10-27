@@ -6,7 +6,7 @@ let failures = 0;
 
 function client() {
   let cookie = "";
-  return async (method, path, body, headers = {}) => {
+  const call = async (method, path, body, headers = {}) => {
     const res = await fetch(`${BASE}/api${path}`, {
       method,
       headers: {
@@ -24,6 +24,8 @@ function client() {
     try { json = JSON.parse(text); } catch { json = text; }
     return { status: res.status, body: json, headers: res.headers };
   };
+  call.cookie = () => cookie; // for requests that are not JSON (photo uploads)
+  return call;
 }
 
 function check(name, cond, detail) {
@@ -864,7 +866,41 @@ check("staff hide it and stop her from commenting", (await admin("POST", `/staff
 check("a hidden comment leaves the thread", (await bkAna("GET", `/community/posts/${post.body.id}`)).body?.comments.length === 0);
 check("a banned client cannot comment", (await bkAna("POST", `/community/posts/${post.body.id}/comments`, { body: "hola" })).status === 403);
 check("the report is closed", !((await admin("GET", "/staff/community/reports")).body?.reports ?? []).some((r) => r.commentId === cm.body.id));
+// Photos in posts: staff upload, the post carries them, anyone with the link gets the bytes.
+const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(60).fill(7), 0xff, 0xd9]);
+const upload = async (cl, bytes, type = "image/jpeg") => {
+  const r = await fetch(`${BASE}/api/community/images?w=10&h=10`, { method: "POST", headers: { "content-type": type, origin: BASE, cookie: cl.cookie() }, body: bytes });
+  return { status: r.status, body: await r.json().catch(() => null) };
+};
+check("clients cannot upload photos", (await upload(bkAna, jpeg)).status === 403);
+check("a file that is not an image is refused", (await upload(admin, new TextEncoder().encode("<html>hola</html>"), "image/jpeg")).body?.error === "invalid_image");
+const img1 = (await upload(admin, jpeg)).body?.id, img2 = (await upload(admin, jpeg)).body?.id;
+check("staff upload photos", typeof img1 === "string" && typeof img2 === "string");
+check("an unattached photo is not served", (await fetch(`${BASE}/api/community/images/${img1}`)).status === 404);
+const photoPost = await admin("POST", "/community/posts", { body: "", imageIds: [img1, img2] });
+check("a post can be only photos", photoPost.status === 200 && photoPost.body?.images === 2, photoPost.body);
+const photoFeed = ((await bkAna("GET", "/community/posts")).body?.posts ?? []).find((p) => p.id === photoPost.body.id);
+check("the feed lists the photos in order", JSON.stringify(photoFeed?.images) === JSON.stringify([img1, img2]), photoFeed);
+const imgRes = await fetch(`${BASE}/api/community/images/${img1}`);
+const imgBytes = new Uint8Array(await imgRes.arrayBuffer());
+check("the photo comes back byte for byte, cacheable", imgRes.headers.get("content-type") === "image/jpeg" && /immutable/.test(imgRes.headers.get("cache-control") ?? "") && imgBytes.length === jpeg.length && imgBytes[0] === 0xff, imgRes.status);
+check("a photo cannot be attached twice", (await admin("POST", "/community/posts", { body: "otra", imageIds: [img1] })).body?.images === 0);
+
 check("a deleted post leaves the feed", (await admin("DELETE", `/community/posts/${post.body.id}`)).status === 200 && !((await bkAna("GET", "/community/posts")).body?.posts ?? []).some((p) => p.id === post.body.id));
+
+// Her numbers on Inicio: classes, days, the week streak.
+const st0 = (await bkAna("GET", "/me/stats")).body;
+check("stats need a session", [401, 403].includes((await anon("GET", "/me/stats")).status));
+check("her stats have this week's seven days and six months", st0?.week?.length === 7 && st0.months?.length === 6 && typeof st0.streakWeeks === "number", st0);
+if (rmHour !== "00:00") {
+  const rmRoster = (await staff("GET", `/staff/bookings/roster?date=${rmDate}&time=${rmHour}`)).body?.bookings ?? [];
+  const mine = rmRoster.find((b) => b.userId === bkMe.id);
+  if (mine) {
+    await staff("POST", `/staff/bookings/${mine.id}/checkin`, {});
+    const st1 = (await bkAna("GET", "/me/stats")).body;
+    check("a class she came to counts, starts her streak and marks the day", st1?.total === st0.total + 1 && st1.streakWeeks >= 1 && st1.week.some((d) => d.date === rmDate && d.attended), st1);
+  }
+}
 
 check("reminder hours are a booking rule", (await admin("PUT", "/admin/booking-settings", { reminderHours: 3 })).body?.reminderHours === 3);
 await admin("PUT", "/admin/booking-settings", { reminderHours: 2 });

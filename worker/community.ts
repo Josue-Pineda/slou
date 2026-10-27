@@ -9,6 +9,14 @@ import { now } from "./db";
 // comment, blocking a person, and staff hiding comments or banning a commenter.
 
 const MAX_COMMENT = 500;
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BYTES = 1_500_000;
+// Recognized by their first bytes, not by what the client says they are.
+const IMAGE_TYPES: [string, number[]][] = [["image/jpeg", [0xff, 0xd8, 0xff]], ["image/png", [0x89, 0x50, 0x4e, 0x47]], ["image/webp", [0x52, 0x49, 0x46, 0x46]]];
+const imageType = (b: Uint8Array) => IMAGE_TYPES.find(([, sig]) => sig.every((v, i) => b[i] === v))?.[0] ?? null;
+// The post's photos, in order, as a JSON array of ids.
+const IMAGES_SQL = `(SELECT json_group_array(id) FROM (SELECT id FROM post_images i WHERE i.post_id = p.id ORDER BY i.position))`;
+const withImages = (p: Record<string, unknown>) => ({ ...p, images: JSON.parse(String(p.images ?? "[]")) as string[] });
 const MAX_COMMENTS_PER_HOUR = 10;
 const PAGE = 20;
 
@@ -30,14 +38,14 @@ export function registerCommunityRoutes(app: Hono<AppEnv>) {
     const me = c.get("user").id;
     const before = c.req.query("before") ?? "9999";
     const { results } = await c.env.DB.prepare(
-      `SELECT p.id, p.title, p.body, p.pinned, p.created_at AS createdAt,
+      `SELECT p.id, p.title, p.body, p.pinned, p.created_at AS createdAt, ${IMAGES_SQL} AS images,
               (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes,
               (SELECT COUNT(*) FROM post_comments k WHERE k.post_id = p.id AND k.hidden_at IS NULL) AS comments,
               EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = ?1) AS liked
        FROM posts p WHERE p.deleted_at IS NULL AND p.created_at < ?2
        ORDER BY p.pinned DESC, p.created_at DESC LIMIT ${PAGE}`,
     ).bind(me, before).all();
-    return c.json({ posts: results.map((p) => ({ ...p, pinned: p.pinned === 1, liked: p.liked === 1 })) });
+    return c.json({ posts: results.map((p) => withImages({ ...p, pinned: p.pinned === 1, liked: p.liked === 1 })) });
   });
 
   // One post with its comments. Hidden comments and people she blocked are left out;
@@ -46,7 +54,7 @@ export function registerCommunityRoutes(app: Hono<AppEnv>) {
     const user = c.get("user");
     const isStaff = user.role !== "customer";
     const post = await c.env.DB.prepare(
-      `SELECT p.id, p.title, p.body, p.pinned, p.created_at AS createdAt,
+      `SELECT p.id, p.title, p.body, p.pinned, p.created_at AS createdAt, ${IMAGES_SQL} AS images,
               (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes,
               EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = ?2) AS liked
        FROM posts p WHERE p.id = ?1 AND p.deleted_at IS NULL`,
@@ -61,19 +69,50 @@ export function registerCommunityRoutes(app: Hono<AppEnv>) {
        ORDER BY k.created_at`,
     ).bind(post.id, user.id, isStaff ? 1 : 0).all<Record<string, unknown>>();
     return c.json({
-      post: { ...post, pinned: post.pinned === 1, liked: post.liked === 1 },
+      post: withImages({ ...post, pinned: post.pinned === 1, liked: post.liked === 1 }),
       comments: results.map((k) => ({ ...k, hidden: k.hidden === 1, mine: k.mine === 1 })),
     });
   });
 
-  app.post("/community/posts", staff, async (c) => {
-    const b = await c.req.json<{ title?: string; body?: string; pinned?: boolean }>();
-    const body = (b.body ?? "").trim(), title = (b.title ?? "").trim() || null;
-    if (!body || body.length > 5000 || (title && title.length > 120)) return c.json({ error: "invalid_post" }, 400);
+  // A photo for a post being written: the raw image as the request body.
+  app.post("/community/images", staff, async (c) => {
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    const mime = imageType(bytes);
+    if (!mime) return c.json({ error: "invalid_image" }, 400);
+    if (bytes.length > MAX_IMAGE_BYTES) return c.json({ error: "image_too_large" }, 413);
+    const size = (k: string) => { const v = Number(c.req.query(k)); return Number.isInteger(v) && v > 0 && v < 20000 ? v : null; };
     const id = crypto.randomUUID();
-    await c.env.DB.prepare("INSERT INTO posts (id, author_id, title, body, pinned, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(id, c.get("user").id, title, body, b.pinned ? 1 : 0, now()).run();
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM post_images WHERE post_id IS NULL AND created_at < ?").bind(new Date(Date.now() - 86_400_000).toISOString()),
+      c.env.DB.prepare("INSERT INTO post_images (id, mime, data, width, height, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(id, mime, bytes, size("w"), size("h"), c.get("user").id, now()),
+    ]);
     return c.json({ id });
+  });
+
+  // Photos are public by their random id (like any image link), so the app's
+  // image cache can keep them; they never change, so they cache for a year.
+  app.get("/community/images/:id", async (c) => {
+    const row = await c.env.DB.prepare("SELECT mime, data FROM post_images WHERE id = ? AND post_id IS NOT NULL").bind(c.req.param("id")).first<{ mime: string; data: ArrayBuffer | number[] }>();
+    if (!row) return c.json({ error: "not_found" }, 404);
+    const body = row.data instanceof ArrayBuffer ? row.data : new Uint8Array(row.data);
+    return new Response(body, { headers: { "Content-Type": row.mime, "Cache-Control": "public, max-age=31536000, immutable" } });
+  });
+
+  app.post("/community/posts", staff, async (c) => {
+    const b = await c.req.json<{ title?: string; body?: string; pinned?: boolean; imageIds?: unknown }>();
+    const body = (b.body ?? "").trim(), title = (b.title ?? "").trim() || null;
+    const imageIds = Array.isArray(b.imageIds) ? b.imageIds.filter((v): v is string => typeof v === "string") : [];
+    if (imageIds.length > MAX_IMAGES) return c.json({ error: "too_many_images" }, 400);
+    if ((!body && !imageIds.length) || body.length > 5000 || (title && title.length > 120)) return c.json({ error: "invalid_post" }, 400);
+    const id = crypto.randomUUID(), staffId = c.get("user").id;
+    const res = await c.env.DB.batch([
+      c.env.DB.prepare("INSERT INTO posts (id, author_id, title, body, pinned, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(id, staffId, title, body, b.pinned ? 1 : 0, now()),
+      ...imageIds.map((img, i) => c.env.DB.prepare("UPDATE post_images SET post_id = ?, position = ? WHERE id = ? AND post_id IS NULL").bind(id, i, img)),
+    ]);
+    const attached = res.slice(1).reduce((n, r) => n + (r.meta.changes ?? 0), 0);
+    return c.json({ id, images: attached });
   });
 
   app.delete("/community/posts/:id", staff, async (c) => {

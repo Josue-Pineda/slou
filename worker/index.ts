@@ -18,6 +18,7 @@ import { registerInvoiceRoutes } from "./invoices";
 import { registerSiteRoutes } from "./site";
 import { registerHomeRoutes } from "./home";
 import { registerCommunityRoutes } from "./community";
+import { registerMyStatsRoutes } from "./mystats";
 import { registerMessageRoutes } from "./messages";
 import { registerInsightRoutes } from "./insights";
 import { cardState, isEventId, MAX_ADJUST, STAMPS_PER_REWARD } from "./rules";
@@ -405,6 +406,7 @@ registerInvoiceRoutes(app);
 registerSiteRoutes(app);
 registerHomeRoutes(app);
 registerCommunityRoutes(app);
+registerMyStatsRoutes(app);
 registerMessageRoutes(app);
 registerInsightRoutes(app);
 
