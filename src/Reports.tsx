@@ -11,6 +11,16 @@ interface Report {
   byProduct: { id: string; name: string; category: Category; group: string; units: number; revenueCents: number; marginCents: number | null; rewards: number }[];
 }
 
+// The admin-only half of the screen: the loyalty card, payment method, hours and
+// sign-ups (GET /admin/dashboard). Reception sees the sales report alone.
+interface Dash {
+  kpis: { customers: number; newCustomers: number; optIn: number; sales: number; revenueCents: number; cashCents: number; cardCents: number; salesWithCardPct: number; smoothies: number; rewardsRedeemed: number; rewardsPending: number };
+  byDay: { day: string; smoothies: number; merch: number; drinks: number }[];
+  byHour: { hour: number; qty: number }[];
+  signupsByWeek: { week: string; n: number }[];
+  lowStock: { name: string; stock: number }[];
+}
+
 const SCOPES = [
   { key: "all", label: "Todo" },
   { key: "smoothie", label: "Smoothies" },
@@ -24,26 +34,39 @@ const SERIES: Series[] = [
 ];
 const short = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
 
-// Sales by product for reception: what sells, how much it brings in, and its margin.
+// "Reporte de ventas": one screen for every counter sale. What sells, how much
+// it brings in and its margin for everyone; the admin also gets the loyalty card,
+// payment method, peak hours and sign-ups (what used to be Estadísticas → Ventas).
 export default function Reports({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const isAdmin = user.role === "admin";
   const [days, setDays] = useState(30);
   const [scope, setScope] = useState("all");
+  const [unit, setUnit] = useState<"pesos" | "pzas">("pesos");
   const [r, setR] = useState<Report | null>(null);
+  const [d, setD] = useState<Dash | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setError(null);
     api<Report>(`/staff/reports?days=${days}&scope=${scope}`).then(setR).catch((e) => setError(errorText(e)));
   }, [days, scope]);
+  useEffect(() => {
+    if (isAdmin) api<Dash>(`/admin/dashboard?days=${days}`).then(setD).catch((e) => setError(errorText(e)));
+  }, [days, isAdmin]);
 
   const k = r?.kpis;
   const series = scope === "all" ? SERIES : SERIES.filter((s) => s.key === scope);
+  const dk = d?.kpis;
+  const cashPct = dk && dk.revenueCents ? Math.round((dk.cashCents / dk.revenueCents) * 100) : 0;
+  const every = days <= 7 ? 1 : days <= 30 ? 5 : 15;
+  // Pieces per day come from the dashboard (admin); reception sees pesos only.
+  const byPieces = unit === "pzas" && d;
 
   return (
     <main className="work">
-      <WorkBar title={user.role === "admin" ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />
+      <WorkBar title={isAdmin ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(isAdmin)} onLogout={onLogout} />
       <div className="page-head">
-        <h1>Reporte de tienda</h1>
+        <h1>Reporte de ventas</h1>
         <div className="head-actions">
           <div className="seg compact" role="radiogroup" aria-label="Qué ventas">
             {SCOPES.map((s) => <button key={s.key} role="radio" aria-checked={scope === s.key} className={scope === s.key ? "on" : ""} onClick={() => setScope(s.key)}>{s.label}</button>)}
@@ -55,26 +78,46 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
       </div>
       {error ? <p className="error">{error}</p> : null}
       {!r && !error ? <Loading /> : null}
+      {d?.lowStock.length ? (
+        <p className="alert">Poco inventario: {d.lowStock.map((p) => `${p.name} (${p.stock})`).join(", ")}. <a href="/staff/inventario">Ver inventario</a></p>
+      ) : null}
       {r && k ? (
         <>
           <div className="kpis">
-            <div className="kpi feature"><span className="tag">Ingresos</span><strong>{mxn(k.revenueCents)}</strong><span className="muted">{k.tickets} tickets</span></div>
-            {scope === "all" || scope === "smoothie" ? <div className="kpi"><span className="tag">Smoothies</span><strong>{k.smoothieUnits}</strong><span className="muted">{mxn(k.smoothieRevenueCents)}</span></div> : null}
+            <div className="kpi feature"><span className="tag">Ingresos</span><strong>{mxn(k.revenueCents)}</strong><span className="muted">{k.tickets} tickets{dk && scope === "all" ? ` · ${cashPct}% en efectivo` : ""}</span></div>
+            {scope === "all" || scope === "smoothie" ? <div className="kpi"><span className="tag">Smoothies</span><strong>{k.smoothieUnits}</strong><span className="muted">{mxn(k.smoothieRevenueCents)}{dk ? ` · ${dk.rewardsRedeemed} gratis entregados` : ""}</span></div> : null}
             {scope === "all" || scope === "drinks" ? <div className="kpi"><span className="tag">Bebidas</span><strong>{k.drinkUnits}</strong><span className="muted">{mxn(k.drinkRevenueCents)} · café, matcha…</span></div> : null}
             {scope === "all" || scope === "shop" ? <div className="kpi"><span className="tag">Tienda</span><strong>{k.shopUnits} pzas</strong><span className="muted">{mxn(k.shopRevenueCents)} · {pct(k.shopRevenueCents, k.revenueCents)}% de los ingresos</span></div> : null}
             <div className="kpi"><span className="tag">Margen</span><strong>{mxn(k.marginCents)}</strong><span className="muted">{k.marginCoveragePct < 100 ? `Calculado sobre el ${k.marginCoveragePct}% de las ventas: falta el costo de algunos productos` : "Con el costo de todos los productos"}</span></div>
           </div>
 
-          {k.revenueCents === 0 ? <Empty title="Sin ventas en este periodo">Las gráficas se llenan en cuanto se registren ventas.</Empty> : (
+          {k.revenueCents === 0 ? <Empty title="Sin ventas en este periodo">Las gráficas se llenan en cuanto recepción registre ventas en Nueva venta.</Empty> : (
             <>
               <section className="panel chart-panel">
-                <div className="chart-head"><h2>Ingresos por día</h2><Legend series={series} /></div>
-                <BarChart
-                  ariaLabel="Ingresos por día en pesos"
-                  data={r.byDay.map((x) => ({ label: short(x.day), values: { smoothie: Math.round(x.smoothieCents / 100), drinks: Math.round(x.drinkCents / 100), shop: Math.round(x.shopCents / 100) } }))}
-                  series={series}
-                  labelEvery={days <= 7 ? 1 : days <= 30 ? 5 : 15}
-                />
+                <div className="chart-head">
+                  <h2>{byPieces ? "Piezas por día" : "Ingresos por día"}</h2>
+                  <Legend series={series} />
+                  {isAdmin ? (
+                    <div className="seg compact" role="radiogroup" aria-label="Medir en">
+                      {([["pesos", "Pesos"], ["pzas", "Piezas"]] as const).map(([u, label]) => <button key={u} role="radio" aria-checked={unit === u} className={unit === u ? "on" : ""} onClick={() => setUnit(u)}>{label}</button>)}
+                    </div>
+                  ) : null}
+                </div>
+                {byPieces ? (
+                  <BarChart
+                    ariaLabel="Smoothies, bebidas y piezas de tienda vendidas por día"
+                    data={d.byDay.map((x) => ({ label: short(x.day), values: { smoothie: x.smoothies, drinks: x.drinks, shop: x.merch } }))}
+                    series={series}
+                    labelEvery={every}
+                  />
+                ) : (
+                  <BarChart
+                    ariaLabel="Ingresos por día en pesos"
+                    data={r.byDay.map((x) => ({ label: short(x.day), values: { smoothie: Math.round(x.smoothieCents / 100), drinks: Math.round(x.drinkCents / 100), shop: Math.round(x.shopCents / 100) } }))}
+                    series={series}
+                    labelEvery={every}
+                  />
+                )}
               </section>
               <div className="chart-grid">
                 <section className="panel chart-panel">
@@ -83,8 +126,31 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
                 </section>
                 <section className="panel chart-panel">
                   <h2>Más vendidos (piezas)</h2>
-                  <HBars rows={[...r.byProduct].sort((a, b) => b.units - a.units).slice(0, 8).map((p) => ({ label: p.name, value: p.units }))} valueLabel={(v) => `${v}`} />
+                  <HBars rows={[...r.byProduct].sort((a, b) => b.units - a.units).slice(0, 8).map((p) => ({ label: p.name, value: p.units, note: p.rewards ? `${p.rewards} gratis` : undefined }))} valueLabel={(v) => `${v}`} />
                 </section>
+                {d && dk ? (
+                  <>
+                    <section className="panel chart-panel">
+                      <h2>Horas pico (smoothies)</h2>
+                      <BarChart ariaLabel="Smoothies por hora del día" data={d.byHour.map((h) => ({ label: `${h.hour}h`, values: { qty: h.qty } }))} series={[{ key: "qty", label: "Smoothies", color: "var(--cup)" }]} height={160} labelEvery={2} />
+                    </section>
+                    <section className="panel chart-panel">
+                      <h2>Forma de pago</h2>
+                      {dk.revenueCents ? (
+                        <>
+                          <div className="split" role="img" aria-label={`Efectivo ${cashPct}%, tarjeta ${100 - cashPct}%`}>
+                            <span style={{ width: `${cashPct}%` }} className="split-cash" />
+                            <span style={{ width: `${100 - cashPct}%` }} className="split-card" />
+                          </div>
+                          <div className="split-legend">
+                            <span><i className="split-cash" />Efectivo {mxn(dk.cashCents)}</span>
+                            <span><i className="split-card" />Tarjeta {mxn(dk.cardCents)}</span>
+                          </div>
+                        </>
+                      ) : <p className="muted">Sin ventas todavía.</p>}
+                    </section>
+                  </>
+                ) : null}
               </div>
               <section className="panel">
                 <h2>Detalle por producto</h2>
@@ -107,6 +173,20 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
               </section>
             </>
           )}
+
+          {d && dk ? (
+            <>
+              <h2 className="tag section-title">Clientas y tarjeta Slou</h2>
+              <div className="kpis">
+                <div className="kpi"><span className="tag">Clientas</span><strong>{dk.customers}</strong><span className="muted">+{dk.newCustomers} en el periodo · {dk.optIn} aceptan promos</span></div>
+                <div className="kpi"><span className="tag">Ventas con tarjeta Slou</span><strong>{dk.salesWithCardPct}%</strong><span className="muted">{dk.rewardsPending} premios por canjear</span></div>
+              </div>
+              <section className="panel chart-panel">
+                <h2>Registros por semana</h2>
+                <BarChart ariaLabel="Clientas nuevas por semana, últimas 12 semanas" data={d.signupsByWeek.map((w) => ({ label: short(w.week), values: { n: w.n } }))} series={[{ key: "n", label: "Registros", color: "var(--ink-soft)" }]} height={160} labelEvery={3} />
+              </section>
+            </>
+          ) : null}
         </>
       ) : null}
     </main>

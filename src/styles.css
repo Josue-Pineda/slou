@@ -767,3 +767,7 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .insight-actions { flex-wrap: wrap; }
 /* Six bars fit any width: the First Time chart shrinks instead of scrolling. */
 .ft-chart .chart { min-width: 0; }
+/* On a phone the bar labels wrap instead of hiding the end of the name. */
+@media (max-width: 480px) {
+  .hbar-label { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+}
