@@ -18,7 +18,7 @@ declare global {
   }
 }
 
-export default function Register({ config, onRegistered }: { config: Config; onRegistered: () => void }) {
+export default function Register({ config, onRegistered, onSignIn }: { config: Config; onRegistered: () => void; onSignIn?: () => void }) {
   const [form, setForm] = useState({
     firstName: "", lastName: "", phone: "", email: "", privacyAccepted: false, marketingOptIn: false,
     month: "", day: "", favoriteProductId: "", referralSource: "",
@@ -151,6 +151,7 @@ export default function Register({ config, onRegistered }: { config: Config; onR
           <button type="submit" className="primary" disabled={busy || (!!config.turnstileSiteKey && !token)}>
             {busy ? "Creando…" : "Crear mi tarjeta"}
           </button>
+          {onSignIn ? <button type="button" className="link" onClick={onSignIn}>Ya tengo cuenta: entrar</button> : null}
           <p className="muted small-note">¿Ya tenías tarjeta y cambiaste de celular? Pide en recepción que te la recuperen.</p>
         </form>
       </div>

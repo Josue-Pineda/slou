@@ -837,3 +837,10 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .tax-lines .line.strong { font-weight: 700; border-top: 1px solid var(--line, rgba(0,0,0,.12)); padding-top: 6px; }
 .inline-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .inline-field input { max-width: 140px; }
+
+/* Entrar: code by email or phone, Google, Apple */
+.entrar { width: 100%; }
+.code-form { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.code-form .seg { align-self: center; }
+.code-input { font-family: var(--mono); font-size: 28px; letter-spacing: 0.4em; text-align: center; }
+.apple-btn { width: 300px; max-width: 100%; align-self: center; min-height: 44px; border-radius: 999px; background: #000; color: #fff; font-weight: 600; border: 0; }

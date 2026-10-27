@@ -35,6 +35,8 @@ export interface Config {
   devLogin: boolean;
   stampsPerReward: number;
   turnstileSiteKey: string | null;
+  // The sign-in doors that are on (worker/login.ts loginOptions).
+  login?: { email: boolean; phone: "whatsapp" | "sms" | "dev" | null; google: boolean; apple: boolean; appleWebClientId: string | null };
 }
 
 export type Category = "smoothie" | "merch" | "other";
@@ -127,8 +129,8 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_phone: "Escribe tu celular real de 10 dígitos, con lada (por ejemplo 55 1234 5678).",
   invalid_name: "Escribe tu nombre y apellido.",
   privacy_required: "Acepta el aviso de privacidad para continuar.",
-  phone_taken: "Ya hay una tarjeta con este teléfono. Pide en recepción que te la recuperen.",
-  email_taken: "Ya hay una tarjeta con este correo. Pide en recepción que te la recuperen.",
+  phone_taken: "Ya hay una cuenta con este teléfono. Entra con él desde Entrar o pide en recepción que te la recuperen.",
+  email_taken: "Ya hay una cuenta con este correo. Entra con él desde Entrar o pide en recepción que te la recuperen.",
   not_staff: "Esta cuenta de Google no tiene acceso a recepción.",
   invalid_token: "Este código ya se usó o venció. Pide uno nuevo en recepción.",
   invalid_birthday: "Revisa la fecha de tu cumpleaños.",
@@ -182,6 +184,15 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_category: "Elige si es smoothie o producto de tienda.",
   empty_import: "El archivo no tiene filas.",
   import_too_large: "Máximo 1,000 clientas por archivo. Divídelo en partes.",
+  invalid_code: "Ese código no es correcto. Revísalo e intenta de nuevo.",
+  code_expired: "Ese código ya venció o ya se usó. Pide uno nuevo.",
+  too_many_attempts: "Demasiados intentos con ese código. Pide uno nuevo.",
+  too_many_codes: "Pediste varios códigos seguidos. Espera unos minutos.",
+  channel_off: "Esa forma de entrar todavía no está disponible.",
+  send_failed: "No pudimos enviar el código. Intenta de nuevo en un momento.",
+  ticket_expired: "Se acabó el tiempo para completar tu perfil. Entra de nuevo.",
+  invalid_credential: "No se pudo confirmar tu cuenta. Intenta de nuevo.",
+  apple_not_configured: "Entrar con Apple todavía no está disponible.",
 };
 
 export const errorText = (e: unknown) => {

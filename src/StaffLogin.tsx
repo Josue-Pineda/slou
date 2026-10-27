@@ -15,7 +15,7 @@ declare global {
   }
 }
 
-function loadGoogleScript(): Promise<void> {
+export function loadGoogleScript(): Promise<void> {
   if (window.google) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const s = document.createElement("script");

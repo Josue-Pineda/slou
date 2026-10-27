@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type Card as CardData, type Config, type History, type User } from "./api";
 import StaffLogin from "./StaffLogin";
+import Login from "./Login";
 import Register from "./Register";
 import Recover from "./Recover";
 import CardPage from "./Card";
@@ -30,6 +31,7 @@ export default function App() {
   const [me, setMe] = useState<{ user: User; card: CardData; history: History | null } | null | undefined>(undefined);
 
   const justLoggedIn = useRef(false);
+  const [registering, setRegistering] = useState(false);
   const refresh = useCallback(async () => {
     try {
       setMe(await api<{ user: User; card: CardData; history: History | null }>("/me"));
@@ -49,7 +51,15 @@ export default function App() {
   if (!config || me === undefined) return <main className="center muted">Cargando…</main>;
 
   const staffArea = path.startsWith("/staff") || path.startsWith("/admin");
-  if (!me) return staffArea ? <StaffLogin config={config} onLogin={() => { justLoggedIn.current = true; refresh(); }} /> : <Register config={config} onRegistered={refresh} />;
+  if (!me) {
+    const entered = () => { justLoggedIn.current = true; refresh(); };
+    if (staffArea) return <Login staff config={config} onLogin={entered} />;
+    // Clients land on "Entrar" once a code or Apple is on; until then on the form, as before.
+    const doors = config.login;
+    const signInFirst = path === "/entrar" || !!(doors?.email || doors?.phone || doors?.appleWebClientId);
+    if (signInFirst && !registering) return <Login config={config} onLogin={entered} onRegister={() => setRegistering(true)} />;
+    return <Register config={config} onRegistered={refresh} onSignIn={doors?.google || doors?.email || doors?.phone ? () => (signInFirst ? setRegistering(false) : location.assign("/entrar")) : undefined} />;
+  }
 
   const logout = async () => {
     await api("/auth/logout", { method: "POST" });
