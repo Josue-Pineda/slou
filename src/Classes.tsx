@@ -162,7 +162,9 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
                 {s.classId ? <span className={s.cancelled ? "slot-check off" : "slot-check"} aria-hidden>{s.cancelled ? "×" : "✓"}</span> : overdue(s) ? <span className="chip warn">Pendiente</span> : null}
                 {s.time && !s.cancelled ? (
                   <button className="book-chip" onClick={() => setRoster(s.time)} aria-label={`Reservas de las ${hhmm(s.time)}`}>
-                    Reservas {beds[s.time]?.taken ?? 0}/{day!.beds}{beds[s.time]?.waitlist ? ` · ${beds[s.time].waitlist} en espera` : ""}
+                    {/* Until the Fitune integration, most bookings live in Fitune: a recorded class
+                        shows who came (the larger of the record and SLOU's bookings), so it matches "N personas". */}
+                    {s.classId ? "Llegaron" : "Reservas"} {s.classId ? Math.max(beds[s.time]?.taken ?? 0, s.people ?? 0) : beds[s.time]?.taken ?? 0}/{day!.beds}{beds[s.time]?.waitlist ? ` · ${beds[s.time].waitlist} en espera` : ""}
                   </button>
                 ) : null}
               </div>
