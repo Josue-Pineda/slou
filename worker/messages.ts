@@ -311,12 +311,19 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
               payment = COALESCE(excluded.payment, client_visits.payment), platform = COALESCE(excluded.platform, client_visits.platform)`,
     ).bind(at, JSON.stringify(newVisits)),
     // Every imported class and package belongs to the client with the email in its
-    // Fitune id. Undoes earlier merges of two accounts that shared a phone.
-    ...(["client_visits", "client_packages"] as const).map((t) => db.prepare(
-      `UPDATE ${t} SET user_id = u.id FROM users u
-       WHERE ${t}.source = 'fitune' AND instr(${t}.external_id, '|') > 0 AND u.deleted_at IS NULL AND u.google_sub IS NULL
-         AND lower(u.email) = lower(substr(${t}.external_id, 1, instr(${t}.external_id, '|') - 1)) AND ${t}.user_id <> u.id`,
-    )),
+    // Fitune id. Undoes earlier merges of two accounts that shared a phone. Only the
+    // rows in this file, found by their unique key, and the owner by the indexed
+    // Fitune id: matching every row against every client read ~1M rows per part
+    // and spent the free plan's daily reads (27-oct).
+    ...([["client_visits", newVisits.map((v) => v.ext)], ["client_packages", [...newPacks, ...refreshed].map((p) => p.ext)]] as const).map(([t, exts]) => db.prepare(
+      `UPDATE ${t} SET user_id = m.uid
+       FROM (SELECT j.value AS ext,
+                    (SELECT u.id FROM users u WHERE u.external_source = 'fitune' AND u.external_id = lower(substr(j.value, 1, instr(j.value, '|') - 1))
+                       AND u.deleted_at IS NULL) AS uid
+             FROM json_each(?1) j) m
+       WHERE ${t}.source = 'fitune' AND ${t}.external_id IN (SELECT value FROM json_each(?1))
+         AND ${t}.external_id = m.ext AND m.uid IS NOT NULL AND ${t}.user_id <> m.uid`,
+    ).bind(JSON.stringify(exts))),
   ]);
   if (kind === "attendance") {
     // A class that already happened and was booked from Fitune: its booking takes Fitune's outcome.
