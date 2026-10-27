@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { mxn } from "../api";
 import { Logo } from "../LoyaltyCard";
-import { ABOUT, CLASSES, CLUB, LINKS, SECTION_TITLE } from "./content";
+import { ABOUT, CLASSES, CLUB, FACTS, LINKS, SECTION_TITLE } from "./content";
 import "./site.css";
 import { clock } from "../time";
 
@@ -80,21 +80,29 @@ function HomePage({ site }: { site: SiteData | null }) {
           <p className="site-kicker">Reformer Pilates · Ciudad de México</p>
           <h1>Breathe. Align. <span>Move SLOU</span></h1>
           <div className="site-actions">
-            <a className="site-btn" href={`${SITE_BASE}/comprar`}>{firstTime ? `Tu primera clase · ${mxn(firstTime.priceCents)}` : "¡Únete a SLOU!"}</a>
+            <a className="site-btn tan" href={`${SITE_BASE}/comprar`}>{firstTime ? `Tu primera clase · ${mxn(firstTime.priceCents)}` : "¡Únete a SLOU!"}</a>
             <a className="site-btn ghost" href={`${SITE_BASE}/horario`}>Ver horario</a>
           </div>
         </div>
       </section>
+      <div className="site-band" aria-label="SLOU en breve">
+        <ul>{FACTS.map((f) => <li key={f}>{f}</li>)}</ul>
+      </div>
 
       <section className="site-section site-about">
         <p className="site-kicker">Nosotros</p>
         <h2>{ABOUT.title}</h2>
-        {ABOUT.body.map((t) => <p key={t}>{t}</p>)}
-        <p className="site-sign">{ABOUT.sign}</p>
+        <div className="site-about-text">
+          {ABOUT.body.map((t) => <p key={t}>{t}</p>)}
+          <p className="site-sign">{ABOUT.sign}</p>
+        </div>
       </section>
 
+      <div className="site-full cafe">
       <section className="site-section">
-        <p className="site-kicker">Slou Club</p>
+        <p className="site-kicker">#SLOUCLUB</p>
+        <h2>SLOU <span>Club</span></h2>
+        <p className="site-lead">Empieza con tu primera clase o quédate todo el mes.</p>
         <div className="site-club">
           {CLUB.map((c) => {
             const pack = site?.packages.find((p) => p.name.toLowerCase() === c.name.toLowerCase());
@@ -105,7 +113,7 @@ function HomePage({ site }: { site: SiteData | null }) {
                   <h3>{c.name}</h3>
                   <p>{c.text}</p>
                   <div className="site-card-foot">
-                    {pack ? <strong>{mxn(pack.priceCents)}</strong> : <span />}
+                    {pack ? <strong className="site-price">{mxn(pack.priceCents)}</strong> : <span />}
                     <a className="site-btn small" href={pack?.buyUrl ?? `${SITE_BASE}/comprar`} {...(pack ? { target: "_blank", rel: "noopener" } : {})}>Comprar</a>
                   </div>
                 </div>
@@ -114,7 +122,9 @@ function HomePage({ site }: { site: SiteData | null }) {
           })}
         </div>
       </section>
+      </div>
 
+      <div className="site-full white">
       <section className="site-section">
         <p className="site-kicker">Nuestras clases</p>
         <h2>Cinco formas de moverte</h2>
@@ -132,6 +142,20 @@ function HomePage({ site }: { site: SiteData | null }) {
         </div>
         <div className="site-center"><BookButton site={site} label="Reserva tu clase" /></div>
       </section>
+      </div>
+
+      <div className="site-cta">
+        <section className="site-section">
+          <div>
+            <p className="site-kicker">{firstTime ? `Tu primera clase · ${mxn(firstTime.priceCents)}` : "Reformer Pilates"}</p>
+            <h2>Muévete con intención. Ven a conocer SLOU.</h2>
+          </div>
+          <div className="site-actions">
+            <a className="site-btn" href={`${SITE_BASE}/comprar`}>Ver paquetes</a>
+            <a className="site-btn outline" href={`${SITE_BASE}/horario`}>Ver horario</a>
+          </div>
+        </section>
+      </div>
     </>
   );
 }
@@ -144,6 +168,7 @@ function Schedule({ site }: { site: SiteData | null }) {
   const [error, setError] = useState(false);
   useEffect(() => { getJson<{ classes: Klass[] }>("/site/schedule").then((d) => setClasses(d.classes)).catch(() => setError(true)); }, []);
   const days = [...new Set((classes ?? []).map((k) => k.date))];
+  const today = new Date().toLocaleDateString("en-CA");
   return (
     <section className="site-section">
       <p className="site-kicker">Horario</p>
@@ -152,11 +177,11 @@ function Schedule({ site }: { site: SiteData | null }) {
       {error ? <p>No pudimos cargar el horario. Intenta de nuevo en un momento.</p> : !classes ? <p className="site-muted">Cargando…</p> : (
         days.length === 0 ? <p className="site-muted">Todavía no hay clases publicadas para esta semana. Escríbenos por WhatsApp para reservar.</p> : <div className="site-days">
           {days.map((d) => (
-            <div key={d} className="site-day">
-              <h3>{dayName(d)}</h3>
+            <div key={d} className={d === today ? "site-day is-today" : "site-day"}>
+              <h3><span>{dayName(d).charAt(0).toUpperCase() + dayName(d).slice(1)}</span>{d === today ? <span className="site-today">Hoy</span> : null}</h3>
               <ul>
-                {classes.filter((k) => k.date === d).map((k) => (
-                  <li key={k.time}>
+                {classes.filter((k) => k.date === d).map((k, i) => (
+                  <li key={`${k.time}-${i}`}>
                     <span className="site-time">{hhmm(k.time)}</span>
                     <span className="site-what"><strong>{k.name}</strong> con {k.teacher}</span>
                     <span className={k.free ? "site-free" : "site-free full"}>{k.free ? `${k.free} ${k.free === 1 ? "lugar" : "lugares"}` : "Llena"}</span>
@@ -187,20 +212,18 @@ function Buy({ site }: { site: SiteData | null }) {
             <h3>{SECTION_TITLE[s]}</h3>
             {list.map((p) => (
               <article key={p.id} className="site-pack">
-                <div className="site-pack-head">
-                  <div>
-                    <h4>{p.name}</h4>
-                    <p className="site-muted">{p.credits ? `${p.credits} ${p.credits === 1 ? "clase" : "clases"}` : "Una clase al día"}{p.days ? ` · vigencia ${p.days} días` : ""}</p>
-                  </div>
-                  <strong>{mxn(p.priceCents)}</strong>
-                  <a className="site-btn small" href={p.buyUrl} target="_blank" rel="noopener">Comprar</a>
-                </div>
+                <h4>{p.name}</h4>
+                <p className="site-muted">{p.credits ? `${p.credits} ${p.credits === 1 ? "clase" : "clases"}` : "Una clase al día"}{p.days ? ` · vigencia ${p.days} días` : ""}</p>
                 {p.description ? (
                   <>
                     <button className="site-more" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>¿Qué incluye?</button>
                     {open === p.id ? <div className="site-desc">{p.description.split(/\n+/).map((t) => <p key={t}>{t}</p>)}</div> : null}
                   </>
                 ) : null}
+                <div className="site-pack-foot">
+                  <strong className="site-price">{mxn(p.priceCents)}</strong>
+                  <a className="site-btn small" href={p.buyUrl} target="_blank" rel="noopener">Comprar</a>
+                </div>
               </article>
             ))}
           </div>

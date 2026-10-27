@@ -30,6 +30,9 @@ export const CLASSES = [
     text: "Fortalece el cuerpo y mejora la movilidad, el equilibrio y la coordinación. Recomendada para adultos mayores y para quienes buscan una práctica de bajo impacto, con ejercicios adaptables." },
 ];
 
+// The tan band under the hero.
+export const FACTS = ["Reformer Pilates", "6 camas por clase", "Clases de 50 min", "Ciudad de México"];
+
 export const LINKS = {
   instagram: "https://www.instagram.com/sloustudio__",
   tiktok: "https://www.tiktok.com/@sloustudio__",
