@@ -11,9 +11,50 @@ every screen is native and talks to `/api` with the session cookie.
 | Tarjeta | The QR reception scans (`SLOU:<publicId>`) | — |
 | Cuenta | Profile, links to the public site, sign out | `/auth/logout` |
 
-Without a session the app offers **Crear mi cuenta** (`/register`) or
-**entrar con mi código**: the recovery QR from reception, scanned with VisionKit
-or pasted (`/recover`).
+Without a session the app offers **Entrar** (below), **Crear mi cuenta**
+(`/register`, the form), and **Tengo el código de recepción**: the recovery QR
+from reception, scanned with VisionKit or pasted (`/recover`).
+
+## Entrar (clients and staff)
+
+One screen, the same doors as the web, and only the ones `/api/config` →
+`login` says are on: a 6-digit code by **email** (Resend) or **phone**
+(WhatsApp Cloud API or Twilio Verify), **Google** (needs `GOOGLE_IOS_CLIENT_ID`)
+and **Sign in with Apple** (needs `APPLE_CLIENT_IDS`). Each door proves an email
+or a phone and opens the account it belongs to; someone new completes name,
+phone and privacy once (`/auth/complete`). Staff use the same screen: the server
+gives the role (ADMIN_EMAILS / staff_emails, once the email is proven).
+Codes last 10 minutes, 5 tries, stored hashed, limited per address/phone and IP;
+the answer never says whether an account exists. Against a local server with
+dev login the code comes back in the response and is printed in the server log.
+
+## Face ID
+
+After signing in the app asks "¿Entrar con Face ID la próxima vez?". Yes →
+`/auth/device/register` issues a 90-day token for this device, kept in the
+Keychain with `.biometryCurrentSet`. The welcome screen then shows **Entrar con
+Face ID**: an explicit `LAContext` check, then that context opens the item, and
+`/auth/device` trades the token for a session. Toggle in Cuenta (staff: account
+menu); switching off calls `/auth/device/forget`, signing out revokes it too.
+
+In the simulator: enroll and match without the Features menu:
+
+```bash
+xcrun simctl spawn booted notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+xcrun simctl spawn booted notifyutil -p com.apple.BiometricKit.enrollmentChanged
+xcrun simctl spawn booted notifyutil -p com.apple.BiometricKit_Sim.pearl.match     # or .nomatch
+```
+
+## Unattended checks (Debug only)
+
+Launch-environment hooks, read once per launch, against a local server with dev login:
+`SLOU_DEV_LOGIN=<staff email>`, `SLOU_CODE_LOGIN=<client email>` (email code),
+`SLOU_CLEAR_SESSION=1`, `SLOU_TAB=nomina|agenda|…`, `SLOU_PAYROLL=mes`,
+`SLOU_SHEET=entrar|register|recover`, `SLOU_FACEID=enroll|login`.
+
+```bash
+SIMCTL_CHILD_SLOU_DEV_LOGIN=admin@slou.test SIMCTL_CHILD_SLOU_TAB=nomina xcrun simctl launch booted mx.com.sloustudio.app
+```
 
 ## Run in the simulator
 
@@ -45,19 +86,21 @@ xcrun simctl push booted mx.com.sloustudio.app payload.json   # {"aps":{"alert":
 ## Staff mode (reception and admins)
 
 The same app turns into the counter app when the signed-in account is staff or
-admin (`/me` role): **Escanear** (QR → stamps, check-in, sale, profile),
-**Hoy** (classes by day, roster with swipe check-in / no-show, record the class),
-**Venta** (products by section, free smoothie, card or cash; same `saleId`
-retry rule as the web), **Clientas** (search, profile, one-time recovery QR),
-and for admins **Resumen** (`/staff/home`: today, alerts, the month). Finance,
-payroll, catalog and imports stay on the web, linked from the account menu.
+admin (`/me` role): **Agenda** (classes by day, beds by platform, check-in,
+record the class), **Venta** (products by section, free smoothie, card or cash;
+same `saleId` retry rule as the web), **Clientas** (search, profile, one-time
+recovery QR), and for admins **Resumen** (`/staff/home`) and **Nómina**: the
+week board teachers are paid from (`/admin/finance/payroll`: each day, why each
+class pays what it pays, pay the week or another amount, undo, void) and the
+month per teacher (`/admin/finance/teachers`). Finance, catalog and imports stay
+on the web, linked from the account menu. (The QR scanner tab is gone; the
+scanner remains for the reception recovery code.)
 
-Staff sign in with Google like on the web, through OAuth + PKCE in the system
-sheet (no SDK). It needs the app's own client: Google Cloud → Credentials →
-OAuth client ID → **iOS**, bundle `mx.com.sloustudio.app`; put its client ID in
-`GOOGLE_IOS_CLIENT_ID` (wrangler.jsonc `vars`). `/auth/google` accepts tokens for
-either client. Until then the app says staff access is not on yet. Debug builds
-against a server with dev login show "Entrar sin Google".
+Google in the app is OAuth + PKCE in the system sheet (no SDK). It needs the
+app's own client: Google Cloud → Credentials → OAuth client ID → **iOS**, bundle
+`mx.com.sloustudio.app`; put its client ID in `GOOGLE_IOS_CLIENT_ID`
+(wrangler.jsonc `vars`). `/auth/google` accepts tokens for either client. Debug
+builds against a server with dev login show "Entrar sin Google".
 
 ## Sign-up check (App Attest)
 
@@ -90,6 +133,10 @@ still to be seen once the key is in.
    - `npx wrangler secret put APNS_KEY < AuthKey_<KEYID>.p8`
    - while testing builds installed from Xcode: `APPATTEST_DEVELOPMENT=1` (remove for the App Store)
 4. Privacy manifest and App Store privacy labels, then TestFlight.
-5. App Review: give a client account and a staff account. Guideline 4.8 may ask
-   for Sign in with Apple because staff use Google; the exemption covers apps that
-   require an account the business issues — say so in the review notes.
+5. Sign in with Apple: enable the capability on the App ID (the entitlement is
+   already in `SLOU.entitlements`), create a **Services ID** for the web with the
+   site's domain and return URL `<site>/entrar`, then
+   `APPLE_CLIENT_IDS = "mx.com.sloustudio.app,<services id>"` and
+   `APPLE_WEB_CLIENT_ID = "<services id>"`. With Apple offered next to Google,
+   guideline 4.8 is covered.
+6. App Review: give a client account and a staff account.
