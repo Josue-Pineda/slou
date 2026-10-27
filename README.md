@@ -18,7 +18,9 @@ npm run dev
 
 Abre http://localhost:5173 para registrarte como clienta. En `/staff` hay un login solo con correo (`DEV_LOGIN`) que sustituye al botón de Google: `admin@slou.test` entra como admin, y cualquier otro correo tiene que darse de alta antes en `/admin`. Ese login no existe fuera de localhost.
 
-Con el servidor corriendo, `npm run smoke` prueba todas las reglas de negocio (49 checks).
+Con el servidor corriendo, `npm run smoke` prueba todas las reglas de negocio. El smoke espera una base vacía: `npm run db:reset:local` la borra y aplica las migraciones (con el servidor apagado).
+
+En la Mac la base local vive en `~/Library/Caches/slou-loyalty/state`, no en `.wrangler/state`: el repo está en `~/Documents`, que sincroniza iCloud, y iCloud tocando los archivos de SQLite mientras el emulador escribe hacía fallar peticiones al azar con `D1_ERROR: internal error` (2 de 8 corridas del smoke; 0 de 8 fuera de iCloud). `scripts/local-state.mjs` decide la ruta para `vite` y para las migraciones; `SLOU_STATE` la cambia. En CI (Linux) sigue en `.wrangler/state`.
 
 ## Publicar en Cloudflare (primera vez)
 

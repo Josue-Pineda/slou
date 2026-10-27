@@ -243,7 +243,8 @@ check("an unsold product can switch to smoothie: stamps on, stock off", fixed.st
 const cocoaDetail = await staff("GET", `/staff/catalog/${cocoa.id}`);
 check("the type change is in the product history", cocoaDetail.body?.everSold === false && cocoaDetail.body.changes?.some((ch) => ch.field === "category" && ch.oldValue === "merch" && ch.newValue === "smoothie"), cocoaDetail.body?.changes);
 check("a missing type is rejected", (await staff("POST", "/staff/catalog", { name: `Sin tipo ${run}`, priceCents: 100 })).body?.error === "invalid_category");
-await sell(staff, { items: [{ productId: cocoa.id, qty: 1 }], paymentMethod: "cash" });
+const cocoaSale = await sell(staff, { items: [{ productId: cocoa.id, qty: 1 }], paymentMethod: "cash" });
+check("the product sells", cocoaSale.status === 200, cocoaSale.body);
 const locked = await staff("PATCH", `/staff/catalog/${cocoa.id}`, { category: "merch" });
 check("once sold, reception cannot change the type", locked.status === 403 && locked.body?.error === "kind_locked", locked.body);
 check("a sold product still takes other edits", (await staff("PATCH", `/staff/catalog/${cocoa.id}`, { priceCents: 12500 })).body?.product?.priceCents === 12500);
