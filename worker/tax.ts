@@ -3,8 +3,9 @@
 // give the same cents. Rates are parts per million: 160000 = 16 %.
 //
 // - Every invoice adds 16 % VAT.
-// - A company (persona moral) withholds 1.25 % ISR and two thirds of the VAT
-//   (10.6667 % of the subtotal) and pays the rest: the CFDI total.
+// - A company (persona moral) withholds 1.25 % ISR and, most of them, two thirds
+//   of the VAT (10.6667 % of the subtotal), and pays the rest: the CFDI total.
+//   Seen on the studio's CFDIs: Fitpass withholds both; TotalPass only the ISR.
 // - The studio still owes, each month, RESICO ISR on everything it earned (a flat
 //   rate picked by the month's income) minus what was withheld, and the VAT it
 //   charged minus what was withheld and the VAT on its own invoiced expenses.
@@ -19,19 +20,21 @@ export interface InvoiceMath { subtotal: number; vat: number; isrRet: number; va
 
 const part = (cents: number, ppm: number) => Math.round((cents * ppm) / 1_000_000);
 
-export function invoiceMath(subtotal: number, kind: InvoiceKind, rates = { vat: VAT_PPM, isrRet: ISR_RET_PPM, vatRet: VAT_RET_PPM }): InvoiceMath {
+export const ratesFor = (kind: InvoiceKind, retainsVat = true) =>
+  ({ vat: VAT_PPM, isrRet: kind === "moral" ? ISR_RET_PPM : 0, vatRet: kind === "moral" && retainsVat ? VAT_RET_PPM : 0 });
+
+export function invoiceMath(subtotal: number, rates: { vat: number; isrRet: number; vatRet: number }): InvoiceMath {
   const vat = part(subtotal, rates.vat);
-  const isrRet = kind === "moral" ? part(subtotal, rates.isrRet) : 0;
-  const vatRet = kind === "moral" ? part(subtotal, rates.vatRet) : 0;
+  const isrRet = part(subtotal, rates.isrRet);
+  const vatRet = part(subtotal, rates.vatRet);
   return { subtotal, vat, isrRet, vatRet, total: subtotal + vat - isrRet - vatRet };
 }
 
 // The subtotal behind an amount: what was deposited (a company already withheld),
 // or a price to the public with VAT included.
-export function subtotalFrom(amount: number, from: "subtotal" | "deposit" | "with_vat", kind: InvoiceKind): number {
+export function subtotalFrom(amount: number, from: "subtotal" | "deposit" | "with_vat", rates: { vat: number; isrRet: number; vatRet: number }): number {
   if (from === "subtotal") return amount;
-  const factor = from === "with_vat" ? 1_000_000 + VAT_PPM
-    : 1_000_000 + VAT_PPM - (kind === "moral" ? ISR_RET_PPM + VAT_RET_PPM : 0);
+  const factor = from === "with_vat" ? 1_000_000 + rates.vat : 1_000_000 + rates.vat - rates.isrRet - rates.vatRet;
   return Math.round((amount * 1_000_000) / factor);
 }
 

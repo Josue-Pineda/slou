@@ -96,7 +96,7 @@ export function toFituneRows(table: string[][]): { kind: FituneKind | null; rows
     }
   } else if (kind === "attendance") {
     const iEmail = col(header, "Correo", "Email"), iName = col(header, "Contacto", "Contact"), iPhone = col(header, "Móvil", "Movil", "Teléfono", "Telefono", "Mobile");
-    const iWhen = col(header, ...CLASS_WHEN), iClass = col(header, "Nombre del servicio", "Class"), iStatus = col(header, "Status Type", "Tipo de estado");
+    const iWhen = col(header, ...CLASS_WHEN), iClass = col(header, "Nombre del servicio", "Class"), iStatus = col(header, "Status Type", "Tipo de estado", "Attendance");
     const iPay = col(header, "Opción de pago", "Opcion de pago", "Pricing Option");
     for (const r of body) {
       if (!r.some((x) => x.trim())) continue;
