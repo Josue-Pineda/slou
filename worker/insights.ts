@@ -5,7 +5,8 @@ import { localToday } from "./util";
 import { RETURNED_SQL } from "./messages";
 
 // "Clientas" on the home screen, kept to what matters most: who bought the
-// First Time package this month, and who finished it and did not buy again.
+// First Time package this month, renewals and phones. Who finished First Time
+// and did not buy again is a monthly chart in Estadísticas → Clases.
 // Data comes from the Fitune import (later, Slou's own sales of packages).
 // A suggested WhatsApp is logged in message_log with a trigger key per person
 // and period; once sent or skipped she leaves the card until the next period.
@@ -19,7 +20,6 @@ const DAY = 86_400_000;
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const short = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("es-MX", { day: "numeric", month: "short", timeZone: "UTC" });
 const FIRST_TIME_CREDITS = 2;
-const FIRST_TIME_DAYS = 14;
 // The studio's goal: a third of First Time clients buy again (26-oct-2026; it was 21 %).
 export const FIRST_TIME_GOAL = 0.33;
 
@@ -76,8 +76,6 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
     else prev.returned = prev.returned || r.returned;
   }
   const rows = [...latest.values()];
-  // Fitune's "2 semanas" when the purchase (and its expiry) is not in the report.
-  const expiry = (r: FirstTime) => r.expiresOn ?? (boughtOn(r) ? addDays(boughtOn(r)!, FIRST_TIME_DAYS) : null);
   const cards: Insight[] = [];
 
   // 1. Bought First Time this month, and how each one is going.
@@ -95,26 +93,7 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
     });
   }
 
-  // 2. Finished First Time (both classes, or it expired) and did not buy anything after it.
-  const lost = rows
-    .filter((r) => !r.returned && (r.used >= FIRST_TIME_CREDITS || (expiry(r) !== null && expiry(r)! < today)))
-    .filter((r) => !done.has(`${r.userId}|promo:firsttime:${r.packageId}`))
-    .sort((a, b) => (b.lastClass ?? boughtOn(b) ?? "").localeCompare(a.lastClass ?? boughtOn(a) ?? ""));
-  if (lost.length) {
-    cards.push({
-      key: "ft_lost", kind: "care", icon: "💌", more: 0,
-      title: `${lost.length} no ${lost.length === 1 ? "volvió" : "volvieron"} a comprar después de First Time`,
-      subtitle: "Terminaron su First Time y no han comprado otro paquete ni vuelto a clase. Es el mejor momento para ofrecerles su primer paquete.",
-      people: lost.map((r) => ({
-        id: r.userId, name: name(r), phone: r.phone, optIn: !!r.optIn,
-        note: r.lastClass ? `${r.used < FIRST_TIME_CREDITS ? `usó ${r.used} de ${FIRST_TIME_CREDITS} · ` : ""}última clase ${short(r.lastClass)} · ${Math.round((Date.parse(today) - Date.parse(r.lastClass)) / DAY)} días` : `venció ${short(expiry(r)!)} sin usarlo`,
-        triggerKey: `promo:firsttime:${r.packageId}`,
-        text: `¡Hola ${(r.first ?? "").trim().split(/\s+/)[0]}! 🤍 Nos encantó tenerte en tus clases First Time en SLOU. Si quieres seguir, tenemos una promoción especial en tu primer paquete. ¿Te cuento?`,
-      })),
-    });
-  }
-
-  // 3. Packages about to run out: the moment to offer the renewal.
+  // 2. Packages about to run out: the moment to offer the renewal.
   type Renew = { id: string; first: string | null; last: string | null; phone: string | null; optIn: number; packageId: string; name: string; credits: number | null; expiresOn: string; used: number };
   const ending = (renew.results as Renew[])
     .map((r) => ({ ...r, left: r.credits === null ? null : Math.max(0, r.credits - r.used) }))
@@ -135,7 +114,7 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
     });
   }
 
-  // 4. Phones: ask the ones coming soon (or who came lately) for theirs, and check new ones exist.
+  // 3. Phones: ask the ones coming soon (or who came lately) for theirs, and check new ones exist.
   type NoPhone = { id: string; first: string | null; last: string | null; phone: string | null; status: string | null; next: string | null; last_visit: string | null };
   const ask = (noPhone.results as NoPhone[]).sort((a, b) => (a.next ?? "9").localeCompare(b.next ?? "9") || (b.last_visit ?? "").localeCompare(a.last_visit ?? ""));
   if (ask.length) {

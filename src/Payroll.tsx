@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, mxn, pesos, type User } from "./api";
+import { TeacherTools } from "./Finance";
 import { Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 
 // "Pagar maestras": the weekly board. Teachers are paid at the end of each week
 // (Mon–Sun). Every active teacher shows what each day generated, what is still
 // to come, and the week's total; one tap pays the week the way she was paid
-// last time, with "Deshacer". The month view lives in Finanzas → Maestras.
+// last time, with "Deshacer". It also holds the teacher tools (record a class,
+// add a teacher, attendance rates); the month view is Nómina → Mes.
 
 type Method = "transfer" | "cash";
 interface Item { time: string | null; people: number | null; cancelled: boolean; payCents: number; client: string | null; recorded: boolean }
@@ -101,6 +103,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
           </div>
         ) : null}
       </div>
+      <TeacherTools onSaved={load} />
       {!d ? <Loading /> : (
         <>
           <div className="kpis">
@@ -163,7 +166,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
               </article>
             ))}
           </div>
-          <p className="muted small-note">El mes completo de cada maestra está en <a href="/admin/finanzas/maestras">Finanzas → Maestras</a>.</p>
+          <p className="muted small-note">El mes completo de cada maestra está en <a href="/admin/finanzas/maestras">Nómina → Mes</a>.</p>
 
           {d.recent.length ? (
             <section className="panel">

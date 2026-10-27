@@ -46,15 +46,15 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 export const Loading = ({ text = "Cargando…" }: { text?: string }) => <p className="loading muted">{text}</p>;
 
 // ---------- work-area chrome (reception & admin) ----------
-// The admin's shortcuts on Inicio. They are not repeated in the side menu.
+// Quick actions, behind the floating button at the bottom left of every work
+// screen. The side menu holds places; this holds the things done many times a day.
 export const QUICK = [
   { href: "/staff", label: "Nueva venta", icon: "🛒", main: true },
   { href: "/staff/clases", label: "Registrar clases", icon: "🧘", main: true },
-  { href: "/admin/pagos", label: "Pagar maestras", icon: "💸", main: true },
+  { href: "/admin/pagos", label: "Pagar maestras", icon: "💸", admin: true },
+  { href: "/admin/finanzas/gastos", label: "Registrar gasto", icon: "🧾", admin: true },
+  { href: "/admin/finanzas/ingresos", label: "Registrar ingreso", icon: "💰", admin: true },
   { href: "/staff/mensajes", label: "Seguimiento", icon: "💬" },
-  { href: "/admin/finanzas/gastos", label: "Registrar gasto", icon: "🧾" },
-  { href: "/admin/finanzas/ingresos", label: "Registrar ingreso", icon: "💰" },
-  { href: "/admin/ventas", label: "Estadísticas", icon: "📊" },
 ];
 
 // Who is signed in, for the avatar; App sets it once per load.
@@ -125,6 +125,40 @@ function ProfileMenu({ onLogout }: { onLogout?: () => void }) {
     </div>
   );
 }
+// The floating "+" at the bottom left: opens the quick actions from any screen,
+// so a sale can be started without going back to Inicio.
+function QuickFab() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    window.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc); };
+  }, [open]);
+  const isAdmin = signedIn?.role === "admin";
+  const here = location.pathname.replace(/\/$/, "") || "/";
+  const items = QUICK.filter((q) => isAdmin || !q.admin);
+  return (
+    <div className={open ? "quick-fab open" : "quick-fab"} ref={ref}>
+      {open ? (
+        <nav className="quick-pop" aria-label="Accesos rápidos">
+          {items.map((q) => (
+            <a key={q.href} href={q.href} className={q.main ? "quick-item main" : "quick-item"} aria-current={here === q.href ? "page" : undefined}>
+              <span aria-hidden="true">{q.icon}</span>{q.label}
+            </a>
+          ))}
+        </nav>
+      ) : null}
+      <button className="fab-btn" aria-label={open ? "Cerrar accesos rápidos" : "Accesos rápidos: nueva venta y más"} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span aria-hidden="true">{open ? "×" : "+"}</span><span className="fab-text">{open ? "Cerrar" : "Nueva venta"}</span>
+      </button>
+    </div>
+  );
+}
+
 // A side menu grouped by section, like Fitune: fixed on a computer and an iPad
 // in landscape, a drawer behind ☰ on narrower screens.
 export interface NavItem { href: string; label: string; section: string }
@@ -168,23 +202,24 @@ export function WorkBar({ title, user, nav, onLogout }: { title: string; user: s
           ))}
         </nav>
       </aside>
+      <QuickFab />
     </>
   );
 }
 
-// One place per screen. Nómina holds everything about paying teachers (week,
-// month and timetable); its totals feed Finanzas as "Sueldos".
-export const staffNav = (isAdmin: boolean): NavItem[] => ([
+// One place per screen, by section. Nómina holds everything about paying
+// teachers (week, month and timetable); its totals feed Finanzas as "Sueldos".
+export const staffNav = (isAdmin: boolean): NavItem[] => [
   ...(isAdmin ? [{ href: "/admin", label: "Inicio", section: "" }] : []),
   { href: "/staff", label: "Nueva venta", section: "Mostrador" },
   { href: "/staff/hoy", label: "Ventas del día", section: "Mostrador" },
-  { href: "/staff/clases", label: "Registrar clases", section: "Mostrador" },
+  { href: "/staff/clases", label: "Registrar clases", section: "Clases" },
   { href: isAdmin ? "/admin/clientas" : "/staff/clientas", label: "Clientas", section: "Clientas" },
   { href: "/staff/mensajes", label: "Seguimiento", section: "Clientas" },
   ...(isAdmin
     ? [
-        { href: "/admin/pagos", label: "Pago semanal", section: "Nómina" },
-        { href: "/admin/finanzas/maestras", label: "Mes por maestra", section: "Nómina" },
+        { href: "/admin/pagos", label: "Semana", section: "Nómina" },
+        { href: "/admin/finanzas/maestras", label: "Mes", section: "Nómina" },
         { href: "/admin/horario", label: "Horario semanal", section: "Nómina" },
       ]
     : []),
@@ -199,7 +234,7 @@ export const staffNav = (isAdmin: boolean): NavItem[] => ([
       ]
     : []),
   { href: "/staff/reportes", label: "Reporte de tienda", section: "Reportes" },
-] as NavItem[]).filter((n) => !isAdmin || !QUICK.some((q) => q.href === n.href));
+];
 
 // ---------- debounced search with explicit states ----------
 export function useDebounced<T>(value: T, ms = 300) {

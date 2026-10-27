@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "./api";
 import { HBars } from "./Charts";
+import { FirstTimeChart } from "./Retention";
 import { Empty, Loading } from "./ui";
 
 // Attendance statistics: which classes fill up and which don't, by teacher,
@@ -33,7 +34,7 @@ export default function ClassStats({ days }: { days: number }) {
   if (error) return <p className="error">{error}</p>;
   if (!s) return <Loading />;
   const k = s.summary;
-  if (!k.classes) return <Empty title="Aún no hay clases en este periodo">Las gráficas se llenan en cuanto se registre la asistencia en Clases.</Empty>;
+  if (!k.classes) return <><Empty title="Aún no hay clases en este periodo">Las gráficas se llenan en cuanto se registre la asistencia en Clases.</Empty><FirstTimeChart /></>;
   const bars = (rows: Agg[]) => rows.map((r) => ({ label: r.label, value: r.avg, note: `${r.classes} cl.` }));
   const avg = (v: number) => v.toFixed(1);
   const per = (v: number) => `${v.toFixed(1)} de ${s.beds}`;
@@ -69,6 +70,8 @@ export default function ClassStats({ days }: { days: number }) {
           </section>
         ) : null}
       </div>
+
+      <FirstTimeChart />
 
       <div className="chart-grid wide">
         <section className="panel">

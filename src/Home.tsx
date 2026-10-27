@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, mxn, type User } from "./api";
 import ClientInsights from "./ClientInsights";
-import { Loading, QUICK, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
+import { Loading, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 
 // Admin home: what matters today and this month on one screen, with the
 // alerts that used to wait until someone went looking. Details are one tap away.
@@ -61,8 +61,6 @@ export function StaffAlerts() {
   return <Alerts alerts={alerts} max={1} />;
 }
 
-// Most used first: what reception and the owner do every day.
-
 const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches";
@@ -87,11 +85,6 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
       </div>
       {error ? <p className="error">{error}</p> : null}
       {!d && !error ? <Loading /> : null}
-      <nav className="quick-tiles" aria-label="Accesos rápidos">
-        {QUICK.map((q) => (
-          <a key={q.href} className={q.main ? "quick-tile main" : "quick-tile"} href={q.href}><span aria-hidden="true">{q.icon}</span>{q.label}</a>
-        ))}
-      </nav>
       {d ? (
         <div className="home-grid">
           <div className="home-main">

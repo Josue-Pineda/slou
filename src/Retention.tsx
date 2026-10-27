@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorText, pct } from "./api";
-import { HBars } from "./Charts";
+import { BarChart, HBars, Legend, type Series } from "./Charts";
 import { Empty, Loading } from "./ui";
 
 // Month by month: who kept coming, who was new and who stopped; and how many
@@ -78,5 +78,41 @@ export default function Retention() {
         )}
       </section>
     </>
+  );
+}
+
+// First Time conversion by month of purchase: who bought again after it and who
+// did not. Shown in Estadísticas → Clases instead of a list on Inicio.
+const FT_SERIES: Series[] = [
+  { key: "converted", label: "Volvieron a comprar", color: "var(--cup-dark)" },
+  { key: "lost", label: "No volvieron", color: "var(--brand-primary)" },
+];
+
+export function FirstTimeChart() {
+  const [months, setMonths] = useState<Month[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<Data>("/admin/stats/retention").then((d) => setMonths(d.months)).catch((e) => setError(errorText(e)));
+  }, []);
+  if (error) return <p className="error">{error}</p>;
+  if (!months) return <Loading />;
+  const total = months.reduce((n, m) => n + m.firstTime, 0), conv = months.reduce((n, m) => n + m.converted, 0);
+  return (
+    <section className="panel chart-panel ft-chart" aria-label="Conversión de First Time">
+      <h2>First Time: ¿volvieron a comprar?</h2>
+      <p className="muted small-note">Por mes en que compraron el First Time · {conv} de {total} volvieron ({pct(conv, total)}%) · meta {GOAL}%</p>
+      {total === 0 ? <p className="muted">Aún no hay First Time en los últimos meses.</p> : (
+        <>
+          <Legend series={FT_SERIES} />
+          <BarChart
+            ariaLabel="Clientas de First Time por mes: volvieron a comprar contra no volvieron"
+            data={months.map((m) => ({ label: `${label(m.month)}${m.partial ? "*" : ""}`, values: { converted: m.converted, lost: m.firstTime - m.converted } }))}
+            series={FT_SERIES}
+            barLabel={(i) => `${pct(months[i].converted, months[i].firstTime)}%`}
+          />
+          <p className="muted hint">El porcentaje de cada barra es cuántas volvieron a comprar. * Mes en curso: todavía pueden volver.</p>
+        </>
+      )}
+    </section>
   );
 }

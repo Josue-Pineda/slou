@@ -7,7 +7,7 @@ import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar 
 // share one month: Resumen (income statement), Maestras, Ingresos, Gastos.
 
 type Section = "resumen" | "maestras" | "ingresos" | "gastos";
-const TITLE: Record<Section, string> = { resumen: "Resumen del mes", maestras: "Nómina del mes", ingresos: "Ingresos", gastos: "Gastos" };
+const TITLE: Record<Section, string> = { resumen: "Resumen del mes", maestras: "Nómina del mes por maestra", ingresos: "Ingresos", gastos: "Gastos" };
 
 const todayLocal = () => new Date().toLocaleDateString("en-CA");
 const shift = (m: string, by: number) => {
@@ -369,7 +369,7 @@ function Teachers({ month }: { month: string }) {
   const t = useLoad<{ teachers: Teacher[]; tiers: Tier[]; accounts: string[] }>(`/admin/finance/teachers?month=${month}`);
   const k = useLoad<{ classes: ClassRow[] }>(`/admin/finance/classes?month=${month}`);
   const p = useLoad<{ payments: PaymentRow[] }>(`/admin/finance/payments?month=${month}`);
-  const [modal, setModal] = useState<null | { kind: "class" | "pay" | "teacher" | "tiers" | "schedule"; teacher?: Teacher }>(null);
+  const [modal, setModal] = useState<null | { kind: "class" | "pay" | "teacher"; teacher?: Teacher }>(null);
   const reload = () => { t.reload(); k.reload(); p.reload(); };
 
   if (t.error) return <p className="error">{t.error}</p>;
@@ -380,14 +380,6 @@ function Teachers({ month }: { month: string }) {
 
   return (
     <>
-      <div className="head-actions section-actions">
-        <button className="primary" onClick={() => setModal({ kind: "class" })} disabled={!active.length}>Registrar clase</button>
-        <a className="button" href="/admin/pagos">Pagar maestras</a>
-        <button className="ghost small" onClick={() => setModal({ kind: "teacher" })}>Agregar maestra</button>
-        <a className="button" href="/admin/horario">Horario semanal</a>
-        <button className="ghost small" onClick={() => setModal({ kind: "tiers" })}>Tarifa por asistencia</button>
-      </div>
-
       <div className="kpis">
         <div className="kpi feature"><span className="tag">Pagado a maestras en {monthName(month, { month: "long" })}</span><strong>{money(totals.paid)}</strong><span className="muted">{totals.classes} clases registradas</span></div>
         <div className="kpi"><span className="tag">Por pagar</span><strong>{money(totals.owed)}</strong><span className="muted">Clases dadas que aún no se pagan</span></div>
@@ -474,7 +466,29 @@ function Teachers({ month }: { month: string }) {
       {modal?.kind === "class" ? <ClassForm month={month} teachers={active} tiers={t.data.tiers} initial={modal.teacher} onClose={() => setModal(null)} onSaved={reload} /> : null}
       {modal?.kind === "pay" ? <PayForm month={month} teachers={active} accounts={t.data.accounts} initial={modal.teacher} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
       {modal?.kind === "teacher" ? <TeacherForm teacher={modal.teacher} tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
-      {modal?.kind === "tiers" ? <TiersForm tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
+    </>
+  );
+}
+
+// "Registrar clase", "Agregar maestra" and "Tarifa por asistencia", shown on the
+// weekly payroll (Nómina → Semana). The forms stay here, next to the month view
+// that also uses them.
+export function TeacherTools({ onSaved }: { onSaved: () => void }) {
+  const month = todayLocal().slice(0, 7);
+  const t = useLoad<{ teachers: Teacher[]; tiers: Tier[]; accounts: string[] }>(`/admin/finance/teachers?month=${month}`);
+  const [modal, setModal] = useState<null | "class" | "teacher" | "tiers">(null);
+  const active = (t.data?.teachers ?? []).filter((x) => x.active);
+  const saved = () => { t.reload(); onSaved(); };
+  return (
+    <>
+      <div className="head-actions section-actions">
+        <button className="primary" onClick={() => setModal("class")} disabled={!active.length}>Registrar clase</button>
+        <button className="ghost small" onClick={() => setModal("teacher")} disabled={!t.data}>Agregar maestra</button>
+        <button className="ghost small" onClick={() => setModal("tiers")} disabled={!t.data}>Tarifa por asistencia</button>
+      </div>
+      {t.data && modal === "class" ? <ClassForm month={month} teachers={active} tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={saved} /> : null}
+      {t.data && modal === "teacher" ? <TeacherForm tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={() => { setModal(null); saved(); }} /> : null}
+      {t.data && modal === "tiers" ? <TiersForm tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={() => { setModal(null); saved(); }} /> : null}
     </>
   );
 }

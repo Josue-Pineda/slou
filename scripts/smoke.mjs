@@ -658,23 +658,21 @@ await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [{ ...in
 const in_cards = (await staff("GET", "/staff/insights")).body?.cards ?? [];
 const in_card = (key) => in_cards.find((c) => c.key === key);
 const in_has = (key, who) => in_card(key)?.people?.find((p) => p.name === `${who} I${run}`);
-check("home shows only the essential client cards", in_cards.every((c) => ["ft_month", "ft_lost", "renew", "phones", "phone_check", "import"].includes(c.key)), in_cards.map((c) => c.key));
+check("home shows only the essential client cards", in_cards.every((c) => ["ft_month", "renew", "phones", "phone_check", "import"].includes(c.key)), in_cards.map((c) => c.key));
 check("bought First Time this month, with how many classes she used", /1 de 2 clases/.test(in_has("ft_month", "FTN")?.note ?? "") && !/volvió/.test(in_has("ft_month", "FTN").note), in_card("ft_month"));
 if (fu_fd(12).slice(0, 7) === todayIso.slice(0, 7)) check("this month's buyer who came back is marked", /volvió a comprar/.test(in_has("ft_month", "FTV")?.note ?? ""), in_has("ft_month", "FTV"));
-const in_lost = in_has("ft_lost", "FT");
-check("finished First Time and did not buy again, with a WhatsApp suggestion", in_lost && /última clase/.test(in_lost.note) && /First Time/.test(in_lost.text) && in_lost.triggerKey?.startsWith("promo:firsttime:"), in_card("ft_lost"));
-check("came back with a membership after First Time: not in 'no volvió', and no follow-up message", !in_has("ft_lost", "FTV")
-  && !((await staff("GET", "/staff/messages/queue")).body?.items ?? []).some((i) => i.lastName === `I${run}` && i.firstName === "FTV"));
-check("still using her First Time: not in 'no volvió'", !in_has("ft_lost", "FTN"));
+check("Inicio no longer lists who did not buy again after First Time (it is a chart in Estadísticas)", !in_card("ft_lost"), in_cards.map((c) => c.key));
+check("came back with a membership after First Time: no follow-up message", !((await staff("GET", "/staff/messages/queue")).body?.items ?? []).some((i) => i.lastName === `I${run}` && i.firstName === "FTV"));
 check("no 'import from Fitune' card when there is recent attendance", !in_card("import"));
 await admin("POST", "/admin/fitune/import", { kind: "packs", rows: [{ email: in_mail("Ren"), name: `Ren I${run}`, membership: "4 Clases", purchasedOn: fu_fd(20), expiresOn: fu_fd(-3), frequency: "1 mes" }], commit: true });
 await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [3, 6, 9].map((d) => ({ ...in_v("Ren", d), payment: "4 Clases" })), commit: true });
 const in_ren = ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "renew")?.people?.find((p) => p.name === `Ren I${run}`);
 check("renewal: one class left of her 4 and it expires soon, with a WhatsApp offer", /queda 1 clase/.test(in_ren?.note ?? "") && in_ren.triggerKey?.startsWith("promo:renew:") && /renovarlo/.test(in_ren.text), in_ren);
-const in_skip = await staff("POST", "/staff/messages/log", { userId: in_lost.id, triggerKey: in_lost.triggerKey, text: in_lost.text, status: "skipped" });
-check("after 'Omitir' she leaves the card", in_skip.status === 200 && !((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "ft_lost")?.people?.some((p) => p.id === in_lost.id), in_skip.body);
+const in_inRenew = async () => ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "renew")?.people?.some((p) => p.id === in_ren.id);
+const in_skip = await staff("POST", "/staff/messages/log", { userId: in_ren.id, triggerKey: in_ren.triggerKey, text: in_ren.text, status: "skipped" });
+check("after 'Omitir' she leaves the card", in_skip.status === 200 && !(await in_inRenew()), in_skip.body);
 await staff("POST", `/staff/messages/${in_skip.body.id}/void`);
-check("'Deshacer' brings her back", ((await staff("GET", "/staff/insights")).body?.cards ?? []).find((c) => c.key === "ft_lost")?.people?.some((p) => p.id === in_lost.id));
+check("'Deshacer' brings her back", await in_inRenew());
 
 // ---------- class packages sold at the counter ----------
 const pk = await staff("POST", "/staff/catalog", { name: `8 Clases ${run}`, category: "other", priceCents: 120000, package: { credits: 8, days: 30 } });
@@ -734,6 +732,9 @@ check("a name is required", (await staff("PATCH", "/staff/me", { firstName: "" }
 check("reception cannot see retention", (await staff("GET", "/admin/stats/retention")).status === 403);
 const ret = await admin("GET", "/admin/stats/retention");
 check("retention: 6 months, the current one marked partial, list of who stopped coming", ret.status === 200 && ret.body.months.length === 6 && ret.body.months[5].partial && ret.body.months.every((m) => m.active >= m.stayed && m.firstTime >= m.converted) && Array.isArray(ret.body.lost), ret.body);
+// The First Time chart in Estadísticas → Clases: "FT" bought it and did not come back, "FTV" did.
+const ret_ft = ret.body.months.reduce((a, m) => ({ ft: a.ft + m.firstTime, conv: a.conv + m.converted }), { ft: 0, conv: 0 });
+check("First Time chart: counts who bought again and who did not", ret_ft.ft > ret_ft.conv && ret_ft.conv >= 1, ret_ft);
 
 const evil = await staff("POST", "/staff/sales", { saleId: id(), items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" }, { Origin: "https://evil.example" });
 check("cross-origin POST blocked", evil.status === 403 && evil.body?.error === "bad_origin", evil);

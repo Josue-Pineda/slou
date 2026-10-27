@@ -731,3 +731,39 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .quick-tile { flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px; min-height: 92px; padding: 14px; min-width: 0;
   font-size: 15px; line-height: 1.2; overflow-wrap: anywhere; hyphens: auto; }
 .quick-tile span { font-size: 24px; }
+
+/* ================= floating quick actions (bottom left, every work screen) ================= */
+.quick-fab { position: fixed; z-index: 24; left: calc(236px + clamp(16px, 2.5vw, 40px)); bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.fab-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 20px 0 16px; border-radius: 999px; border: 0;
+  background: var(--ink); color: var(--pass-mid); font: inherit; font-weight: 700; font-size: 16px; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 8px 24px rgb(40 35 19 / 28%); }
+.fab-btn > span:first-child { font-size: 26px; line-height: 1; width: 24px; text-align: center; }
+.fab-btn:hover { background: #3a3320; }
+.fab-btn:focus-visible { outline: 3px solid var(--brand-primary); outline-offset: 3px; }
+.quick-pop { width: min(280px, calc(100vw - 32px)); max-height: calc(100dvh - 120px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 16px 40px rgb(40 35 19 / 20%);
+  padding: 8px; display: flex; flex-direction: column; gap: 2px; transform-origin: bottom left; animation: quick-in 0.14s ease-out; }
+.quick-item { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px; border-radius: 12px; color: var(--ink); font-weight: 600; text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+.quick-item span { font-size: 20px; width: 26px; text-align: center; flex: none; }
+.quick-item:hover, .quick-item:focus-visible { background: rgb(183 158 129 / 16%); }
+.quick-item.main { font-weight: 700; }
+.quick-item[aria-current="page"] { background: var(--pass-mid); }
+@keyframes quick-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .quick-pop { animation: none; } }
+/* Room at the end of every page so the button never covers the last control (e.g. "Cobrar"). */
+.work:has(.quick-fab) { padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 1023px) {
+  .quick-fab { left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 480px) {
+  .fab-btn { min-height: 52px; padding: 0 16px 0 12px; font-size: 15px; }
+}
+/* Toasts sit above the floating button. */
+.toasts { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+/* Client cards on a phone: the action (phone field, WhatsApp) wraps under the name instead of pushing the card wider. */
+.insight { min-width: 0; }
+.insight-people li { flex-wrap: wrap; }
+.insight-actions { flex-wrap: wrap; }
+/* Six bars fit any width: the First Time chart shrinks instead of scrolling. */
+.ft-chart .chart { min-width: 0; }
