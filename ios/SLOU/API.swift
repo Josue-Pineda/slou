@@ -58,6 +58,9 @@ struct APIError: LocalizedError {
         "too_many_comments": "Vas muy rápido. Intenta comentar en un rato.",
         "invalid_comment": "Escribe un comentario de hasta 500 caracteres.",
         "cannot_change": "Esa reserva ya no se puede cambiar.",
+        "invalid_image": "Esa imagen no se pudo leer. Prueba con otra foto.",
+        "image_too_large": "La foto es muy pesada. Prueba con otra.",
+        "too_many_images": "Máximo 4 fotos por publicación.",
         "offline": "Sin conexión. Revisa tu internet.",
     ]
 }
@@ -91,6 +94,22 @@ actor API {
     @discardableResult
     func delete(_ path: String) async throws -> Empty {
         try await send(path, method: "DELETE", body: Optional<[String: String]>.none)
+    }
+
+    /// Sends raw bytes (a photo) and decodes the JSON answer.
+    func upload<T: Decodable>(_ path: String, data: Data, mime: String, as: T.Type) async throws -> T {
+        var request = URLRequest(url: URL(string: "api" + path, relativeTo: APIConfig.base)!.absoluteURL)
+        request.httpMethod = "POST"
+        request.setValue(mime, forHTTPHeaderField: "Content-Type")
+        request.setValue(APIConfig.base.absoluteString, forHTTPHeaderField: "Origin")
+        request.httpBody = data
+        let (body, response): (Data, URLResponse)
+        do { (body, response) = try await session.data(for: request) } catch { throw APIError(status: 0, code: "offline") }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw APIError(status: status, code: (try? decoder.decode([String: String].self, from: body))?["error"] ?? "http_\(status)")
+        }
+        return try decoder.decode(T.self, from: body)
     }
 
     struct Empty: Decodable {}

@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 // Comunidad: the studio's posts, with likes and comments from clients. Staff
@@ -13,6 +14,7 @@ struct Post: Decodable, Identifiable {
     var likes: Int
     var comments: Int?
     var liked: Bool
+    var images: [String]?
 }
 struct PostList: Decodable { let posts: [Post] }
 
@@ -99,7 +101,8 @@ struct PostCard: View {
                 Text(When.ago(post.createdAt)).font(.caption).foregroundStyle(Color.muted)
             }
             if let t = post.title { Text(t).font(.title3.weight(.semibold)).foregroundStyle(Color.ink).multilineTextAlignment(.leading) }
-            Text(post.body).foregroundStyle(Color.bodyText).lineLimit(5).multilineTextAlignment(.leading)
+            if !post.body.isEmpty { Text(post.body).foregroundStyle(Color.bodyText).lineLimit(5).multilineTextAlignment(.leading) }
+            PostPhotos(ids: post.images ?? [], height: 220)
             HStack(spacing: 18) {
                 LikeButton(post: $post)
                 Label("\(post.comments ?? 0)", systemImage: "bubble.right").foregroundStyle(Color.muted)
@@ -149,7 +152,8 @@ struct PostView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(When.ago(t.wrappedValue.post.createdAt)).font(.caption).foregroundStyle(Color.muted)
                         if let title = t.wrappedValue.post.title { Text(title).font(.title2.weight(.bold)).foregroundStyle(Color.ink) }
-                        Text(t.wrappedValue.post.body).foregroundStyle(Color.bodyText)
+                        if !t.wrappedValue.post.body.isEmpty { Text(t.wrappedValue.post.body).foregroundStyle(Color.bodyText) }
+                        PostPhotos(ids: t.wrappedValue.post.images ?? [], height: 320)
                         LikeButton(post: t.post).font(.body)
                     }
                     Divider()
@@ -265,34 +269,120 @@ struct ComposePost: View {
     @State private var title = ""
     @State private var text = ""
     @State private var pinned = false
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var photos: [UIImage] = []
+    @State private var busy = false
     @State private var error: String?
 
-    private struct PostBody: Encodable { let title: String; let body: String; let pinned: Bool }
+    private struct PostBody: Encodable { let title: String; let body: String; let pinned: Bool; let imageIds: [String] }
+    private struct Uploaded: Decodable { let id: String }
 
     var body: some View {
         Form {
             Section { TextField("Título (opcional)", text: $title) }
             Section("Mensaje") { TextField("Horarios, tips, eventos, logros de la comunidad…", text: $text, axis: .vertical).lineLimit(6...14) }
+            Section("Fotos (hasta 4)") {
+                if !photos.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(photos.indices, id: \.self) { i in
+                                Image(uiImage: photos[i]).resizable().scaledToFill().frame(width: 84, height: 84)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(alignment: .topTrailing) {
+                                        Button { photos.remove(at: i); if i < picked.count { picked.remove(at: i) } } label: {
+                                            Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
+                                        }
+                                        .padding(4)
+                                    }
+                            }
+                        }
+                    }
+                }
+                PhotosPicker(selection: $picked, maxSelectionCount: 4, matching: .images) {
+                    Label(photos.isEmpty ? "Agregar fotos" : "Cambiar fotos", systemImage: "photo.on.rectangle")
+                }
+            }
             Section { Toggle("Fijar arriba", isOn: $pinned) }
             if let error { Section { Text(error).foregroundStyle(Color.danger) } }
         }
         .scrollContentBackground(.hidden).background(Color.page)
+        .onChange(of: picked) { _, items in Task { await load(items) } }
         .navigationTitle("Nueva publicación")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Publicar") {
-                    Task {
-                        do {
-                            try await API.shared.post("/community/posts", body: PostBody(title: title, body: text, pinned: pinned))
-                            await onDone(); dismiss()
-                        } catch { self.error = error.localizedDescription }
-                    }
-                }
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button(busy ? "Publicando…" : "Publicar") { Task { await publish() } }
+                    .disabled(busy || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photos.isEmpty))
             }
         }
+    }
+}
+
+extension ComposePost {
+    private func load(_ items: [PhotosPickerItem]) async {
+        var images: [UIImage] = []
+        for item in items {
+            if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { images.append(image) }
+        }
+        photos = images
+    }
+
+    // Photos go up first (shrunk to 1600 px, JPEG), then the post that carries them.
+    private func publish() async {
+        busy = true; error = nil
+        do {
+            var ids: [String] = []
+            for image in photos {
+                let small = image.shrunk(to: 1600)
+                guard let jpeg = small.jpegData(compressionQuality: 0.78) else { continue }
+                let path = "/community/images?w=\(Int(small.size.width * small.scale))&h=\(Int(small.size.height * small.scale))"
+                ids.append(try await API.shared.upload(path, data: jpeg, mime: "image/jpeg", as: Uploaded.self).id)
+            }
+            try await API.shared.post("/community/posts", body: PostBody(title: title, body: text, pinned: pinned, imageIds: ids))
+            await onDone()
+            dismiss()
+        } catch { self.error = error.localizedDescription }
+        busy = false
+    }
+}
+
+extension UIImage {
+    /// The same photo with its longest side at most `side` points (scale 1), upright.
+    func shrunk(to side: CGFloat) -> UIImage {
+        let ratio = min(1, side / max(size.width, size.height))
+        let target = CGSize(width: (size.width * ratio).rounded(), height: (size.height * ratio).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
+    }
+}
+
+/// A post's photos: one fills the width; several page sideways.
+struct PostPhotos: View {
+    let ids: [String]
+    let height: CGFloat
+
+    var body: some View {
+        if ids.count == 1 { photo(ids[0]) }
+        else if !ids.isEmpty {
+            TabView { ForEach(ids, id: \.self) { photo($0).padding(.horizontal, 1) } }
+                .tabViewStyle(.page(indexDisplayMode: .always))
+                .frame(height: height)
+        }
+    }
+
+    private func photo(_ id: String) -> some View {
+        AsyncImage(url: URL(string: "api/community/images/\(id)", relativeTo: APIConfig.base)?.absoluteURL) { phase in
+            switch phase {
+            case .success(let image): image.resizable().scaledToFill()
+            case .failure: Color.passMid.overlay(Image(systemName: "photo").foregroundStyle(Color.muted))
+            default: Color.passMid.overlay(ProgressView())
+            }
+        }
+        .frame(maxWidth: .infinity).frame(height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityLabel("Foto de la publicación")
     }
 }
 

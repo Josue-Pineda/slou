@@ -5,6 +5,7 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var latest: Post?
+    @State private var stats: MyStats?
 
     var body: some View {
         NavigationStack {
@@ -16,6 +17,8 @@ struct HomeView: View {
                     }
 
                     NextClassCard()
+
+                    if let stats { StreakCard(stats: stats) }
 
                     HStack(spacing: 12) {
                         QuickAction(title: "Reservar", icon: "calendar.badge.plus") { model.tab = "reservar"; model.showMine = false }
@@ -39,6 +42,8 @@ struct HomeView: View {
                             Link("Ver paquetes", destination: APIConfig.base.appending(path: "sitio/comprar")).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
                         }
                     }
+
+                    if let stats { StatsGrid(stats: stats) }
 
                     if let card = model.me?.card {
                         Panel {
@@ -64,6 +69,7 @@ struct HomeView: View {
             }
             .background(Color.page)
             .refreshable { await model.refresh(); await loadLatest() }
+            .task(id: model.schedule?.bookings.count) { stats = try? await API.shared.get("/me/stats", as: MyStats.self) }
             .toolbar { ToolbarItem(placement: .principal) { Logo(height: 20) } }
             .navigationBarTitleDisplayMode(.inline)
             .task { await loadLatest() }

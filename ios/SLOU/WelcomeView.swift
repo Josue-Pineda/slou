@@ -120,7 +120,7 @@ struct RecoverView: View {
                 QRScanner { code in Task { await claim(code) } }
                     .frame(height: 300).clipShape(RoundedRectangle(cornerRadius: 20))
             }
-            TextField("Liga o código", text: $pasted).textFieldStyle(.roundedBorder).textInputAutocapitalization(.never)
+            TextField("Liga o código", text: $pasted).textFieldStyle(.roundedBorder).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button(busy ? "Entrando…" : "Entrar") { Task { await claim(pasted) } }
                 .buttonStyle(PrimaryButtonStyle()).disabled(pasted.isEmpty || busy)
             if let error { Text(error).foregroundStyle(Color.danger) }
