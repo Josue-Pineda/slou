@@ -1,0 +1,133 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, errorText } from "./api";
+import { Loading } from "./ui";
+import { Roster } from "./Roster";
+
+// The week at a glance, like Fitune's calendar: one column per day, one block
+// per class, and each reformer painted by how its booking pays (package,
+// Fitpass, TotalPass, Wellhub, courtesy). Tapping a class opens its list; the
+// day's header opens that day to record attendance.
+
+interface Booking { id: string; userId: string; bed: number | null; via: string; status: string; source: string; name: string }
+interface AgendaClass { date: string; time: string; name: string; teacher: string; client: string | null; started: boolean; bookings: Booking[] }
+interface Agenda { from: string; to: string; beds: number; today: string; classes: AgendaClass[] }
+
+// Same colors as the iOS agenda (ios/SLOU/StaffModels.swift).
+export const PLATFORMS: { via: string; label: string; color: string }[] = [
+  { via: "package", label: "Paquete SLOU", color: "#b79e81" },
+  { via: "fitpass", label: "Fitpass", color: "#3f6fb5" },
+  { via: "totalpass", label: "TotalPass", color: "#2e8b6f" },
+  { via: "wellhub", label: "Wellhub", color: "#d2553f" },
+  { via: "courtesy", label: "Cortesía", color: "#8c8577" },
+];
+const COLOR = Object.fromEntries(PLATFORMS.map((p) => [p.via, p.color]));
+const LABEL = Object.fromEntries(PLATFORMS.map((p) => [p.via, p.label]));
+
+const shiftDay = (d: string, by: number) => new Date(Date.parse(`${d}T12:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
+const mondayOf = (d: string) => shiftDay(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
+const localToday = () => new Date().toLocaleDateString("en-CA");
+const hhmm = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}:${t.slice(3, 5)} ${h < 12 ? "am" : "pm"}`; };
+const weekday = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short" }).replace(".", "");
+const dayNum = (d: string) => Number(d.slice(8));
+const range = (from: string) => {
+  const to = shiftDay(from, 6);
+  const f = (d: string, month: boolean) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", month ? { day: "numeric", month: "short" } : { day: "numeric" }).replace(".", "");
+  return from.slice(5, 7) === to.slice(5, 7) ? `${f(from, false)} – ${f(to, true)}` : `${f(from, true)} – ${f(to, true)}`;
+};
+
+// Beds in order; bookings without a bed fill the free ones so the count reads right.
+function bedsOf(k: AgendaClass, beds: number) {
+  const seated = k.bookings.filter((b) => b.status !== "waitlist");
+  const map: (Booking | null)[] = Array.from({ length: beds }, (_, i) => seated.find((b) => b.bed === i + 1) ?? null);
+  for (const b of seated.filter((x) => x.bed == null || x.bed > beds)) {
+    const free = map.indexOf(null);
+    if (free >= 0) map[free] = b;
+  }
+  return map;
+}
+
+export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void }) {
+  const [from, setFrom] = useState(() => mondayOf(localToday()));
+  const [week, setWeek] = useState<Agenda | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ date: string; time: string } | null>(null);
+
+  const load = useCallback(() => {
+    setError(null);
+    api<Agenda>(`/staff/bookings/agenda?from=${from}&to=${shiftDay(from, 6)}`).then(setWeek).catch((e) => setError(errorText(e)));
+  }, [from]);
+  useEffect(load, [load]);
+
+  const days = Array.from({ length: 7 }, (_, i) => shiftDay(from, i));
+  const today = week?.today ?? localToday();
+  const shown = week && week.from === from ? week : null;
+  const totals = shown ? shown.classes.reduce((t, k) => { const n = bedsOf(k, shown.beds).filter(Boolean).length; return { taken: t.taken + n, seats: t.seats + shown.beds }; }, { taken: 0, seats: 0 }) : null;
+
+  return (
+    <section className="week-cal" aria-label="Calendario de la semana">
+      <div className="week-head">
+        <div className="day-pick">
+          <button className="icon-btn" aria-label="Semana anterior" onClick={() => setFrom(shiftDay(from, -7))}>‹</button>
+          <strong>{range(from)}</strong>
+          <button className="icon-btn" aria-label="Semana siguiente" onClick={() => setFrom(shiftDay(from, 7))}>›</button>
+          {from !== mondayOf(today) ? <button className="link small" onClick={() => setFrom(mondayOf(today))}>Hoy</button> : null}
+        </div>
+        {totals && totals.seats ? <p className="muted">{totals.taken} de {totals.seats} lugares reservados</p> : null}
+      </div>
+      <ul className="platform-legend" aria-label="Plataformas">
+        {PLATFORMS.map((p) => <li key={p.via}><i style={{ background: p.color }} />{p.label}</li>)}
+        <li><i className="free" />Libre</li>
+      </ul>
+      {error ? <p className="error">{error}</p> : null}
+      {!shown && !error ? <Loading /> : null}
+
+      {shown ? (
+        <div className="week-scroll">
+          <div className="week-grid" style={{ gridTemplateColumns: `repeat(7, minmax(132px, 1fr))` }}>
+            {days.map((d) => {
+              const classes = shown.classes.filter((k) => k.date === d);
+              return (
+                <div key={d} className={d === today ? "week-day is-today" : d < today ? "week-day is-past" : "week-day"}>
+                  <button className="week-day-head" onClick={() => onOpenDay(d)} title="Abrir el día para registrar asistencia" aria-label={`${weekday(d)} ${dayNum(d)}: registrar asistencia`}>
+                    <span className="tag">{weekday(d)}</span>
+                    <strong>{dayNum(d)}</strong>
+                  </button>
+                  {classes.length === 0 ? <p className="muted week-none">Sin clases</p> : null}
+                  {classes.map((k, n) => {
+                    const map = bedsOf(k, shown.beds);
+                    const taken = map.filter(Boolean).length;
+                    const waitlist = k.bookings.filter((b) => b.status === "waitlist").length;
+                    const full = taken >= shown.beds;
+                    return (
+                      <button
+                        key={`${k.time}-${n}`}
+                        className={`week-class${k.started ? " is-started" : ""}${full ? " is-full" : ""}`}
+                        onClick={() => setOpen({ date: d, time: k.time })}
+                        aria-label={`${hhmm(k.time)}, ${k.teacher}: ${taken} de ${shown.beds} reservadas${waitlist ? `, ${waitlist} en espera` : ""}`}
+                      >
+                        <span className="week-class-top">
+                          <strong>{hhmm(k.time)}</strong>
+                          <span className={full ? "week-count full" : "week-count"}>{taken}/{shown.beds}</span>
+                        </span>
+                        <span className="week-teacher">{k.teacher}{k.client ? ` · ${k.client}` : ""}</span>
+                        <span className="week-beds" aria-hidden>
+                          {map.map((b, i) => (
+                            <i key={i} className={b ? (b.status === "attended" ? "in" : b.status === "no_show" ? "no" : "") : "free"}
+                              style={b ? { background: COLOR[b.via] ?? COLOR.package } : undefined}
+                              title={b ? `Cama ${i + 1}: ${b.name || "Clienta"} · ${LABEL[b.via] ?? b.via}` : `Cama ${i + 1}: libre`} />
+                          ))}
+                        </span>
+                        {waitlist ? <span className="week-wait">{waitlist} en espera</span> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+      {open ? <Roster date={open.date} time={open.time} onClose={() => setOpen(null)} onChange={load} /> : null}
+    </section>
+  );
+}

@@ -844,3 +844,35 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .code-form .seg { align-self: center; }
 .code-input { font-family: var(--mono); font-size: 28px; letter-spacing: 0.4em; text-align: center; }
 .apple-btn { width: 300px; max-width: 100%; align-self: center; min-height: 44px; border-radius: 999px; background: #000; color: #fff; font-weight: 600; border: 0; }
+
+/* Week calendar (Clases y reservas): Fitune-like grid, beds colored by platform. */
+.week-cal { display: grid; gap: 12px; }
+.week-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.week-head .muted { margin: 0; }
+.platform-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; margin: 0; padding: 0; font-size: 13px; color: var(--text); }
+.platform-legend li { display: flex; align-items: center; gap: 6px; }
+.platform-legend i, .week-beds i { display: block; width: 12px; height: 12px; border-radius: 4px; }
+.platform-legend i.free, .week-beds i.free { background: transparent; border: 1.5px dashed rgb(42 33 25 / 30%); }
+.week-scroll { overflow-x: auto; margin: 0 -4px; padding: 0 4px 6px; -webkit-overflow-scrolling: touch; }
+.week-grid { display: grid; gap: 8px; min-width: 940px; align-items: start; }
+.week-day { display: grid; gap: 8px; align-content: start; background: rgb(255 255 255 / 45%); border: 1px solid var(--line); border-radius: 18px; padding: 8px; min-height: 160px; }
+.week-day.is-today { border: 2px solid var(--ink); padding: 7px; }
+.week-day.is-past { opacity: 0.72; }
+.week-day-head { display: flex; align-items: baseline; justify-content: space-between; background: transparent; padding: 4px 6px; border-radius: 10px; }
+.week-day-head:hover { background: var(--pass-top); }
+.week-day-head strong { font-size: 20px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.week-none { margin: 4px 6px; font-size: 13px; }
+.week-class { display: grid; gap: 6px; text-align: left; background: var(--surface, #fffdfa); border: 1px solid var(--line); border-radius: 14px; padding: 9px 10px; box-shadow: 0 1px 2px rgb(0 0 0 / 4%); }
+.week-class:hover { border-color: var(--ink); }
+.week-class.is-started { background: var(--pass-mid); }
+.week-class-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.week-class-top strong { color: var(--ink); font-size: 14.5px; white-space: nowrap; }
+.week-count { flex: none; font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: var(--ink); background: var(--pass-top); border-radius: 999px; padding: 2px 8px; }
+.week-count.full { background: var(--ink); color: var(--pass-mid); }
+.week-teacher { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.week-beds { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.week-beds i { width: auto; height: 14px; }
+.week-beds i.in { box-shadow: inset 0 0 0 2px var(--ink); }
+.week-beds i.no { opacity: 0.35; }
+.week-wait { font-size: 12px; font-weight: 600; color: var(--cup-dark); }
+@media (max-width: 560px) { .week-grid { min-width: 820px; } .week-class { padding: 8px; } }

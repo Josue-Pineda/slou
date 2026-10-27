@@ -2,8 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText, type User } from "./api";
 import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 import { Roster } from "./Roster";
+import { WeekCalendar } from "./WeekCalendar";
 
-// Reception's view of the day: the weekly timetable (plus extras added for
+// "Clases y reservas" opens on the week calendar (WeekCalendar.tsx: every
+// class with its beds colored by platform, like Fitune). "Registrar" is
+// reception's view of one day: the weekly timetable (plus extras added for
 // that day) turned into a grid of classes. Tapping how many people came (0–6,
 // one per reformer) records the class with "Deshacer" in the toast. Teacher
 // changes for upcoming classes are kept until "Guardar cambios". Pay never shows here.
@@ -32,7 +35,8 @@ const nowHHMM = () => new Date().toTimeString().slice(0, 5);
 export default function Classes({ user, onLogout }: { user: User; onLogout: () => void }) {
   const toast = useToast();
   const isAdmin = user.role === "admin";
-  const [date, setDate] = useState<string | null>(null);
+  const [view, setView] = useState<"week" | "day">(() => (new URLSearchParams(location.search).get("vista") === "dia" ? "day" : "week"));
+  const [date, setDate] = useState<string | null>(() => new URLSearchParams(location.search).get("fecha"));
   const [day, setDay] = useState<Day | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -52,7 +56,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
         .then((r) => setBeds(Object.fromEntries(r.classes.map((k) => [k.time, { taken: k.takenBeds.length, waitlist: k.waitlist, checkedIn: k.checkedIn }])))).catch(() => setBeds({}));
     }).catch((e) => setError(errorText(e)));
   }, [date]);
-  useEffect(load, [load]);
+  useEffect(() => { if (view === "day") load(); }, [load, view]);
 
   const pending = day ? day.slots.filter((s) => s.slotId && !s.classId && sub[s.slotId] && sub[s.slotId] !== s.teacherId) : [];
   // Leaving with unsaved teacher changes asks first.
@@ -62,6 +66,14 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [pending.length]);
+
+  const showView = (v: "week" | "day", on?: string) => {
+    if (v === "week" && pending.length && !confirm("Hay cambios de maestra sin guardar. ¿Salir sin guardarlos?")) return;
+    if (v === "week") setSub({});
+    if (on) setDate(on);
+    setView(v);
+    history.replaceState(null, "", v === "week" ? location.pathname : `?vista=dia${on ?? date ? `&fecha=${on ?? date}` : ""}`);
+  };
 
   const changeDay = (to: string) => {
     if (pending.length && !confirm("Hay cambios de maestra sin guardar. ¿Salir sin guardarlos?")) return;
@@ -132,9 +144,17 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
       <WorkBar title={isAdmin ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(isAdmin)} onLogout={onLogout} />
       <div className="page-head">
         <div>
-          <h1>Clases</h1>
-          {day && total ? <p className="muted">{recorded} de {total} registradas</p> : null}
+          <h1>Clases y reservas</h1>
+          {view === "day" && day && total ? <p className="muted">{recorded} de {total} registradas</p> : null}
         </div>
+        <div className="seg compact" role="radiogroup" aria-label="Vista">
+          <button role="radio" aria-checked={view === "week"} className={view === "week" ? "on" : ""} onClick={() => showView("week")}>Calendario</button>
+          <button role="radio" aria-checked={view === "day"} className={view === "day" ? "on" : ""} onClick={() => showView("day")}>Registrar</button>
+        </div>
+      </div>
+      {view === "week" ? <WeekCalendar onOpenDay={(d) => showView("day", d)} /> : null}
+      {view === "day" ? <>
+      <div className="page-head">
         <div className="day-pick">
           <button className="icon-btn" aria-label="Día anterior" onClick={() => date && changeDay(shiftDay(date, -1))}>‹</button>
           <strong>{day ? dayTitle(day.date, day.today) : "…"}</strong>
@@ -236,6 +256,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
         </div>
       ) : null}
 
+      </> : null}
       {extra && day ? <ExtraModal date={day.date} today={day.today} beds={day.beds} teachers={day.teachers} onClose={() => setExtra(false)} onSaved={() => { setExtra(false); load(); }} /> : null}
     </main>
   );
