@@ -12,10 +12,11 @@ export const SESSION_DAYS = { customer: 365, staff: 30 } as const;
 // Cached per isolate; jose refreshes the keys when Google rotates them.
 const googleKeys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
 
-export async function verifyGoogleCredential(credential: string, clientId: string) {
+// clientIds: the web client and, when set, the iOS app's client (its own OAuth client in Google Cloud).
+export async function verifyGoogleCredential(credential: string, clientIds: string[]) {
   const { payload } = await jwtVerify(credential, googleKeys, {
     issuer: ["https://accounts.google.com", "accounts.google.com"],
-    audience: clientId,
+    audience: clientIds,
   });
   if (!payload.sub || typeof payload.email !== "string" || payload.email_verified !== true) {
     throw new Error("Google account without a verified email");

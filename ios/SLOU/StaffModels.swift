@@ -1,0 +1,126 @@
+import Foundation
+
+// Reception and admin data, shaped like the API's answers (worker/). The
+// rules (stamps, rewards, stock, who may do what) stay on the server.
+
+struct Member: Decodable, Identifiable, Equatable {
+    let id: String
+    let publicId: String
+    let name: String?
+    let email: String?
+    let phoneLast4: String?
+    let card: LoyaltyCard
+    var displayName: String { name ?? email ?? "Clienta" }
+}
+
+struct MemberEnvelope: Decodable { let member: Member }
+struct MemberList: Decodable { let members: [Member] }
+
+struct Product: Decodable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let category: String
+    let group: String?
+    let priceCents: Int
+    let earnsStamp: Bool
+    let trackStock: Bool
+    let active: Bool
+    let stock: Int?
+}
+struct ProductList: Decodable { let products: [Product] }
+
+struct SaleItemView: Decodable { let name: String; let qty: Int; let isReward: Bool? }
+struct SaleRecord: Decodable { let id: String; let paymentMethod: String; let totalCents: Int; let items: [SaleItemView] }
+struct SaleResult: Decodable { let sale: SaleRecord; let member: Member?; let stampsAdded: Int? }
+
+struct DayClasses: Decodable {
+    struct Slot: Decodable, Identifiable {
+        let slotId: String?
+        let planId: String?
+        let time: String
+        let teacherId: String?
+        let teacher: String?
+        let client: String?
+        let classId: String?
+        let people: Int?
+        let cancelled: Int?
+        let taughtBy: String?
+        var id: String { slotId ?? planId ?? time }
+        var recorded: Bool { classId != nil && cancelled != 1 }
+    }
+    let date: String
+    let today: String
+    let beds: Int
+    let slots: [Slot]
+}
+
+struct Roster: Decodable {
+    struct Klass: Decodable { let date: String; let time: String; let name: String; let teacher: String? }
+    struct Row: Decodable, Identifiable {
+        let id: String
+        let userId: String
+        let bed: Int?
+        let via: String?
+        let status: String
+        let source: String?
+        let name: String
+        let phone: String?
+        let healthNotes: String?
+        let packageName: String?
+    }
+    let `class`: Klass
+    let beds: Int
+    let bookings: [Row]
+}
+
+struct CheckIn: Decodable { let time: String; let bed: Int? }
+
+struct StaffHome: Decodable {
+    struct Sales: Decodable { let sales: Int; let cents: Int }
+    struct Classes: Decodable { let scheduled: Int; let recorded: Int; let overdue: Int }
+    struct Alert: Decodable, Hashable { let tone: String; let text: String; let href: String?; let action: String? }
+    struct Finance: Decodable { let month: String; let income: Int; let expenses: Int; let result: Int; let owed: Int }
+    let today: String
+    let sales: Sales
+    let classes: Classes
+    let alerts: [Alert]
+    let finance: Finance?
+}
+
+struct Profile: Decodable {
+    struct Pack: Decodable, Identifiable { let id: String; let name: String; let credits: Int?; let left: Int?; let expiresOn: String?; let state: String }
+    struct Totals: Decodable { let attended: Int; let last30: Int; let noShow: Int; let nextBooking: String?; let spentCents: Int; let sales: Int }
+    struct SaleRow: Decodable, Identifiable { let id: String; let createdAt: String; let totalCents: Int; let method: String; let items: String }
+    struct Booking: Decodable, Identifiable { let id: String; let date: String; let time: String; let bed: Int?; let status: String }
+    let packages: [Pack]
+    let totals: Totals
+    let sales: [SaleRow]
+    let bookings: [Booking]?
+    let healthNotes: String?
+}
+
+struct Recovery: Decodable { let url: String; let expiresAt: String }
+
+enum Money {
+    /// "$1,250" — centavos only when there are any ("$22,480.80").
+    static func mxn(_ cents: Int) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .currency
+        f.locale = Locale(identifier: "es_MX")
+        f.currencySymbol = "$"
+        f.minimumFractionDigits = cents % 100 == 0 ? 0 : 2
+        f.maximumFractionDigits = f.minimumFractionDigits
+        return f.string(from: NSNumber(value: Double(cents) / 100)) ?? "$\(cents / 100)"
+    }
+}
+
+enum BookingStatus {
+    static let label: [String: String] = [
+        "booked": "Reservada", "attended": "Llegó", "no_show": "No llegó",
+        "cancelled": "Canceló", "late_cancel": "Canceló tarde", "waitlist": "Lista de espera",
+    ]
+}
+
+enum Plural {
+    static func people(_ n: Int) -> String { n == 1 ? "1 persona" : "\(n) personas" }
+}

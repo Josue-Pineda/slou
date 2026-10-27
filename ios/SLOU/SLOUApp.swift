@@ -11,7 +11,7 @@ struct SLOUApp: App {
                 switch model.phase {
                 case .loading: SplashView()
                 case .signedOut: WelcomeView()
-                case .signedIn: MainTabs()
+                case .signedIn: if model.isStaff { StaffTabs() } else { MainTabs() }
                 }
             }
             .environmentObject(model)

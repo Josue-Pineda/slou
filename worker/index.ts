@@ -94,6 +94,7 @@ app.get("/config", (c) =>
     // Installed app (home screen): sign in by redirect. Needs the redirect URI in the Google OAuth client.
     googleRedirect: c.env.GOOGLE_LOGIN_REDIRECT === "1",
     devLogin: devLoginEnabled(c),
+    googleIosClientId: c.env.GOOGLE_IOS_CLIENT_ID || null,
     stampsPerReward: STAMPS_PER_REWARD,
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? c.env.TURNSTILE_SITE_KEY : null,
     // How the iOS app signs up: no check, App Attest, or not at all (Turnstile on, App Attest not set up).
@@ -115,7 +116,7 @@ app.post("/auth/google", async (c) => {
   if (!credential) return c.json({ error: "missing_credential" }, 400);
   let profile;
   try {
-    profile = await verifyGoogleCredential(credential, c.env.GOOGLE_CLIENT_ID);
+    profile = await verifyGoogleCredential(credential, [c.env.GOOGLE_CLIENT_ID, c.env.GOOGLE_IOS_CLIENT_ID].filter((v): v is string => Boolean(v)));
   } catch {
     return c.json({ error: "invalid_credential" }, 401);
   }
@@ -132,7 +133,7 @@ app.post("/auth/google/redirect", async (c) => {
   if (!csrf || csrf !== getCookie(c, "g_csrf_token") || typeof form.credential !== "string") return c.redirect("/staff", 303);
   let profile;
   try {
-    profile = await verifyGoogleCredential(form.credential, c.env.GOOGLE_CLIENT_ID);
+    profile = await verifyGoogleCredential(form.credential, [c.env.GOOGLE_CLIENT_ID]);
   } catch {
     return c.redirect("/staff", 303);
   }

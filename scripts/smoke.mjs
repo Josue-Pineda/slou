@@ -831,6 +831,7 @@ check("the same token again is not a second phone", (await bkAna("POST", "/me/pu
 check("a test says when Apple's key is missing", (await bkAna("POST", "/me/push/test")).body?.apns === false);
 check("and she can turn it off", (await bkAna("POST", "/me/push/ios/off", { token: iosToken })).status === 200);
 check("the app may sign up with no check where Turnstile is off", cfg.body?.appSignup === "open", cfg.body);
+check("staff sign-in from the app waits for its Google iOS client", cfg.body?.googleIosClientId === null, cfg.body);
 check("no App Attest challenge while App Attest is not set up", (await anon("POST", "/attest/challenge")).status === 404);
 check("reminder hours are a booking rule", (await admin("PUT", "/admin/booking-settings", { reminderHours: 3 })).body?.reminderHours === 3);
 await admin("PUT", "/admin/booking-settings", { reminderHours: 2 });

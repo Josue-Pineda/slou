@@ -6,7 +6,7 @@ import VisionKit
 struct WelcomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var sheet: Sheet?
-    enum Sheet: String, Identifiable { case register, recover; var id: String { rawValue } }
+    enum Sheet: String, Identifiable { case register, recover, staff; var id: String { rawValue } }
 
     var body: some View {
         ZStack {
@@ -23,12 +23,20 @@ struct WelcomeView: View {
                         .buttonStyle(PrimaryButtonStyle(tint: .brand))
                     Link("Ver paquetes y horario", destination: APIConfig.base.appending(path: "sitio"))
                         .font(.subheadline).foregroundStyle(Color.bodyText).padding(.top, 4)
+                    Button("Soy del equipo SLOU") { sheet = .staff }
+                        .font(.footnote).foregroundStyle(Color.muted)
                 }
             }
             .padding(24)
         }
         .sheet(item: $sheet) { s in
-            NavigationStack { s == .register ? AnyView(RegisterView()) : AnyView(RecoverView()) }
+            NavigationStack {
+                switch s {
+                case .register: RegisterView()
+                case .recover: RecoverView()
+                case .staff: StaffLoginView()
+                }
+            }
                 .environmentObject(model)
         }
     }
@@ -65,7 +73,7 @@ struct RegisterView: View {
                 TextField("Nombre", text: $firstName).textContentType(.givenName)
                 TextField("Apellido", text: $lastName).textContentType(.familyName)
                 TextField("Teléfono (10 dígitos)", text: $phone).keyboardType(.phonePad).textContentType(.telephoneNumber)
-                TextField("Correo", text: $email).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never)
+                TextField("Correo", text: $email).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
             }
             Section {
                 Toggle(isOn: $privacy) {

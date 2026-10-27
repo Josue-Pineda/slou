@@ -41,6 +41,18 @@ struct APIError: LocalizedError {
         "bot_check_failed": "No pudimos verificar el registro. Regístrate en recepción.",
         "attest_unsupported": "Este dispositivo no puede verificar la app. Crea tu cuenta en recepción.",
         "attest_failed": "No pudimos verificar la app con Apple. Intenta de nuevo en un momento.",
+        "no_booking_now": "No tiene una clase reservada en este momento.",
+        "member_not_found": "No encontramos esa tarjeta.",
+        "not_staff": "Esa cuenta de Google no es del equipo SLOU.",
+        "invalid_credential": "Google no confirmó la cuenta. Intenta de nuevo.",
+        "google_failed": "No se pudo entrar con Google. Intenta de nuevo.",
+        "empty_sale": "Agrega al menos un producto.",
+        "payment_required": "Elige cómo pagó.",
+        "not_enough_stamps": "Ya no tiene smoothie gratis disponible.",
+        "reward_needs_customer": "Para canjear el gratis, escanea su tarjeta.",
+        "package_needs_customer": "Un paquete se vende a una clienta: escanea su tarjeta.",
+        "cannot_stamp_self": "No puedes venderte a ti misma con sellos.",
+        "forbidden": "Tu cuenta no tiene permiso para esto.",
         "offline": "Sin conexión. Revisa tu internet.",
     ]
 }
@@ -74,7 +86,8 @@ actor API {
     struct Empty: Decodable {}
 
     private func send<T: Decodable, B: Encodable>(_ path: String, method: String, body: B?) async throws -> T {
-        var request = URLRequest(url: APIConfig.base.appending(path: "api" + path))
+        // Resolved as a string so a query ("?date=…") stays a query.
+        var request = URLRequest(url: URL(string: "api" + path, relativeTo: APIConfig.base)!.absoluteURL)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         // The server only accepts writes from its own origin (CSRF guard for browsers).

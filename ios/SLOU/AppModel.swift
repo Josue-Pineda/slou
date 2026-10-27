@@ -15,7 +15,7 @@ final class AppModel: ObservableObject {
         do {
             me = try await API.shared.get("/me", as: Me.self)
             phase = .signedIn
-            await refreshSchedule()
+            if !isStaff { await refreshSchedule() }
         } catch let e as APIError where e.status == 401 || e.status == 403 {
             phase = .signedOut
         } catch {
@@ -41,6 +41,9 @@ final class AppModel: ObservableObject {
         me = nil; schedule = nil
         phase = .signedOut
     }
+
+    /// Reception and admins get the staff app; everyone else the client app.
+    var isStaff: Bool { me?.user.role == "staff" || me?.user.role == "admin" }
 
     /// The next class she has a bed in.
     var nextBooking: Schedule.Booking? {

@@ -2,6 +2,8 @@ export interface Env {
   DB: D1Database;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_LOGIN_REDIRECT?: string;
+  // The iOS app's OAuth client ("iOS" type, bundle mx.com.sloustudio.app): staff sign in from the app.
+  GOOGLE_IOS_CLIENT_ID?: string;
   ADMIN_EMAILS: string;
   STUDIO_NAME: string;
   DEV_LOGIN?: string;

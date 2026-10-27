@@ -42,6 +42,23 @@ xcodebuild ... -derivedDataPath /tmp/slou-build CODE_SIGN_IDENTITY=- CODE_SIGNIN
 xcrun simctl push booted mx.com.sloustudio.app payload.json   # {"aps":{"alert":{...}},"tab":"clases"}
 ```
 
+## Staff mode (reception and admins)
+
+The same app turns into the counter app when the signed-in account is staff or
+admin (`/me` role): **Escanear** (QR → stamps, check-in, sale, profile),
+**Hoy** (classes by day, roster with swipe check-in / no-show, record the class),
+**Venta** (products by section, free smoothie, card or cash; same `saleId`
+retry rule as the web), **Clientas** (search, profile, one-time recovery QR),
+and for admins **Resumen** (`/staff/home`: today, alerts, the month). Finance,
+payroll, catalog and imports stay on the web, linked from the account menu.
+
+Staff sign in with Google like on the web, through OAuth + PKCE in the system
+sheet (no SDK). It needs the app's own client: Google Cloud → Credentials →
+OAuth client ID → **iOS**, bundle `mx.com.sloustudio.app`; put its client ID in
+`GOOGLE_IOS_CLIENT_ID` (wrangler.jsonc `vars`). `/auth/google` accepts tokens for
+either client. Until then the app says staff access is not on yet. Debug builds
+against a server with dev login show "Entrar sin Google".
+
 ## Sign-up check (App Attest)
 
 The web blocks bots with Turnstile; the app can't run it, so it proves itself
@@ -73,3 +90,6 @@ still to be seen once the key is in.
    - `npx wrangler secret put APNS_KEY < AuthKey_<KEYID>.p8`
    - while testing builds installed from Xcode: `APPATTEST_DEVELOPMENT=1` (remove for the App Store)
 4. Privacy manifest and App Store privacy labels, then TestFlight.
+5. App Review: give a client account and a staff account. Guideline 4.8 may ask
+   for Sign in with Apple because staff use Google; the exemption covers apps that
+   require an account the business issues — say so in the review notes.

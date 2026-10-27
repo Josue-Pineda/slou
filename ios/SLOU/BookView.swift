@@ -62,7 +62,7 @@ struct ClassRow: View {
     let k: Schedule.Klass
     var body: some View {
         HStack(spacing: 14) {
-            Text(Fmt.time(k.time)).font(.system(.subheadline, design: .monospaced)).foregroundStyle(Color.muted).frame(width: 74, alignment: .leading)
+            Text(Fmt.time(k.time)).font(.system(.subheadline, design: .monospaced)).foregroundStyle(Color.muted).lineLimit(1).fixedSize().frame(minWidth: 74, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(k.name).font(.headline).foregroundStyle(Color.ink)
                 Text("con \(k.teacher)").font(.subheadline).foregroundStyle(Color.muted)
