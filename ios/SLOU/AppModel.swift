@@ -1,0 +1,53 @@
+import SwiftUI
+
+// Who is signed in and the data every tab shares. One place loads it so the
+// tabs stay in sync after a booking or a cancellation.
+@MainActor
+final class AppModel: ObservableObject {
+    enum Phase { case loading, signedOut, signedIn }
+
+    @Published var phase: Phase = .loading
+    @Published var me: Me?
+    @Published var schedule: Schedule?
+    @Published var error: String?
+
+    func start() async {
+        do {
+            me = try await API.shared.get("/me", as: Me.self)
+            phase = .signedIn
+            await refreshSchedule()
+        } catch let e as APIError where e.status == 401 || e.status == 403 {
+            phase = .signedOut
+        } catch {
+            self.error = error.localizedDescription
+            phase = me == nil ? .signedOut : .signedIn
+        }
+    }
+
+    func refresh() async {
+        if let fresh = try? await API.shared.get("/me", as: Me.self) { me = fresh }
+        await refreshSchedule()
+    }
+
+    func refreshSchedule() async {
+        do { schedule = try await API.shared.get("/me/schedule", as: Schedule.self) }
+        catch { self.error = error.localizedDescription }
+    }
+
+    func signOut() async {
+        _ = try? await API.shared.post("/auth/logout", body: Optional<[String: String]>.none)
+        await API.shared.clearSession()
+        me = nil; schedule = nil
+        phase = .signedOut
+    }
+
+    /// The next class she has a bed in.
+    var nextBooking: Schedule.Booking? {
+        schedule?.bookings.filter { $0.status == "booked" }.sorted { ($0.date, $0.time) < ($1.date, $1.time) }.first
+    }
+
+    /// The package her next booking would use: valid and with classes left.
+    var currentPack: Schedule.Pack? {
+        schedule?.packages.first { $0.left == nil || ($0.left ?? 0) > 0 }
+    }
+}
