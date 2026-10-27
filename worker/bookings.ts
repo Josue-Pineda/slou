@@ -388,6 +388,30 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
     return c.json({ classes: await calendar(c.env, from, to, null, false) });
   });
 
+  // The admin's agenda (iOS): every class of 1–7 days with who is in each bed
+  // and how she pays (package, Fitpass, TotalPass, Wellhub, courtesy), like Fitune's calendar.
+  app.get("/staff/bookings/agenda", staff, async (c) => {
+    const from = isDate(c.req.query("from")) ? c.req.query("from")! : localToday(c.env);
+    const to = isDate(c.req.query("to")) && c.req.query("to")! >= from && c.req.query("to")! <= addDays(from, 6) ? c.req.query("to")! : from;
+    const classes = await classesBetween(c.env, from, to);
+    const { results } = await c.env.DB.prepare(
+      `SELECT b.id, b.user_id AS userId, b.class_date AS date, b.class_time AS time, b.bed, b.via, b.status, b.source,
+              TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name
+       FROM bookings b JOIN users u ON u.id = b.user_id
+       WHERE b.class_date BETWEEN ? AND ? AND b.status IN ('booked', 'waitlist', 'attended', 'no_show')
+       ORDER BY b.status = 'waitlist', b.bed, b.created_at`,
+    ).bind(from, to).all<{ id: string; userId: string; date: string; time: string; bed: number | null; via: string; status: string; source: string; name: string }>();
+    const nowStamp = localNow(c.env);
+    return c.json({
+      from, to, beds: STUDIO_BEDS, today: localToday(c.env),
+      classes: classes.map((k) => ({
+        date: k.date, time: k.time, name: k.name, teacher: k.teacher, client: k.client,
+        started: `${k.date} ${k.time}` <= nowStamp,
+        bookings: results.filter((b) => b.date === k.date && b.time === k.time).map(({ date: _d, time: _t, ...b }) => b),
+      })),
+    });
+  });
+
   // Who is in one class: beds, how each one pays, health notes, waitlist.
   app.get("/staff/bookings/roster", staff, async (c) => {
     const date = c.req.query("date") ?? "", time = c.req.query("time") ?? "";

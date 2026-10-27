@@ -833,6 +833,39 @@ check("and she can turn it off", (await bkAna("POST", "/me/push/ios/off", { toke
 check("the app may sign up with no check where Turnstile is off", cfg.body?.appSignup === "open", cfg.body);
 check("staff sign-in from the app waits for its Google iOS client", cfg.body?.googleIosClientId === null, cfg.body);
 check("no App Attest challenge while App Attest is not set up", (await anon("POST", "/attest/challenge")).status === 404);
+// The admin's agenda: classes with who is in each bed and her platform.
+const agTo = new Date(Date.parse(`${rmDate}T12:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10);
+const agenda = (await staff("GET", `/staff/bookings/agenda?from=${rmDate}&to=${agTo}`)).body;
+check("the agenda lists the day's classes with their bookings", Array.isArray(agenda?.classes) && agenda.classes.some((k) => k.bookings.length > 0), agenda);
+check("each booking in the agenda says how she pays", agenda?.classes.flatMap((k) => k.bookings).every((b) => typeof b.via === "string" && typeof b.name === "string"));
+check("clients cannot read the agenda", [401, 403].includes((await bkAna("GET", "/staff/bookings/agenda")).status));
+check("the agenda is at most a week", (await staff("GET", `/staff/bookings/agenda?from=2026-01-01&to=2026-03-01`)).body?.to === "2026-01-01");
+
+// Comunidad: staff post, clients like and comment; filter, report, block, moderation.
+check("clients cannot post", (await bkAna("POST", "/community/posts", { body: "hola" })).status === 403);
+const post = await admin("POST", "/community/posts", { title: `Bienvenidas ${run}`, body: "Nuevo horario de noviembre", pinned: true });
+check("the studio posts", post.status === 200 && typeof post.body?.id === "string", post.body);
+const feed = (await bkAna("GET", "/community/posts")).body?.posts ?? [];
+check("clients see the post in the feed, pinned first", feed[0]?.id === post.body.id && feed[0].pinned === true, feed[0]);
+check("she likes it", (await bkAna("POST", `/community/posts/${post.body.id}/like`, { on: true })).status === 200);
+check("liking twice counts once", (await bkAna("POST", `/community/posts/${post.body.id}/like`, { on: true })).status === 200 && (await bkAna("GET", `/community/posts/${post.body.id}`)).body?.post?.likes === 1);
+check("an insult does not go up", (await bkAna("POST", `/community/posts/${post.body.id}/comments`, { body: "qué pendejada" })).body?.error === "comment_blocked");
+const cm = await bkAna("POST", `/community/posts/${post.body.id}/comments`, { body: "¡Me encanta la clase de las 7!" });
+check("she comments", cm.status === 200, cm.body);
+const thread = (await bkAna("GET", `/community/posts/${post.body.id}`)).body;
+check("the comment shows with a short name and as hers", thread?.comments?.[0]?.mine === true && /\.$|^\S+$/.test(thread.comments[0].author), thread?.comments);
+const fan = client();
+await register(fan, { firstName: "Fan", lastName: `C${run}`, phone: bkPhone(9), email: `fan-${run}@slou.test` });
+check("someone else reports it", (await fan("POST", `/community/comments/${cm.body.id}/report`, { reason: "spam" })).status === 200);
+const reports = (await admin("GET", "/staff/community/reports")).body?.reports ?? [];
+check("staff see the open report", reports.some((r) => r.commentId === cm.body.id), reports);
+check("blocking hides her comments for whoever blocked", (await fan("POST", `/community/users/${thread.comments[0].userId}/block`)).status === 200 && (await fan("GET", `/community/posts/${post.body.id}`)).body?.comments.length === 0);
+check("staff hide it and stop her from commenting", (await admin("POST", `/staff/community/comments/${cm.body.id}/resolve`, { hide: true, ban: true })).status === 200);
+check("a hidden comment leaves the thread", (await bkAna("GET", `/community/posts/${post.body.id}`)).body?.comments.length === 0);
+check("a banned client cannot comment", (await bkAna("POST", `/community/posts/${post.body.id}/comments`, { body: "hola" })).status === 403);
+check("the report is closed", !((await admin("GET", "/staff/community/reports")).body?.reports ?? []).some((r) => r.commentId === cm.body.id));
+check("a deleted post leaves the feed", (await admin("DELETE", `/community/posts/${post.body.id}`)).status === 200 && !((await bkAna("GET", "/community/posts")).body?.posts ?? []).some((p) => p.id === post.body.id));
+
 check("reminder hours are a booking rule", (await admin("PUT", "/admin/booking-settings", { reminderHours: 3 })).body?.reminderHours === 3);
 await admin("PUT", "/admin/booking-settings", { reminderHours: 2 });
 await admin("PUT", "/admin/booking-settings", { clientBooking: false });
