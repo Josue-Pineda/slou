@@ -171,9 +171,9 @@ export async function syncFituneBookings(c: Ctx, items: FituneBooking[], staffId
       people.add(`${i.userId} ${k}`);
       const via = viaOf(i.platform);
       stmts.push(db.prepare(
-        `INSERT INTO bookings (id, user_id, class_date, class_time, schedule_id, day_plan_id, bed, via, package_id, status, source, external_id, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', 'fitune', ?, ?, ?) ON CONFLICT DO NOTHING`,
-      ).bind(crypto.randomUUID(), i.userId, i.date, i.time, cls.scheduleId, cls.planId, bed, via, via === "package" ? i.packageId : null, i.ext, staffId, at));
+        `INSERT INTO bookings (id, user_id, class_date, class_time, schedule_id, day_plan_id, bed, via, platform, package_id, status, source, external_id, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', 'fitune', ?, ?, ?) ON CONFLICT DO NOTHING`,
+      ).bind(crypto.randomUUID(), i.userId, i.date, i.time, cls.scheduleId, cls.planId, bed, via, via === "courtesy" && i.platform && i.platform !== "courtesy" ? i.platform : null, via === "package" ? i.packageId : null, i.ext, staffId, at));
       created++;
     }
   }
@@ -395,12 +395,12 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
     const to = isDate(c.req.query("to")) && c.req.query("to")! >= from && c.req.query("to")! <= addDays(from, 6) ? c.req.query("to")! : from;
     const classes = await classesBetween(c.env, from, to);
     const { results } = await c.env.DB.prepare(
-      `SELECT b.id, b.user_id AS userId, b.class_date AS date, b.class_time AS time, b.bed, b.via, b.status, b.source,
+      `SELECT b.id, b.user_id AS userId, b.class_date AS date, b.class_time AS time, b.bed, b.via, b.platform, b.status, b.source,
               TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name
        FROM bookings b JOIN users u ON u.id = b.user_id
        WHERE b.class_date BETWEEN ? AND ? AND b.status IN ('booked', 'waitlist', 'attended', 'no_show')
        ORDER BY b.status = 'waitlist', b.bed, b.created_at`,
-    ).bind(from, to).all<{ id: string; userId: string; date: string; time: string; bed: number | null; via: string; status: string; source: string; name: string }>();
+    ).bind(from, to).all<{ id: string; userId: string; date: string; time: string; bed: number | null; via: string; platform: string | null; status: string; source: string; name: string }>();
     const nowStamp = localNow(c.env);
     return c.json({
       from, to, beds: STUDIO_BEDS, today: localToday(c.env),
@@ -418,7 +418,7 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
     if (!isDate(date)) return c.json({ error: "invalid_date" }, 400);
     const k = await classAt(c.env, date, time);
     const { results } = await c.env.DB.prepare(
-      `SELECT b.id, b.user_id AS userId, b.bed, b.via, b.status, b.source, b.created_at AS createdAt,
+      `SELECT b.id, b.user_id AS userId, b.bed, b.via, b.platform, b.status, b.source, b.created_at AS createdAt,
               TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name, u.phone, u.health_notes AS healthNotes,
               u.waiver_accepted_at IS NOT NULL AS waiver, p.name AS packageName
        FROM bookings b JOIN users u ON u.id = b.user_id LEFT JOIN client_packages p ON p.id = b.package_id

@@ -553,6 +553,10 @@ check("Fitune import previews without writing", fu_prev.body?.newContacts === 1 
 await admin("POST", "/admin/fitune/import", { kind: "packs", rows: fu_packsRows, commit: true });
 const fu_visImp = await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: fu_visitRows, commit: true });
 check("attendance import links classes and finds phones", fu_visImp.body?.visits === 2 && fu_visImp.body.withoutPhone === 1, fu_visImp.body);
+const fu_cp = await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [{ email: `cp-${run}@slou.test`, name: `Carla CP${run}`, phone: `+5255${String(Date.now()).slice(-8)}`, classDate: fu_fd(4), classTime: "07:00", className: "Pulse", status: "attended", payment: "ClassPass" }], commit: true });
+const fu_cpUser = (await staff("GET", `/staff/search?q=${encodeURIComponent(`CP${run}`)}`)).body?.members?.[0];
+const fu_cpVisit = fu_cpUser && (await staff("GET", `/staff/customers/${fu_cpUser.id}/profile`)).body?.visits?.find((v) => v.date === fu_fd(4));
+check("a ClassPass class keeps its platform (not 'Cortesía') in her profile", fu_cp.status === 200 && fu_cpVisit?.platform === "classpass", fu_cpVisit ?? fu_cp.body);
 const fu_q1 = (await staff("GET", "/staff/messages/queue")).body?.items ?? [];
 const fu_lucia = fu_q1.find((i) => i.lastName === `F${run}`);
 check("after her 1st class she is due a reminder with the expiry (purchase + 2 weeks)", fu_lucia?.step === 1 && fu_lucia.expiresOn === fu_fd(3 - 14) && !fu_lucia.expiresApprox && fu_lucia.waUrl?.startsWith(`https://wa.me/52${phone(8)}?text=`) && /Lucía/.test(fu_lucia.text), fu_lucia);
@@ -905,6 +909,8 @@ if (rmHour !== "00:00") {
     await staff("POST", `/staff/bookings/${mine.id}/checkin`, {});
     const st1 = (await bkAna("GET", "/me/stats")).body;
     check("a class she came to counts, starts her streak and marks the day", st1?.total === st0.total + 1 && st1.streakWeeks >= 1 && st1.week.some((d) => d.date === rmDate && d.attended), st1);
+    const rmWd = ((new Date(`${rmDate}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
+    check("her favorite weekday uses 1 = Monday … 7 = Sunday", st0.total > 0 || st1.favoriteWeekday === rmWd, st1.favoriteWeekday);
   }
 }
 

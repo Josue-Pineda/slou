@@ -56,7 +56,7 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
     // New cards (made in the app or at the counter) whose phone nobody checked yet.
     db.prepare(`SELECT u.id, u.first_name AS first, u.last_name AS last, u.phone, u.created_at AS createdAt FROM users u
                 WHERE u.google_sub IS NULL AND u.deleted_at IS NULL AND u.phone IS NOT NULL AND u.phone_status IS NULL
-                  AND u.external_source IS NULL AND u.created_at >= ? ORDER BY u.created_at DESC LIMIT 50`).bind(`${addDays(today, -30)}T00:00:00Z`),
+                  AND u.external_source IS NULL AND u.created_at >= ? ORDER BY u.created_at DESC LIMIT 50`).bind(new Date(Date.parse(`${addDays(today, -30)}T00:00:00Z`) - offsetHours(env) * 3_600_000).toISOString()), // local midnight, in UTC like created_at
     // Her current package is about to run out: one class left or it expires within 7 days, and nothing bought after it.
     db.prepare(`SELECT u.id, u.first_name AS first, u.last_name AS last, u.phone, u.marketing_opt_in AS optIn, p.id AS packageId, p.name,
                        p.credits_total AS credits, p.expires_on AS expiresOn,

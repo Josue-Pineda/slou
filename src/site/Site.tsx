@@ -10,7 +10,7 @@ import { clock } from "../time";
 // catalog and timetable, so it never needs a second place to update prices.
 
 interface Pack { id: string; name: string; priceCents: number; credits: number | null; days: number | null; description: string | null; section: "new" | "more" | "club"; buyUrl: string }
-interface SiteData { packages: Pack[]; booking: { inApp: boolean; url: string } }
+interface SiteData { beds?: number; packages: Pack[]; booking: { inApp: boolean; url: string } }
 interface Klass { date: string; time: string; name: string; teacher: string; free: number }
 
 export const SITE_BASE = "/sitio";
@@ -86,7 +86,7 @@ function HomePage({ site }: { site: SiteData | null }) {
         </div>
       </section>
       <div className="site-band" aria-label="SLOU en breve">
-        <ul>{FACTS.map((f) => <li key={f}>{f}</li>)}</ul>
+        <ul>{FACTS(site?.beds ?? 6).map((f) => <li key={f}>{f}</li>)}</ul>
       </div>
 
       <section className="site-section site-about">
@@ -165,15 +165,16 @@ const hhmm = (t: string) => clock(t);
 
 function Schedule({ site }: { site: SiteData | null }) {
   const [classes, setClasses] = useState<Klass[] | null>(null);
+  const [beds, setBeds] = useState(6);
   const [error, setError] = useState(false);
-  useEffect(() => { getJson<{ classes: Klass[] }>("/site/schedule").then((d) => setClasses(d.classes)).catch(() => setError(true)); }, []);
+  useEffect(() => { getJson<{ beds: number; classes: Klass[] }>("/site/schedule").then((d) => { setBeds(d.beds); setClasses(d.classes); }).catch(() => setError(true)); }, []);
   const days = [...new Set((classes ?? []).map((k) => k.date))];
   const today = new Date().toLocaleDateString("en-CA");
   return (
     <section className="site-section">
       <p className="site-kicker">Horario</p>
       <h2>Los próximos 7 días</h2>
-      <p className="site-lead">Clases de 50 minutos en Reformer, 6 camas por clase.</p>
+      <p className="site-lead">Clases de 50 minutos en Reformer, {beds} camas por clase.</p>
       {error ? <p>No pudimos cargar el horario. Intenta de nuevo en un momento.</p> : !classes ? <p className="site-muted">Cargando…</p> : (
         days.length === 0 ? <p className="site-muted">Todavía no hay clases publicadas para esta semana. Escríbenos por WhatsApp para reservar.</p> : <div className="site-days">
           {days.map((d) => (

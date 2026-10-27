@@ -133,7 +133,7 @@ struct RosterView: View {
                 .frame(width: 32, height: 32).background(p.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(r.name).font(.headline).foregroundStyle(Color.ink)
-                Text([p.label, r.packageName, r.source == "fitune" ? "reservó en Fitune" : nil].compactMap { $0 }.joined(separator: " · "))
+                Text([Platform.label(via: r.via ?? "package", platform: r.platform), r.packageName, r.source == "fitune" ? "reservó en Fitune" : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Color.muted)
                 if let h = r.healthNotes, !h.isEmpty { Label(h, systemImage: "cross.case").font(.caption).foregroundStyle(Color.danger) }
             }

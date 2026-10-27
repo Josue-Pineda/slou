@@ -22,7 +22,7 @@ import { registerCommunityRoutes } from "./community";
 import { registerMyStatsRoutes } from "./mystats";
 import { registerMessageRoutes } from "./messages";
 import { registerInsightRoutes } from "./insights";
-import { cardState, isEventId, MAX_ADJUST, STAMPS_PER_REWARD } from "./rules";
+import { cardState, isEventId, MAX_ADJUST, STAMPS_PER_REWARD, STUDIO_BEDS } from "./rules";
 
 const app = new Hono<AppEnv>().basePath("/api");
 
@@ -59,6 +59,7 @@ app.get("/config", (c) =>
     devLogin: devLoginEnabled(c),
     googleIosClientId: c.env.GOOGLE_IOS_CLIENT_ID || null,
     stampsPerReward: STAMPS_PER_REWARD,
+    beds: STUDIO_BEDS,
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? c.env.TURNSTILE_SITE_KEY : null,
     // How the iOS app signs up: no check, App Attest, or not at all (Turnstile on, App Attest not set up).
     appSignup: c.env.APPATTEST_APP_ID ? "attest" : c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? "closed" : "open",

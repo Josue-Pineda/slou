@@ -5,6 +5,7 @@
   "devLogin": true,
   "googleIosClientId": null,
   "stampsPerReward": 8,
+  "beds": 6,
   "turnstileSiteKey": null,
   "appSignup": "open",
   "login": {

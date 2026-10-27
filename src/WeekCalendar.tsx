@@ -9,7 +9,7 @@ import { clock } from "./time";
 // Fitpass, TotalPass, Wellhub, courtesy). Tapping a class opens its list; the
 // day's header opens that day to record attendance.
 
-interface Booking { id: string; userId: string; bed: number | null; via: string; status: string; source: string; name: string }
+interface Booking { id: string; userId: string; bed: number | null; via: string; platform?: string | null; status: string; source: string; name: string }
 interface AgendaClass { date: string; time: string; name: string; teacher: string; client: string | null; started: boolean; bookings: Booking[] }
 interface Agenda { from: string; to: string; beds: number; today: string; classes: AgendaClass[] }
 
@@ -22,7 +22,7 @@ export const PLATFORMS: { via: string; label: string; color: string }[] = [
   { via: "courtesy", label: "Cortesía", color: "#8c8577" },
 ];
 const COLOR = Object.fromEntries(PLATFORMS.map((p) => [p.via, p.color]));
-const LABEL = Object.fromEntries(PLATFORMS.map((p) => [p.via, p.label]));
+const LABEL: Record<string, string> = { ...Object.fromEntries(PLATFORMS.map((p) => [p.via, p.label])), classpass: "ClassPass", koltin: "Koltin" };
 
 const shiftDay = (d: string, by: number) => new Date(Date.parse(`${d}T12:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
 const mondayOf = (d: string) => shiftDay(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
@@ -115,7 +115,7 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void 
                           {map.map((b, i) => (
                             <i key={i} className={b ? (b.status === "attended" ? "in" : b.status === "no_show" ? "no" : "") : "free"}
                               style={b ? { background: COLOR[b.via] ?? COLOR.package } : undefined}
-                              title={b ? `Cama ${i + 1}: ${b.name || "Clienta"} · ${LABEL[b.via] ?? b.via}` : `Cama ${i + 1}: libre`} />
+                              title={b ? `Cama ${i + 1}: ${b.name || "Clienta"} · ${LABEL[b.platform ?? ""] ?? LABEL[b.via] ?? b.via}` : `Cama ${i + 1}: libre`} />
                           ))}
                         </span>
                         {waitlist ? <span className="week-wait">{waitlist} en espera</span> : null}

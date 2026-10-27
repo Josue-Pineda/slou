@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, errorText, mxn, pesos, type User } from "./api";
+import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { TeacherTools } from "./Finance";
 import { Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 import { clock } from "./time";
@@ -25,8 +25,7 @@ const METHOD: Record<Method, string> = { transfer: "Transferencia", cash: "Efect
 const hour = (t: string | null) => clock(t, "Sin hora");
 const persons = (n: number) => `${n} ${n === 1 ? "persona" : "personas"}`;
 // How full the class was: 6 beds in the studio.
-const BEDS = 6;
-const filled = (n: number) => `${n}/${BEDS}${n >= BEDS ? " · llena" : n === 0 ? " · vacía" : ""}`;
+const filled = (n: number) => `${n}/${studioBeds}${n >= studioBeds ? " · llena" : n === 0 ? " · vacía" : ""}`;
 // "0 personas → $100 · 1 o más → $200"
 const tierText = (tiers: Board["tiers"]) =>
   tiers.map((t, i) => {

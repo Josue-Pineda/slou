@@ -2,8 +2,8 @@
   "month": "2026-10",
   "teachers": [
     {
-      "id": "19b509f1-4798-434d-aef7-f8e562b64eab",
-      "name": "Brania mvqxdk98",
+      "id": "3a76d978-ce60-4fa6-9225-11dd6e13ce01",
+      "name": "Brania mvqz26mn",
       "scheme": "per_class_flat",
       "rateCents": 0,
       "active": 1,
@@ -17,8 +17,8 @@
       "savedAllCents": 50000
     },
     {
-      "id": "3b180ca9-5089-4f3e-8950-63b46e15e335",
-      "name": "Jess mvqxdk98",
+      "id": "014508a3-71ad-4b13-9853-0702acf9c228",
+      "name": "Jess mvqz26mn",
       "scheme": "weekly_fixed",
       "rateCents": 355000,
       "active": 1,
@@ -32,8 +32,8 @@
       "savedAllCents": null
     },
     {
-      "id": "19bf6215-3be9-4d18-a8ab-8a7d7b334016",
-      "name": "Meli mvqxdk98",
+      "id": "c101d733-cc2e-45cc-938b-dd563f27e93a",
+      "name": "Meli mvqz26mn",
       "scheme": "per_class_tiered",
       "rateCents": null,
       "active": 1,
@@ -47,8 +47,8 @@
       "savedAllCents": null
     },
     {
-      "id": "b44fa518-fa3d-46f1-8021-297a56175ab7",
-      "name": "Sof mvqxdk98",
+      "id": "c628d866-f283-4350-9efd-f47646eb61e8",
+      "name": "Sof mvqz26mn",
       "scheme": "per_class_flat",
       "rateCents": 20000,
       "active": 1,
@@ -74,6 +74,6 @@
   ],
   "accounts": [
     "SLOU",
-    "Montse mvqxdk98"
+    "Montse mvqz26mn"
   ]
 }

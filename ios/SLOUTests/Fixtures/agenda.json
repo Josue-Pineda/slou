@@ -8,101 +8,58 @@
       "date": "2026-10-27",
       "time": "10:00",
       "name": "Pilates",
-      "teacher": "Jess mvqxdk98",
+      "teacher": "Jess mvqz26mn",
       "client": "Koltin",
       "started": true,
-      "bookings": [
-        {
-          "id": "3af075a9-2b0e-43fb-b30a-142826fbe697",
-          "userId": "e64ba988-931d-4d3a-a8bc-e2a9f24cbd24",
-          "bed": 1,
-          "via": "courtesy",
-          "status": "attended",
-          "source": "slou",
-          "name": "Cama 3mvqxdk98"
-        },
-        {
-          "id": "2e4c32f8-2fad-496a-9da2-3b9ff5a972e1",
-          "userId": "75bf5c4f-58b0-4c7c-bbad-33d2b6c67307",
-          "bed": 2,
-          "via": "courtesy",
-          "status": "no_show",
-          "source": "slou",
-          "name": "Cama 4mvqxdk98"
-        }
-      ]
-    },
-    {
-      "date": "2026-10-27",
-      "time": "10:00",
-      "name": "Pilates",
-      "teacher": "Brania mvqxdk98",
-      "client": null,
-      "started": true,
-      "bookings": [
-        {
-          "id": "3af075a9-2b0e-43fb-b30a-142826fbe697",
-          "userId": "e64ba988-931d-4d3a-a8bc-e2a9f24cbd24",
-          "bed": 1,
-          "via": "courtesy",
-          "status": "attended",
-          "source": "slou",
-          "name": "Cama 3mvqxdk98"
-        },
-        {
-          "id": "2e4c32f8-2fad-496a-9da2-3b9ff5a972e1",
-          "userId": "75bf5c4f-58b0-4c7c-bbad-33d2b6c67307",
-          "bed": 2,
-          "via": "courtesy",
-          "status": "no_show",
-          "source": "slou",
-          "name": "Cama 4mvqxdk98"
-        }
-      ]
+      "bookings": []
     },
     {
       "date": "2026-10-27",
       "time": "11:00",
       "name": "Pilates",
-      "teacher": "Brania mvqxdk98",
+      "teacher": "Brania mvqz26mn",
+      "client": null,
+      "started": true,
+      "bookings": [
+        {
+          "id": "38d2c712-1f0f-4ca1-84ff-2876938c9ec7",
+          "userId": "ec1b0654-8258-49f2-ae54-86c5c3ca43c9",
+          "bed": 1,
+          "via": "courtesy",
+          "platform": null,
+          "status": "attended",
+          "source": "slou",
+          "name": "Cama 3mvqz26mn"
+        },
+        {
+          "id": "2a1c1cc2-e736-4124-b9cc-1d87880e235d",
+          "userId": "6cf1f3a0-e8b1-49c6-a61e-6454af672904",
+          "bed": 2,
+          "via": "courtesy",
+          "platform": null,
+          "status": "no_show",
+          "source": "slou",
+          "name": "Cama 4mvqz26mn"
+        }
+      ]
+    },
+    {
+      "date": "2026-10-27",
+      "time": "12:00",
+      "name": "Pilates",
+      "teacher": "Brania mvqz26mn",
       "client": null,
       "started": false,
       "bookings": [
         {
-          "id": "48f9ded0-9555-442e-955c-3ae219bbab95",
-          "userId": "b8a3f324-4ac9-4f5f-9db1-fc246a30f382",
-          "bed": 1,
-          "via": "courtesy",
-          "status": "booked",
-          "source": "slou",
-          "name": "Fixture mvqxff2g"
-        },
-        {
-          "id": "da7e84ef-ddbf-4db2-a959-c8d7375f29a0",
-          "userId": "e3692a33-8dc4-4103-ae3d-297bb1278368",
-          "bed": 2,
-          "via": "courtesy",
-          "status": "booked",
-          "source": "slou",
-          "name": "Fixture mvqxgbdo"
-        },
-        {
-          "id": "c5088872-768a-435d-bb18-3a1fa340cde2",
-          "userId": "b6f5e74f-5e61-4ec6-a095-54ae039e0afc",
-          "bed": 3,
-          "via": "courtesy",
-          "status": "booked",
-          "source": "slou",
-          "name": "Fixture mvqxgbkj"
-        },
-        {
-          "id": "77fb3595-1088-4128-8efd-1661811773d8",
-          "userId": "e57fed2c-9c68-49a1-b177-1b9506cb117a",
+          "id": "7f077fcc-8f8a-4d08-a992-f090ada65557",
+          "userId": "a54f0052-2508-487e-9584-8aa83e13cc17",
           "bed": 4,
           "via": "courtesy",
+          "platform": null,
           "status": "attended",
           "source": "slou",
-          "name": "Reserva Bmvqxdk98"
+          "name": "Reserva Bmvqz26mn"
         }
       ]
     },
@@ -110,7 +67,7 @@
       "date": "2026-10-27",
       "time": "21:15",
       "name": "Pilates",
-      "teacher": "Sof mvqxdk98",
+      "teacher": "Sof mvqz26mn",
       "client": null,
       "started": false,
       "bookings": []

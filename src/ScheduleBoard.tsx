@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, ApiError, errorText } from "./api";
+import { api, ApiError, errorText, studioBeds } from "./api";
 import { Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 import type { User } from "./api";
 import { clock } from "./time";
@@ -200,9 +200,9 @@ function SlotSettings({ slot, onClose, onSaved }: { slot: Slot; onClose: () => v
     <Modal title={`${DAYS[slot.weekday - 1]} ${ampm(slot.time)} · ${slot.teacher}`} onClose={onClose}>
       <form className="product-form" onSubmit={save}>
         <label><span className="tag">Nombre de la clase</span><input value={name} placeholder="Ej. Form, Morning Pulse" maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
-        <p className="tag">Lugares por plataforma <span className="muted">(vacío = sin tope, solo las 6 camas)</span></p>
+        <p className="tag">Lugares por plataforma <span className="muted">(vacío = sin tope, solo las {studioBeds} camas)</span></p>
         <div className="form-row">
-          {PLATFORMS.map(([k, label]) => <label key={k}><span className="tag">{label}</span><input type="number" min={0} max={6} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>)}
+          {PLATFORMS.map(([k, label]) => <label key={k}><span className="tag">{label}</span><input type="number" min={0} max={studioBeds} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>)}
         </div>
         <button type="submit" className="primary">Guardar</button>
       </form>

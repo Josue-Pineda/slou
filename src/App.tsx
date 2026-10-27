@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, type Card as CardData, type Config, type History, type User } from "./api";
+import { api, ApiError, setStudioBeds, type Card as CardData, type Config, type History, type User } from "./api";
 import StaffLogin from "./StaffLogin";
 import Login from "./Login";
 import Register from "./Register";
@@ -42,7 +42,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    api<Config>("/config").then(setConfig);
+    api<Config>("/config").then((cfg) => { setStudioBeds(cfg.beds); setConfig(cfg); });
     refresh();
   }, [refresh]);
 

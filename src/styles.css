@@ -474,7 +474,7 @@ button.secondary { background: transparent; border: 1px dashed var(--line); colo
 .slot-check { width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: var(--pass-mid); display: grid; place-items: center; font-weight: 800; }
 .slot-who { margin: 0; }
 .slot-count { margin: 0; font-size: 20px; font-weight: 700; }
-.count-pad { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.count-pad { display: grid; grid-template-columns: repeat(var(--cols, 7), 1fr); gap: 6px; }
 .count-pad button { min-height: 52px; padding: 0; font-size: 20px; font-weight: 700; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 .count-pad button:active { background: var(--ink); color: var(--pass-mid); }
 @media (max-width: 380px) { .count-pad { grid-template-columns: repeat(5, 1fr); } }

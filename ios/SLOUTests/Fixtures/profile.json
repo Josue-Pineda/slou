@@ -8,7 +8,7 @@
     "cancelled": 0,
     "firstClass": null,
     "lastClass": null,
-    "nextBooking": "2026-10-27 11:00",
+    "nextBooking": "2026-10-27 12:00",
     "spentCents": 0,
     "sales": 0
   },
@@ -16,9 +16,9 @@
   "messages": [],
   "bookings": [
     {
-      "id": "48f9ded0-9555-442e-955c-3ae219bbab95",
+      "id": "5fe021a3-31f3-457a-87ac-82109095d8b5",
       "date": "2026-10-27",
-      "time": "11:00",
+      "time": "12:00",
       "bed": 1,
       "via": "courtesy",
       "status": "booked"

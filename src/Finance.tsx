@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, errorText, mxn, pesos, type User } from "./api";
+import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
 import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 import { Invoices, Platforms } from "./Invoices";
@@ -533,7 +533,7 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
               {(f.time && !HOURS.includes(f.time) ? [...HOURS, f.time].sort() : HOURS).map((h) => <option key={h} value={h}>{ampm(h)}</option>)}
             </select>
           </label>
-          <label><span className="tag">Personas <span className="muted">· opcional</span></span><input type="number" inputMode="numeric" min={0} max={6} placeholder="Aún no se sabe" disabled={f.cancelled || f.date > todayLocal()} value={f.cancelled || f.date > todayLocal() ? "" : f.people} onChange={(e) => setF({ ...f, people: e.target.value })} /></label>
+          <label><span className="tag">Personas <span className="muted">· opcional</span></span><input type="number" inputMode="numeric" min={0} max={studioBeds} placeholder="Aún no se sabe" disabled={f.cancelled || f.date > todayLocal()} value={f.cancelled || f.date > todayLocal() ? "" : f.people} onChange={(e) => setF({ ...f, people: e.target.value })} /></label>
         </div>
         <label className="toggle"><input type="checkbox" checked={f.cancelled} onChange={(e) => setF({ ...f, cancelled: e.target.checked })} /> Se canceló antes (paga $0)</label>
         <p className="muted hint">

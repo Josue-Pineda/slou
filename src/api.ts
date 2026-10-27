@@ -34,6 +34,7 @@ export interface Config {
   googleRedirect?: boolean;
   devLogin: boolean;
   stampsPerReward: number;
+  beds?: number;
   turnstileSiteKey: string | null;
   // The sign-in doors that are on (worker/login.ts loginOptions).
   login?: { email: boolean; phone: "whatsapp" | "sms" | "dev" | null; google: boolean; apple: boolean; appleWebClientId: string | null };
@@ -207,3 +208,7 @@ export const shownStamps = (card: Card) =>
 
 export const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
 export const pesos = (s: string) => Math.round(Number(s.replace(/[$,\s]/g, "").replace(",", ".")) * 100);
+
+// Reformers in the studio, from /config (App sets it on load); 6 until then.
+export let studioBeds = 6;
+export const setStudioBeds = (n: number | undefined) => { if (n && n > 0) studioBeds = n; };

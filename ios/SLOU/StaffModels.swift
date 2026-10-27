@@ -60,6 +60,7 @@ struct Roster: Decodable {
         let userId: String
         let bed: Int?
         let via: String?
+        let platform: String?
         let status: String
         let source: String?
         let name: String
@@ -129,6 +130,7 @@ struct Agenda: Decodable {
         let userId: String
         let bed: Int?
         let via: String
+        let platform: String?
         let status: String
         let source: String?
         let name: String
@@ -187,4 +189,9 @@ enum Platform: String, CaseIterable {
         }
     }
     static func of(_ via: String) -> Platform { Platform(rawValue: via) ?? .package }
+    /// What reception reads: the booking's own platform when `via` cannot hold it
+    /// (ClassPass and Koltin count as courtesy), else the via's name.
+    static func label(via: String, platform: String?) -> String {
+        switch platform { case "classpass": "ClassPass"; case "koltin": "Koltin"; default: of(via).label }
+    }
 }

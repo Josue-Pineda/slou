@@ -222,7 +222,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
                       </button>
                     ) : null}
                     <p className="tag">{s.time && beds[s.time]?.taken ? "O toca cuántas llegaron en total" : "¿Cuántas personas llegaron?"}</p>
-                    <div className="count-pad" role="group" aria-label={`Personas en la clase de ${hhmm(s.time)}`}>
+                    <div className="count-pad" style={{ "--cols": counts.length } as React.CSSProperties} role="group" aria-label={`Personas en la clase de ${hhmm(s.time)}`}>
                       {counts.map((n) => <button key={n} disabled={busy === key} onClick={() => record(s, n)}>{n}</button>)}
                     </div>
                     <button className="secondary full" disabled={busy === key} onClick={() => record(s, null, true)}>Se canceló antes</button>

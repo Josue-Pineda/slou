@@ -73,7 +73,8 @@ struct StreakCard: View {
 
 struct StatsGrid: View {
     let stats: MyStats
-    private static let weekdays = ["domingos", "lunes", "martes", "miércoles", "jueves", "viernes", "sábados"]
+    /// The API counts 1 = Monday … 7 = Sunday.
+    static func weekdayName(_ n: Int) -> String? { (1...7).contains(n) ? ["lunes", "martes", "miércoles", "jueves", "viernes", "sábados", "domingos"][n - 1] : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -92,7 +93,7 @@ struct StatsGrid: View {
                     TagText("Tus últimos meses")
                     MonthBars(months: stats.months)
                     let facts = [
-                        stats.favoriteWeekday.map { "Vienes más los \(Self.weekdays[$0])" },
+                        stats.favoriteWeekday.flatMap(Self.weekdayName).map { "Vienes más los \($0)" },
                         stats.favoriteHour.map { "a las \($0 % 12 == 0 ? 12 : $0 % 12) \($0 < 12 ? "am" : "pm")" },
                     ].compactMap { $0 }.joined(separator: ", ")
                     if !facts.isEmpty { Text(facts + ".").font(.subheadline).foregroundStyle(Color.bodyText) }

@@ -53,7 +53,7 @@ const CUSTOMER_FILTERS: Record<string, string> = {
 // last_visit is a local date (YYYY-MM-DD): her last class (SLOU or Fitune) or
 // Front Desk purchase, whichever is later. Classes count most: many clients
 // never buy at the Front Desk. `off` is tz(env), already validated.
-export const CUSTOMER_SQL = (filter: string, off = "-6 hours") => `
+export const CUSTOMER_SQL = (filter: string, off = "-6 hours", limit: number | null = 1000) => `
   SELECT u.id, u.public_id, u.first_name, u.last_name, u.email, u.phone, u.created_at, u.marketing_opt_in,
          u.birthday, u.referral_source, fp.name AS favorite,
          COALESCE(st.balance, 0) AS balance, COALESCE(sm.n, 0) AS smoothies, lv.last_visit
@@ -69,7 +69,7 @@ export const CUSTOMER_SQL = (filter: string, off = "-6 hours") => `
   WHERE u.phone IS NOT NULL AND u.deleted_at IS NULL ${(CUSTOMER_FILTERS[filter] ?? "").replace("{OFF}", off)}
     AND (? = '' OR LOWER(u.first_name || ' ' || COALESCE(u.last_name, '')) LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)
   ORDER BY u.created_at DESC
-  LIMIT 1000`;
+  ${limit ? `LIMIT ${limit}` : ""}`;
 
 export function registerDashboardRoutes(app: Hono<AppEnv>) {
   // Classes and attendance: where and with whom the studio fills up. Attendance
@@ -279,7 +279,7 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
 
   app.get("/admin/customers.csv", requireRole("admin"), async (c) => {
     const filter = c.req.query("filter") === "optin" ? "optin" : "all";
-    const { results } = await c.env.DB.prepare(CUSTOMER_SQL(filter, tz(c.env))).bind("", "%%", "%%", "-").all<CustomerRow>();
+    const { results } = await c.env.DB.prepare(CUSTOMER_SQL(filter, tz(c.env), null)).bind("", "%%", "%%", "-").all<CustomerRow>();
     const header = ["Nombre", "Apellido", "Teléfono", "Correo", "Acepta promociones", "Cumpleaños", "Smoothie favorito", "Cómo nos conoció", "Sellos", "Smoothies comprados", "Última visita", "Registro"];
     const lines = results.map((r) =>
       [r.first_name, r.last_name, r.phone, r.email, r.marketing_opt_in ? "Sí" : "No", r.birthday, r.favorite, r.referral_source, r.balance, r.smoothies, r.last_visit, localDate(r.created_at, offsetHours(c.env))]

@@ -61,7 +61,7 @@ export function registerMyStatsRoutes(app: Hono<AppEnv>) {
       return { month: m, classes: rows.filter((r) => r.date.startsWith(m)).length };
     });
     const total = rows.length;
-    const weekday = mode(days.map((d) => dateOf(d).getUTCDay()));
+    const weekday = mode(days.map((d) => ((dateOf(d).getUTCDay() + 6) % 7) + 1));
     const hour = mode(rows.filter((r) => r.time).map((r) => r.time!.slice(0, 2)));
     return c.json({
       total,
@@ -73,7 +73,7 @@ export function registerMyStatsRoutes(app: Hono<AppEnv>) {
       attendedThisWeek: weeks.has(thisWeek),
       week,
       months,
-      favoriteWeekday: weekday,          // 0 = Sunday
+      favoriteWeekday: weekday,          // 1 = Monday … 7 = Sunday, as in the rest of the API
       favoriteHour: hour ? Number(hour) : null,
       firstClass: days[0] ?? null,
       nextMilestone: MILESTONES.find((m) => m > total) ?? null,

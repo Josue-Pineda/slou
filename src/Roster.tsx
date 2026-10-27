@@ -7,8 +7,11 @@ import { clock } from "./time";
 // One class at the counter: who is in which bed, how she pays, check-in, no-show,
 // and booking someone in (with a package, a platform or as a courtesy).
 
-interface Row { id: string; userId: string; bed: number | null; via: string; status: string; name: string; phone: string | null; healthNotes: string | null; waiver: number; packageName: string | null; source?: string }
+interface Row { id: string; userId: string; bed: number | null; via: string; platform?: string | null; status: string; name: string; phone: string | null; healthNotes: string | null; waiver: number; packageName: string | null; source?: string }
 const VIA: Record<string, string> = { package: "Paquete", fitpass: "Fitpass", totalpass: "TotalPass", wellhub: "Wellhub", courtesy: "Cortesía" };
+// Platforms Fitune knows that count as courtesy here (booking.platform).
+const OTHER: Record<string, string> = { classpass: "ClassPass", koltin: "Koltin" };
+const viaLabel = (r: { via: string; platform?: string | null }) => (r.platform && OTHER[r.platform]) || VIA[r.via] || r.via;
 const STATUS: Record<string, string> = { booked: "Reservada", attended: "Llegó", no_show: "No llegó", waitlist: "En espera" };
 const ERR: Record<string, string> = {
   no_credits: "No tiene clases en su paquete para ese día. Véndele un paquete en Nueva venta o regístrala por plataforma.",
@@ -60,7 +63,7 @@ export function Roster({ date, time, onClose, onChange }: { date: string; time: 
                   <span className="roster-bed">{r.bed}</span>
                   <span className="roster-who">
                     <strong>{r.name || "Clienta"}</strong>
-                    <span className="muted small">{VIA[r.via]}{r.packageName ? ` · ${r.packageName}` : ""} · {STATUS[r.status]}{r.source === "fitune" ? " · reservó en Fitune" : ""}</span>
+                    <span className="muted small">{viaLabel(r)}{r.packageName ? ` · ${r.packageName}` : ""} · {STATUS[r.status]}{r.source === "fitune" ? " · reservó en Fitune" : ""}</span>
                     {r.healthNotes ? <span className="roster-health">⚠ {r.healthNotes}</span> : null}
                     {!r.waiver && r.source !== "fitune" ? <span className="muted small">Falta firmar el deslinde en su app</span> : null}
                   </span>
@@ -77,7 +80,7 @@ export function Roster({ date, time, onClose, onChange }: { date: string; time: 
             <>
               <h3 className="tag">Lista de espera</h3>
               <ul className="roster">{waiting.map((r, i) => (
-                <li key={r.id} className="roster-row"><span className="roster-bed">{i + 1}</span><span className="roster-who"><strong>{r.name}</strong><span className="muted small">{VIA[r.via]}</span></span>
+                <li key={r.id} className="roster-row"><span className="roster-bed">{i + 1}</span><span className="roster-who"><strong>{r.name}</strong><span className="muted small">{viaLabel(r)}</span></span>
                   <span className="roster-actions"><button className="link small" onClick={() => act(r, "cancel", "salió de la lista")}>Quitar</button></span></li>
               ))}</ul>
             </>

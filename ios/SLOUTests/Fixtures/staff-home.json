@@ -18,13 +18,13 @@
     },
     {
       "tone": "warn",
-      "text": "Gastos fijos sin registrar este mes: Luz, Renta, Software mvqxdk98",
+      "text": "Gastos fijos sin registrar este mes: Luz, Renta, Software mvqz26mn",
       "href": "/admin/finanzas/gastos?mes=2026-10",
       "action": "Ir a gastos"
     },
     {
       "tone": "info",
-      "text": "Por pagar a maestras: Jess mvqxdk98 $7,100 y Meli mvqxdk98 $400 y Sof mvqxdk98 $400",
+      "text": "Por pagar a maestras: Jess mvqz26mn $7,100 y Meli mvqz26mn $400 y Sof mvqz26mn $400",
       "href": "/admin/pagos",
       "action": "Pagar"
     },
@@ -57,7 +57,7 @@
         "lastCents": 3800000
       },
       {
-        "name": "Software mvqxdk98",
+        "name": "Software mvqz26mn",
         "lastCents": null
       }
     ]

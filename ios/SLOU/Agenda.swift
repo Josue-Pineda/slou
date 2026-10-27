@@ -140,6 +140,7 @@ extension Agenda { static var todayGuess: String { AgendaView.iso(.now) } }
 struct BedTile: View {
     let bed: Int
     let booking: Agenda.Booking?
+    private func short(_ b: Agenda.Booking) -> String { b.platform == nil ? Platform.of(b.via).short : Platform.label(via: b.via, platform: b.platform) }
 
     var body: some View {
         let p = booking.map { Platform.of($0.via) }
@@ -148,7 +149,7 @@ struct BedTile: View {
             if let b = booking {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(b.firstName).font(.caption.weight(.semibold)).lineLimit(1)
-                    Text(b.status == "attended" ? "✓ \(p!.short)" : b.status == "no_show" ? "No llegó" : p!.short).font(.system(size: 9, weight: .medium)).lineLimit(1).opacity(0.85)
+                    Text(b.status == "attended" ? "✓ \(short(b))" : b.status == "no_show" ? "No llegó" : short(b)).font(.system(size: 9, weight: .medium)).lineLimit(1).opacity(0.85)
                 }
             } else {
                 Text("Libre").font(.caption).opacity(0.5)

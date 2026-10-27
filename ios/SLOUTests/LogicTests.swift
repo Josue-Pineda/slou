@@ -39,9 +39,17 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(Plural.people(0), "0 personas")
     }
 
+    func testFavoriteWeekday() {
+        XCTAssertEqual(StatsGrid.weekdayName(1), "lunes")
+        XCTAssertEqual(StatsGrid.weekdayName(7), "domingos")
+        XCTAssertNil(StatsGrid.weekdayName(0), "0 is not a day in the API's 1–7 convention")
+    }
+
     func testPlatforms() {
         XCTAssertEqual(Platform.allCases.map(\.rawValue), ["package", "fitpass", "totalpass", "wellhub", "courtesy"], "same set as the web calendar")
         XCTAssertEqual(Platform.of("somethingNew"), .package)
+        XCTAssertEqual(Platform.label(via: "courtesy", platform: "classpass"), "ClassPass")
+        XCTAssertEqual(Platform.label(via: "courtesy", platform: nil), "Cortesía")
     }
 }
 
