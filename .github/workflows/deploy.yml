@@ -32,6 +32,7 @@ jobs:
       - name: Start the app locally
         run: |
           cp .dev.vars.example .dev.vars
+          node scripts/vapid.mjs --dev
           npx wrangler d1 migrations apply slou-loyalty --local
           npx vite --port 5173 --strictPort > dev.log 2>&1 &
           for i in $(seq 1 60); do
