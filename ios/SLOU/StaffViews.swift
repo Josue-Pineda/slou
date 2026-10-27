@@ -1,14 +1,13 @@
 import SwiftUI
-import VisionKit
 
-// The app for reception and admins: the counter work, native. Escanear (QR
-// for stamps and check-in), Hoy (classes and attendance), Venta, Clientas,
-// and for admins a Resumen. Finance, payroll, catalog and imports stay on the
-// web, one tap away in the account menu.
+// The app for reception and admins: the counter work, native. Agenda (classes,
+// beds and arrivals), Venta, Clientas, and for admins Resumen and Nómina (paying
+// teachers). Finance, catalog and imports stay on the web, one tap away in the
+// account menu.
 
 @MainActor
 final class StaffModel: ObservableObject {
-    @Published var tab = "escanear"
+    @Published var tab = "agenda"
     @Published var saleMember: Member?
     @Published var products: [Product] = []
 
@@ -31,8 +30,8 @@ struct StaffTabs: View {
     var body: some View {
         TabView(selection: $staff.tab) {
             if isAdmin { SummaryView().tabItem { Label("Resumen", systemImage: "chart.bar") }.tag("resumen") }
-            ScanView().tabItem { Label("Escanear", systemImage: "qrcode.viewfinder") }.tag("escanear")
             AgendaView().tabItem { Label("Agenda", systemImage: "calendar") }.tag("agenda")
+            if isAdmin { PayrollView().tabItem { Label("Nómina", systemImage: "banknote") }.tag("nomina") }
             NewSaleView().tabItem { Label("Venta", systemImage: "cart") }.tag("venta")
             ClientsView().tabItem { Label("Clientas", systemImage: "person.2") }.tag("clientas")
         }
@@ -41,6 +40,9 @@ struct StaffTabs: View {
             guard !opened else { return }
             opened = true
             if isAdmin { staff.tab = "resumen" }
+            #if DEBUG
+            if let t = ProcessInfo.processInfo.environment["SLOU_TAB"] { staff.tab = t }
+            #endif
         }
     }
 }
@@ -61,100 +63,6 @@ struct StaffAccountMenu: ViewModifier {
     }
 }
 extension View { func staffAccountMenu() -> some View { modifier(StaffAccountMenu()) } }
-
-// MARK: - Escanear
-
-struct ScanView: View {
-    @EnvironmentObject var staff: StaffModel
-    @State private var member: Member?
-    @State private var error: String?
-    @State private var scanKey = UUID()
-    @State private var typed = ""
-    private let camera = DataScannerViewController.isSupported && DataScannerViewController.isAvailable
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                if camera {
-                    QRScanner { code in handle(code) }
-                        .id(scanKey)
-                        .frame(maxWidth: .infinity).frame(height: 360)
-                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    Text("Apunta a la tarjeta de la clienta (Tarjeta en su app o su pase de Wallet).")
-                        .font(.subheadline).foregroundStyle(Color.muted)
-                } else {
-                    Panel {
-                        TagText("Sin cámara")
-                        Text("Aquí no hay cámara para escanear. Busca a la clienta por nombre o teléfono.").foregroundStyle(Color.bodyText)
-                    }
-                    #if DEBUG
-                    TextField("Código de tarjeta (SLOU:…), solo en desarrollo", text: $typed).textFieldStyle(.roundedBorder)
-                        .textInputAutocapitalization(.never).onSubmit { handle(typed) }
-                    #endif
-                }
-                Button("Buscar clienta") { staff.tab = "clientas" }.buttonStyle(PrimaryButtonStyle(tint: .brand))
-                if let error { Text(error).foregroundStyle(Color.danger) }
-                Spacer()
-            }
-            .padding(16)
-            .background(Color.page)
-            .navigationTitle("Escanear")
-            .staffAccountMenu()
-            .sheet(item: $member, onDismiss: { scanKey = UUID() }) { m in
-                NavigationStack { MemberSheet(member: m) }.environmentObject(staff).presentationDetents([.medium, .large])
-            }
-        }
-    }
-
-    private func handle(_ code: String) {
-        guard code.hasPrefix("SLOU:") else { error = "Ese código no es una tarjeta SLOU."; scanKey = UUID(); return }
-        Task {
-            do {
-                member = try await API.shared.get("/staff/member/\(code.dropFirst(5))", as: MemberEnvelope.self).member
-                error = nil
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-            } catch { self.error = error.localizedDescription; scanKey = UUID() }
-        }
-    }
-}
-
-// What reception does with a scanned card: check her in, sell, or open her profile.
-struct MemberSheet: View {
-    @EnvironmentObject var staff: StaffModel
-    @Environment(\.dismiss) private var dismiss
-    let member: Member
-    @State private var message: String?
-    @State private var failed = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(member.displayName).font(.title2.weight(.bold)).foregroundStyle(Color.ink)
-            if let p = member.phoneLast4 { Text("Teléfono ···\(p)").foregroundStyle(Color.muted) }
-            StampRow(card: member.card)
-            Text(member.card.rewardsAvailable > 0 ? "Tiene \(member.card.rewardsAvailable) smoothie gratis." : "Le faltan \(member.card.stampsPerReward - member.card.progress) sellos para el gratis.")
-                .foregroundStyle(Color.bodyText)
-            Button("Registrar llegada a su clase") { Task { await checkIn() } }.buttonStyle(PrimaryButtonStyle())
-            Button("Nueva venta") { staff.sell(to: member); dismiss() }.buttonStyle(PrimaryButtonStyle(tint: .brand))
-            NavigationLink("Ver perfil") { ClientDetail(member: member) }.font(.body.weight(.semibold))
-            if let message { Text(message).foregroundStyle(failed ? Color.danger : Color.ok) }
-            Spacer()
-        }
-        .padding(20)
-        .background(Color.page)
-    }
-
-    private func checkIn() async {
-        do {
-            let r = try await API.shared.post("/staff/bookings/checkin-card", body: ["publicId": member.publicId], as: CheckIn.self)
-            message = "Llegó a su clase de las \(Fmt.time(r.time))\(r.bed.map { " · cama \($0)" } ?? "")."
-            failed = false
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-        } catch {
-            message = error.localizedDescription
-            failed = true
-        }
-    }
-}
 
 // MARK: - Una clase
 
@@ -322,7 +230,7 @@ struct NewSaleView: View {
                         }
                     } else {
                         Text("Venta de mostrador, sin clienta.").foregroundStyle(Color.muted)
-                        Button("Escanear su tarjeta") { staff.tab = "escanear" }
+                        Button("Buscar a la clienta") { staff.tab = "clientas" }
                     }
                 }
                 if let m = staff.saleMember, m.card.rewardsAvailable > 0 {
@@ -582,7 +490,7 @@ struct SummaryView: View {
                         Label(reports > 0 ? "Reportes por revisar (\(reports))" : "Reportes", systemImage: "flag").foregroundStyle(reports > 0 ? Color.danger : Color.ink)
                     }
                 }
-                Section { Link("Finanzas, nómina y catálogo en la web", destination: APIConfig.base.appending(path: "admin")) }
+                Section { Link("Finanzas y catálogo en la web", destination: APIConfig.base.appending(path: "admin")) }
                 if let error { Text(error).foregroundStyle(Color.danger) }
             }
             .scrollContentBackground(.hidden).background(Color.page)

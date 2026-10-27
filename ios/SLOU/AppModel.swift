@@ -14,6 +14,13 @@ final class AppModel: ObservableObject {
     @Published var showMine = false
 
     func start() async {
+        #if DEBUG
+        // Unattended checks in the simulator, against a server with dev login:
+        // SIMCTL_CHILD_SLOU_DEV_LOGIN=admin@slou.test SIMCTL_CHILD_SLOU_TAB=nomina xcrun simctl launch booted mx.com.sloustudio.app
+        let env = ProcessInfo.processInfo.environment
+        if let email = env["SLOU_DEV_LOGIN"] { _ = try? await API.shared.post("/auth/dev", body: ["email": email]) }
+        if let t = env["SLOU_TAB"] { tab = t }
+        #endif
         do {
             me = try await API.shared.get("/me", as: Me.self)
             phase = .signedIn

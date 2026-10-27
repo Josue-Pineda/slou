@@ -13,7 +13,6 @@ struct Member: Decodable, Identifiable, Equatable {
     var displayName: String { name ?? email ?? "Clienta" }
 }
 
-struct MemberEnvelope: Decodable { let member: Member }
 struct MemberList: Decodable { let members: [Member] }
 
 struct Product: Decodable, Identifiable, Hashable {
@@ -73,7 +72,6 @@ struct Roster: Decodable {
     let bookings: [Row]
 }
 
-struct CheckIn: Decodable { let time: String; let bed: Int? }
 
 struct StaffHome: Decodable {
     struct Sales: Decodable { let sales: Int; let cents: Int }
