@@ -140,3 +140,14 @@ still to be seen once the key is in.
    `APPLE_WEB_CLIENT_ID = "<services id>"`. With Apple offered next to Google,
    guideline 4.8 is covered.
 6. App Review: give a client account and a staff account.
+
+## Tests
+
+`npm run test:ios` (with the dev server running and `npm run smoke` already run):
+
+1. `scripts/ios-fixtures.mjs` saves every response the app decodes from the local server into `ios/SLOUTests/Fixtures/`.
+2. `xcodebuild test` runs `SLOUTests` on the simulator:
+   - `ContractTests` decode each fixture with the app's own types, so a renamed or retyped API field fails here first;
+   - `LogicTests` cover hours (including the "7:00 pm" format from old imports), dates, money, plurals, platforms, and how the agenda seats bookings that have no bed.
+
+The fixtures change on every run (ids and dates); commit them when the API changes. If booking fails with a D1 "internal error", restart the dev server: querying the local DB with `wrangler d1 execute --local` while it runs breaks the emulator.
