@@ -3,7 +3,17 @@ import Foundation
 // The same API the web app uses (worker/), with the same session cookie: the
 // app is one more client of the studio's backend, not a copy of its data.
 enum APIConfig {
-    static let base = URL(string: ProcessInfo.processInfo.environment["SLOU_API_BASE"] ?? "https://slou-loyalty.slou-loyalty.workers.dev")!
+    static let base = URL(string: override ?? "https://slou-loyalty.slou-loyalty.workers.dev")!
+
+    // Debug builds can point at a local server: SLOU_API_BASE in the launch
+    // environment, or saved in the app's defaults so it survives launches the
+    // system makes (a tapped notification):
+    // xcrun simctl spawn booted defaults write mx.com.sloustudio.app SLOU_API_BASE http://localhost:5173
+    #if DEBUG
+    private static let override = ProcessInfo.processInfo.environment["SLOU_API_BASE"] ?? UserDefaults.standard.string(forKey: "SLOU_API_BASE")
+    #else
+    private static let override: String? = nil
+    #endif
 }
 
 struct APIError: LocalizedError {
@@ -29,6 +39,8 @@ struct APIError: LocalizedError {
         "email_taken": "Ese correo ya tiene una cuenta. Pide en recepción tu código para entrar.",
         "invalid_token": "Ese código no es válido o ya se usó. Pide uno nuevo en recepción.",
         "bot_check_failed": "No pudimos verificar el registro. Regístrate en recepción.",
+        "attest_unsupported": "Este dispositivo no puede verificar la app. Crea tu cuenta en recepción.",
+        "attest_failed": "No pudimos verificar la app con Apple. Intenta de nuevo en un momento.",
         "offline": "Sin conexión. Revisa tu internet.",
     ]
 }

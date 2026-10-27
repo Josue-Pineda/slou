@@ -26,13 +26,48 @@ xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/SLOU.app
 SIMCTL_CHILD_SLOU_API_BASE=http://localhost:5173 xcrun simctl launch booted mx.com.sloustudio.app
 ```
 
-`SLOU_API_BASE` points the app at a local server (`npx vite --port 5173`);
-without it the app uses production.
+`SLOU_API_BASE` points a Debug build at a local server (`npx vite --port 5173`);
+without it the app uses production. A launch the system makes (a tapped
+notification) has no launch environment, so save it in the app's defaults too:
 
-## Before the App Store
+```bash
+xcrun simctl spawn booted defaults write mx.com.sloustudio.app SLOU_API_BASE http://localhost:5173
+```
 
-- Apple Developer account (USD 99/yr) and signing team in the project.
-- `/register` is protected by Turnstile on the web; the app needs its own check
-  (App Attest) before registration is opened to the app in production.
-- Push: APNs key and device-token endpoint (the web uses Web Push/VAPID).
-- Privacy manifest and App Store privacy labels.
+For notifications in the simulator, sign locally so the push entitlement is
+embedded, and build outside iCloud-synced folders (Finder metadata breaks codesign):
+
+```bash
+xcodebuild ... -derivedDataPath /tmp/slou-build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build
+xcrun simctl push booted mx.com.sloustudio.app payload.json   # {"aps":{"alert":{...}},"tab":"clases"}
+```
+
+## Sign-up check (App Attest)
+
+The web blocks bots with Turnstile; the app can't run it, so it proves itself
+with App Attest: `POST /api/attest/challenge` gives a one-time challenge, a new
+Secure Enclave key signs it, Apple vouches for the key, and `/api/register`
+verifies the chain to Apple's root (`worker/appattest.ts`). `/api/config`
+tells the app which mode the server is in (`appSignup`): `open` (no check, local),
+`attest`, or `closed` (Turnstile on, App Attest not set up — the app sends her to
+reception). Simulators cannot attest. `npm run test:ios-server` checks the
+verifier against a real attestation.
+
+## Class reminders (APNs)
+
+The app asks permission in Cuenta and sends its device token to
+`/api/me/push/ios`; the 15-minute cron sends the same reminders as Web Push, with
+the text in the push (`worker/apns.ts`). Tapping one opens Mis clases.
+APNs only speaks HTTP/2: deployed Workers reach it, `wrangler dev`/`vite` locally
+cannot (the push fails with "Network connection lost").
+
+## Turning it on (needs the Apple Developer account)
+
+1. Apple Developer Program (USD 99/yr), then in Xcode pick the team for the SLOU target.
+2. Keys → new key with **Apple Push Notifications service**; download the `.p8` once.
+3. Production settings (wrangler.jsonc `vars`, the key as a secret):
+   - `APPATTEST_APP_ID` = `<Team ID>.mx.com.sloustudio.app`
+   - `APNS_TEAM_ID`, `APNS_KEY_ID`
+   - `npx wrangler secret put APNS_KEY < AuthKey_<KEYID>.p8`
+   - while testing builds installed from Xcode: `APPATTEST_DEVELOPMENT=1` (remove for the App Store)
+4. Privacy manifest and App Store privacy labels, then TestFlight.

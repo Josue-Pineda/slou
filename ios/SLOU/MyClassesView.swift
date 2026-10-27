@@ -95,6 +95,7 @@ enum QR {
 // Cuenta: who she is, buying packages, and signing out.
 struct AccountView: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var reminders = Reminders.shared
 
     var body: some View {
         NavigationStack {
@@ -109,10 +110,13 @@ struct AccountView: View {
                     Link("Comprar paquetes y membresías", destination: APIConfig.base.appending(path: "sitio/comprar"))
                     Link("Horario de la semana", destination: APIConfig.base.appending(path: "sitio/horario"))
                 }
-                Section("Notificaciones") {
-                    Label("Recordatorios de clase: muy pronto", systemImage: "bell")
-                        .foregroundStyle(Color.muted)
-                }
+                Section {
+                    Toggle(isOn: Binding(get: { reminders.on }, set: { want in Task { want ? await reminders.enable() : await reminders.disable() } })) {
+                        Label("Recordatorios de clase", systemImage: "bell")
+                    }
+                    if reminders.on { Button("Probar notificación") { Task { await reminders.test() } } }
+                    if let s = reminders.status { Text(s).font(.footnote).foregroundStyle(Color.muted) }
+                } header: { Text("Notificaciones") } footer: { Text("Te avisamos antes de cada clase que reserves.") }
                 Section {
                     Link("Aviso de privacidad", destination: APIConfig.base.appending(path: "privacidad"))
                     Button("Cerrar sesión", role: .destructive) { Task { await model.signOut() } }

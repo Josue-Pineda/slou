@@ -27,6 +27,8 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npx tsc --noEmit
+      - name: App Attest and APNs unit checks
+        run: npm run test:ios-server
       - name: Build
         run: npm run build
       - name: Start the app locally

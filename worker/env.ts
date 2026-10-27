@@ -13,6 +13,15 @@ export interface Env {
   // Optional anti-bot check on sign-up; both must be set for it to run.
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET?: string;
+  // iOS sign-up check (App Attest): "<Team ID>.<bundle id>". Unset = the app cannot sign up
+  // where Turnstile is on. APPATTEST_DEVELOPMENT=1 also accepts Xcode builds.
+  APPATTEST_APP_ID?: string;
+  APPATTEST_DEVELOPMENT?: string;
+  // iOS class reminders (APNs token auth): the .p8 key as PEM (secret), its key id and the team id.
+  APNS_KEY?: string;
+  APNS_KEY_ID?: string;
+  APNS_TEAM_ID?: string;
+  APNS_TOPIC?: string;
   // WhatsApp Cloud API (option B). While these are unset, messages go out as
   // wa.me links that a person sends from the studio's own WhatsApp.
   WHATSAPP_TOKEN?: string;

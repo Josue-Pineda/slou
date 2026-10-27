@@ -45,11 +45,22 @@ struct RegisterView: View {
     @State private var marketing = false
     @State private var busy = false
     @State private var error: String?
+    @State private var signup: String?
 
-    struct RegisterBody: Encodable { let firstName, lastName, phone, email: String; let privacyAccepted, marketingOptIn: Bool }
+    struct RegisterBody: Encodable {
+        let firstName, lastName, phone, email: String
+        let privacyAccepted, marketingOptIn: Bool
+        let appAttest: AppAttest.Proof?
+    }
 
     var body: some View {
         Form {
+            if signup == "closed" {
+                Section {
+                    Text("Por ahora las cuentas nuevas se crean en recepción o en el sitio. Después entras aquí con el código que te dan.")
+                        .foregroundStyle(Color.bodyText)
+                }
+            }
             Section {
                 TextField("Nombre", text: $firstName).textContentType(.givenName)
                 TextField("Apellido", text: $lastName).textContentType(.familyName)
@@ -65,18 +76,20 @@ struct RegisterView: View {
             if let error { Section { Text(error).foregroundStyle(Color.danger) } }
             Section {
                 Button(busy ? "Creando…" : "Crear mi cuenta") { Task { await submit() } }
-                    .disabled(busy || firstName.isEmpty || lastName.isEmpty || phone.count < 10 || email.isEmpty || !privacy)
+                    .disabled(busy || signup == "closed" || firstName.isEmpty || lastName.isEmpty || phone.count < 10 || email.isEmpty || !privacy)
             }
         }
         .scrollContentBackground(.hidden).background(Color.page)
         .navigationTitle("Crear cuenta")
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } }
+        .task { signup = (try? await API.shared.get("/config", as: AppConfig.self))?.appSignup }
     }
 
     private func submit() async {
         busy = true; error = nil
         do {
-            try await API.shared.post("/register", body: RegisterBody(firstName: firstName, lastName: lastName, phone: phone, email: email, privacyAccepted: privacy, marketingOptIn: marketing))
+            let proof = signup == "attest" ? try await AppAttest.proof() : nil
+            try await API.shared.post("/register", body: RegisterBody(firstName: firstName, lastName: lastName, phone: phone, email: email, privacyAccepted: privacy, marketingOptIn: marketing, appAttest: proof))
             await model.start()
         } catch { self.error = error.localizedDescription }
         busy = false

@@ -821,6 +821,17 @@ if (rmHour !== "00:00") {
   const rmText = (await bkAna("GET", "/me/reminder")).body;
   check("the notification says which class and bed", /Tu clase de .* es a las/.test(rmText?.title ?? "") && /Cama 4/.test(rmText.body), rmText);
 }
+// The iOS app: APNs device tokens, and how it signs up (no App Attest set up locally).
+const iosToken = "ab".repeat(32);
+check("an iPhone token needs a session", [401, 403].includes((await anon("POST", "/me/push/ios", { token: iosToken })).status));
+check("a malformed iPhone token is refused", (await bkAna("POST", "/me/push/ios", { token: "not-hex" })).status === 400);
+const iosOn = await bkAna("POST", "/me/push/ios", { token: iosToken, sandbox: true });
+check("a client registers her iPhone for reminders", iosOn.status === 200 && iosOn.body?.configured === false, iosOn.body);
+check("the same token again is not a second phone", (await bkAna("POST", "/me/push/ios", { token: iosToken, sandbox: true })).status === 200);
+check("a test says when Apple's key is missing", (await bkAna("POST", "/me/push/test")).body?.apns === false);
+check("and she can turn it off", (await bkAna("POST", "/me/push/ios/off", { token: iosToken })).status === 200);
+check("the app may sign up with no check where Turnstile is off", cfg.body?.appSignup === "open", cfg.body);
+check("no App Attest challenge while App Attest is not set up", (await anon("POST", "/attest/challenge")).status === 404);
 check("reminder hours are a booking rule", (await admin("PUT", "/admin/booking-settings", { reminderHours: 3 })).body?.reminderHours === 3);
 await admin("PUT", "/admin/booking-settings", { reminderHours: 2 });
 await admin("PUT", "/admin/booking-settings", { clientBooking: false });

@@ -3,6 +3,7 @@ import type { AppEnv, Env } from "./env";
 import { requireRole } from "./auth";
 import { now } from "./db";
 import { offsetHours } from "./util";
+import { apnsConfigured, apnsTo } from "./apns";
 
 // Class reminders as Web Push. The push carries no payload (no encryption to
 // get wrong): the service worker wakes up, asks /api/me/reminder what to say,
@@ -33,8 +34,15 @@ async function vapidHeader(env: Env, endpoint: string) {
   return `vapid t=${unsigned}.${b64url(sig)}, k=${vapidPublicKey(env)}`;
 }
 
-// Sends an empty push to each of her devices; dead subscriptions are removed.
+// Reminds her on every device: browsers by Web Push, iPhones with the app by APNs.
 export async function pushTo(env: Env, userId: string) {
+  const web = await webPushTo(env, userId);
+  const ios = await apnsTo(env, userId, await reminderFor(env, userId));
+  return { sent: web.sent + ios.sent, failed: web.failed + ios.failed, configured: web.configured || apnsConfigured(env), apns: apnsConfigured(env) };
+}
+
+// Sends an empty push to each of her browsers; dead subscriptions are removed.
+async function webPushTo(env: Env, userId: string) {
   if (!jwkOf(env)) return { sent: 0, failed: 0, configured: false };
   const { results } = await env.DB.prepare("SELECT id, endpoint FROM push_subscriptions WHERE user_id = ?").bind(userId).all<{ id: string; endpoint: string }>();
   let sent = 0, failed = 0;
@@ -62,7 +70,8 @@ export async function sendReminders(env: Env) {
     `SELECT b.id, b.user_id AS userId FROM bookings b
      WHERE b.status = 'booked' AND b.reminded_at IS NULL AND b.class_date BETWEEN ?1 AND ?2
        AND (b.class_date || ' ' || b.class_time) > ?3 AND (b.class_date || ' ' || b.class_time) <= ?4
-       AND EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = b.user_id)`,
+       AND (EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = b.user_id)
+            OR EXISTS (SELECT 1 FROM apns_tokens t WHERE t.user_id = b.user_id))`,
   ).bind(from.slice(0, 10), to.slice(0, 10), from, to).all<{ id: string; userId: string }>();
   let sent = 0;
   for (const b of results) {
@@ -70,6 +79,23 @@ export async function sendReminders(env: Env) {
     sent += (await pushTo(env, b.userId)).sent;
   }
   return { due: results.length, sent };
+}
+
+// Her next class within the next 3 hours, or a "this works" note when there is none.
+async function reminderFor(env: Env, userId: string) {
+  const b = await env.DB.prepare(
+    `SELECT b.class_date AS date, b.class_time AS time, b.bed, COALESCE(s.class_name, p.class_name, 'Pilates') AS name
+     FROM bookings b LEFT JOIN class_schedule s ON s.id = b.schedule_id LEFT JOIN class_day_plan p ON p.id = b.day_plan_id
+     WHERE b.user_id = ? AND b.status = 'booked' AND (b.class_date || ' ' || b.class_time) > ? AND (b.class_date || ' ' || b.class_time) <= ?
+     ORDER BY b.class_date, b.class_time LIMIT 1`,
+  ).bind(userId, localStamp(env), localStamp(env, 180)).first<{ date: string; time: string; bed: number; name: string }>();
+  if (!b) return { title: "SLOU", body: "Las notificaciones de SLOU funcionan en este celular ✓", url: "/?tab=clases", tab: "clases" };
+  const h = Number(b.time.slice(0, 2));
+  return {
+    title: `Tu clase de ${b.name} es a las ${h % 12 || 12}:${b.time.slice(3)} ${h < 12 ? "am" : "pm"}`,
+    body: `Cama ${b.bed}. Si ya no puedes ir, cancela en la app para liberar tu lugar.`,
+    url: "/?tab=clases", tab: "clases",
+  };
 }
 
 export function registerPushRoutes(app: Hono<AppEnv>) {
@@ -92,17 +118,24 @@ export function registerPushRoutes(app: Hono<AppEnv>) {
     return c.json({ ok: true });
   });
 
-  // What the notification says: her next class within the next 3 hours.
-  app.get("/me/reminder", signedIn, async (c) => {
-    const b = await c.env.DB.prepare(
-      `SELECT b.class_date AS date, b.class_time AS time, b.bed, COALESCE(s.class_name, p.class_name, 'Pilates') AS name
-       FROM bookings b LEFT JOIN class_schedule s ON s.id = b.schedule_id LEFT JOIN class_day_plan p ON p.id = b.day_plan_id
-       WHERE b.user_id = ? AND b.status = 'booked' AND (b.class_date || ' ' || b.class_time) > ? AND (b.class_date || ' ' || b.class_time) <= ?
-       ORDER BY b.class_date, b.class_time LIMIT 1`,
-    ).bind(c.get("user").id, localStamp(c.env), localStamp(c.env, 180)).first<{ date: string; time: string; bed: number; name: string }>();
-    if (!b) return c.json({ title: "SLOU", body: "Las notificaciones de SLOU funcionan en este celular ✓", url: "/?tab=clases" });
-    const h = Number(b.time.slice(0, 2));
-    return c.json({ title: `Tu clase de ${b.name} es a las ${h % 12 || 12}:${b.time.slice(3)} ${h < 12 ? "am" : "pm"}`, body: `Cama ${b.bed}. Si ya no puedes ir, cancela en la app para liberar tu lugar.`, url: "/?tab=clases" });
+  // What the notification says (the service worker asks; APNs carries it).
+  app.get("/me/reminder", signedIn, async (c) => c.json(await reminderFor(c.env, c.get("user").id)));
+
+  // The iOS app's device token, per phone; sandbox for Xcode builds.
+  app.post("/me/push/ios", signedIn, async (c) => {
+    const b = await c.req.json<{ token?: string; sandbox?: boolean }>();
+    if (typeof b.token !== "string" || !/^[0-9a-f]{64,200}$/.test(b.token)) return c.json({ error: "invalid_token" }, 400);
+    await c.env.DB.prepare(
+      `INSERT INTO apns_tokens (id, user_id, token, sandbox, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (token) DO UPDATE SET user_id = excluded.user_id, sandbox = excluded.sandbox`,
+    ).bind(crypto.randomUUID(), c.get("user").id, b.token, b.sandbox ? 1 : 0, now()).run();
+    return c.json({ ok: true, configured: apnsConfigured(c.env) });
+  });
+
+  app.post("/me/push/ios/off", signedIn, async (c) => {
+    const { token } = await c.req.json<{ token?: string }>();
+    await c.env.DB.prepare("DELETE FROM apns_tokens WHERE token = ? AND user_id = ?").bind(token ?? "", c.get("user").id).run();
+    return c.json({ ok: true });
   });
 
   // Runs the reminder sweep now (the cron does it every 15 minutes).

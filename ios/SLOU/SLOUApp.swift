@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct SLOUApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
 
     var body: some Scene {
@@ -27,13 +28,25 @@ struct SplashView: View {
 }
 
 struct MainTabs: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject private var reminders = Reminders.shared
+    @State private var tab = "inicio"
+
     var body: some View {
-        TabView {
-            HomeView().tabItem { Label("Inicio", systemImage: "house") }
-            BookView().tabItem { Label("Reservar", systemImage: "calendar.badge.plus") }
-            MyClassesView().tabItem { Label("Mis clases", systemImage: "figure.pilates") }
-            CardView().tabItem { Label("Tarjeta", systemImage: "qrcode") }
-            AccountView().tabItem { Label("Cuenta", systemImage: "person.crop.circle") }
+        TabView(selection: $tab) {
+            HomeView().tabItem { Label("Inicio", systemImage: "house") }.tag("inicio")
+            BookView().tabItem { Label("Reservar", systemImage: "calendar.badge.plus") }.tag("reservar")
+            MyClassesView().tabItem { Label("Mis clases", systemImage: "figure.pilates") }.tag("clases")
+            CardView().tabItem { Label("Tarjeta", systemImage: "qrcode") }.tag("tarjeta")
+            AccountView().tabItem { Label("Cuenta", systemImage: "person.crop.circle") }.tag("cuenta")
         }
+        // A tapped reminder opens its tab (Mis clases), even from a cold start.
+        .onChange(of: reminders.openTab, initial: true) { _, open in
+            guard let open else { return }
+            tab = open
+            reminders.openTab = nil
+            Task { await model.refreshSchedule() }
+        }
+        .task { await reminders.refreshOnLaunch() }
     }
 }

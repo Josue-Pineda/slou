@@ -35,6 +35,7 @@ final class AppModel: ObservableObject {
     }
 
     func signOut() async {
+        await Reminders.shared.disable()   // this phone stops getting her reminders
         _ = try? await API.shared.post("/auth/logout", body: Optional<[String: String]>.none)
         await API.shared.clearSession()
         me = nil; schedule = nil

@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import type { AppEnv } from "./env";
+import type { AppEnv, Env } from "./env";
 import { getCookie } from "hono/cookie";
 import { endSession, requireRole, sameOrigin, SESSION_DAYS, startSession, verifyGoogleCredential } from "./auth";
 import { balanceOf, now, randomToken, roleFor, sha256, toSessionUser, upsertGoogleUser, USER_COLUMNS, customerById, customerByPublicId, type UserRow } from "./db";
@@ -12,6 +12,7 @@ import { registerReportRoutes } from "./reports";
 import { registerCustomerRoutes } from "./customers";
 import { registerBookingRoutes } from "./bookings";
 import { registerPushRoutes, sendReminders } from "./push";
+import { fromB64, verifyAttestation } from "./appattest";
 import { registerFinanceRoutes } from "./finance";
 import { registerInvoiceRoutes } from "./invoices";
 import { registerSiteRoutes } from "./site";
@@ -49,7 +50,42 @@ async function turnstileOk(secret: string, token: unknown, ip?: string) {
   return data.success === true;
 }
 
+// The iOS app proves itself with App Attest instead of solving Turnstile: it
+// signs a one-time challenge (10 minutes, used once) with a key Apple vouches for.
+const CHALLENGE_MINUTES = 10;
+const challengeCutoff = () => new Date(Date.now() - CHALLENGE_MINUTES * 60_000).toISOString();
+
+async function appAttestOk(env: Env, proof: unknown) {
+  const p = proof as { challengeId?: unknown; keyId?: unknown; attestation?: unknown } | null;
+  if (!env.APPATTEST_APP_ID || !p || typeof p.challengeId !== "string" || typeof p.keyId !== "string" || typeof p.attestation !== "string") return false;
+  const row = await env.DB.prepare("DELETE FROM attest_challenges WHERE id = ? AND created_at >= ? RETURNING challenge")
+    .bind(p.challengeId, challengeCutoff()).first<{ challenge: string }>();
+  if (!row) return false;
+  try {
+    const result = await verifyAttestation({
+      appId: env.APPATTEST_APP_ID, keyId: p.keyId, attestation: fromB64(p.attestation),
+      clientDataHash: new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(row.challenge))),
+      allowDevelopment: env.APPATTEST_DEVELOPMENT === "1",
+    });
+    if (!result.ok) console.log("app attest rejected:", result.reason);
+    return result.ok;
+  } catch (e) {
+    console.log("app attest error:", e);
+    return false;
+  }
+}
+
 // ---------- public ----------
+
+app.post("/attest/challenge", async (c) => {
+  if (!c.env.APPATTEST_APP_ID) return c.json({ error: "app_attest_off" }, 404);
+  const id = crypto.randomUUID(), challenge = randomToken();
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM attest_challenges WHERE created_at < ?").bind(challengeCutoff()),
+    c.env.DB.prepare("INSERT INTO attest_challenges (id, challenge, created_at) VALUES (?, ?, ?)").bind(id, challenge, now()),
+  ]);
+  return c.json({ id, challenge });
+});
 
 app.get("/config", (c) =>
   c.json({
@@ -60,6 +96,8 @@ app.get("/config", (c) =>
     devLogin: devLoginEnabled(c),
     stampsPerReward: STAMPS_PER_REWARD,
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? c.env.TURNSTILE_SITE_KEY : null,
+    // How the iOS app signs up: no check, App Attest, or not at all (Turnstile on, App Attest not set up).
+    appSignup: c.env.APPATTEST_APP_ID ? "attest" : c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? "closed" : "open",
   }),
 );
 
@@ -119,10 +157,12 @@ app.post("/register", async (c) => {
   const body = await c.req.json<{
     firstName?: string; lastName?: string; phone?: string; email?: string; privacyAccepted?: boolean; marketingOptIn?: boolean;
     birthday?: string | null; favoriteProductId?: string | null; referralSource?: string | null; turnstileToken?: string;
+    appAttest?: { challengeId?: string; keyId?: string; attestation?: string };
   }>();
-  if (c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET && !(await turnstileOk(c.env.TURNSTILE_SECRET, body.turnstileToken, c.req.header("CF-Connecting-IP")))) {
-    return c.json({ error: "bot_check_failed" }, 400);
-  }
+  const human = c.env.APPATTEST_APP_ID && body.appAttest
+    ? await appAttestOk(c.env, body.appAttest)
+    : !(c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET) || (await turnstileOk(c.env.TURNSTILE_SECRET, body.turnstileToken, c.req.header("CF-Connecting-IP")));
+  if (!human) return c.json({ error: "bot_check_failed" }, 400);
   const firstName = cleanName(body.firstName);
   const lastName = cleanName(body.lastName);
   const phone = normalizePhone(body.phone);
