@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, dateOf, errorText, mxn, PAYMENT_LABEL } from "./api";
 import { Loading } from "./ui";
+import { clock } from "./time";
 
 interface Pack { id: string; name: string; credits: number | null; used: number; left: number | null; purchasedOn: string | null; expiresOn: string | null; state: "active" | "used" | "expired" }
-interface Visit { date: string; time: string | null; className: string | null; status: string; packageName: string | null }
+interface Visit { date: string; time: string | null; className: string | null; status: string; platform?: string | null; packageName: string | null }
+const PLATFORM: Record<string, string> = { fitpass: "Fitpass", totalpass: "TotalPass", wellhub: "Wellhub", courtesy: "Cortesía", classpass: "ClassPass", koltin: "Koltin" };
 interface Totals { attended: number; last30: number; noShow: number; cancelled: number; firstClass: string | null; lastClass: string | null; nextBooking: string | null; spentCents: number; sales: number }
 interface SaleRow { id: string; createdAt: string; totalCents: number; method: keyof typeof PAYMENT_LABEL; items: string }
 interface Message { createdAt: string; triggerKey: string | null; status: string; body: string; staffName: string | null }
@@ -45,7 +47,7 @@ export function ClientProfile({ id }: { id: string }) {
       {data.bookings?.length ? (
         <>
           <h3 className="tag">Próximas reservas</h3>
-          <ul className="changes">{data.bookings.map((b) => <li key={b.id}>{day(b.date)} · {b.time} · {b.status === "waitlist" ? "lista de espera" : `cama ${b.bed}`}</li>)}</ul>
+          <ul className="changes">{data.bookings.map((b) => <li key={b.id}>{day(b.date)} · {clock(b.time)} · {b.status === "waitlist" ? "lista de espera" : `cama ${b.bed}`}</li>)}</ul>
         </>
       ) : null}
 
@@ -63,14 +65,14 @@ export function ClientProfile({ id }: { id: string }) {
         </div>
       )}
 
-      <h3 className="tag">Clases</h3>
+      <h3 className="tag">{data.visits.length >= 30 ? "Últimas 30 clases" : "Clases"}</h3>
       {data.visits.length === 0 ? <p className="muted">No tiene clases registradas.</p> : (
         <div className="table-wrap">
           <table className="data compact">
             <thead><tr><th>Fecha</th><th>Clase</th><th>Con</th><th>Estado</th></tr></thead>
             <tbody>
               {data.visits.map((v, i) => (
-                <tr key={i}><td>{day(v.date)} {v.time ?? ""}</td><td>{v.className ?? "—"}</td><td>{v.packageName ?? <span className="muted">Plataforma</span>}</td><td>{STATUS[v.status] ?? v.status}</td></tr>
+                <tr key={i}><td>{day(v.date)}{v.time ? ` · ${clock(v.time)}` : ""}</td><td>{v.className ?? "—"}</td><td>{v.packageName ?? (v.platform ? PLATFORM[v.platform] ?? v.platform : <span className="muted">Sin paquete</span>)}</td><td>{STATUS[v.status] ?? v.status}</td></tr>
               ))}
             </tbody>
           </table>

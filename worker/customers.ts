@@ -5,7 +5,7 @@ import { now, randomToken, USER_COLUMNS, customerById, type UserRow } from "./db
 import { cleanName, normalizeEmail, normalizePhone } from "./validate";
 import { CUSTOMER_SQL, type CustomerRow } from "./dashboard";
 import { STAMPS_PER_REWARD } from "./rules";
-import { localToday } from "./util";
+import { localToday, offsetHours, tz } from "./util";
 import { USED_SQL } from "./bookings";
 
 const daysBefore = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
@@ -50,7 +50,7 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
   app.get("/staff/customers", requireRole("staff"), async (c) => {
     const q = (c.req.query("q") ?? "").trim().toLowerCase().replace(/[%_]/g, "");
     const digits = q.replace(/\D/g, "");
-    const { results } = await c.env.DB.prepare(CUSTOMER_SQL("all"))
+    const { results } = await c.env.DB.prepare(CUSTOMER_SQL("all", tz(c.env)))
       .bind(q, `%${q}%`, `%${q}%`, digits.length >= 4 ? `%${digits}%` : "-")
       .all<CustomerRow>();
     return c.json({
@@ -141,7 +141,7 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
          FROM client_packages p WHERE p.user_id = ? ORDER BY COALESCE(p.purchased_on, p.created_at) DESC LIMIT 20`,
       ).bind(id),
       db.prepare(
-        `SELECT v.class_date AS date, v.class_time AS time, v.class_name AS className, v.status, p.name AS packageName
+        `SELECT v.class_date AS date, v.class_time AS time, v.class_name AS className, v.status, v.platform, p.name AS packageName
          FROM client_visits v LEFT JOIN client_packages p ON p.id = v.package_id
          WHERE v.user_id = ? ORDER BY v.class_date DESC, v.class_time DESC LIMIT 30`,
       ).bind(id),
@@ -151,10 +151,10 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
                 MIN(CASE WHEN status = 'attended' THEN class_date END) AS firstClass,
                 MAX(CASE WHEN status = 'attended' THEN class_date END) AS lastClass,
                 -- Her next class: a booking (app or brought from Fitune), else Fitune's contact report.
-                COALESCE((SELECT MIN(b.class_date || ' ' || b.class_time) FROM bookings b WHERE b.user_id = ?1 AND b.status = 'booked' AND b.class_date >= ?3),
-                         MIN(CASE WHEN status = 'booked' AND class_date >= ?3 THEN class_date || ' ' || COALESCE(class_time, '') END)) AS nextBooking
+                COALESCE((SELECT MIN(b.class_date || ' ' || b.class_time) FROM bookings b WHERE b.user_id = ?1 AND b.status = 'booked' AND b.class_date || ' ' || b.class_time > ?4),
+                         MIN(CASE WHEN status = 'booked' AND class_date || ' ' || COALESCE(class_time, '23:59') > ?4 THEN class_date || ' ' || COALESCE(class_time, '') END)) AS nextBooking
          FROM client_visits WHERE user_id = ?1`,
-      ).bind(id, daysBefore(today, 30), today),
+      ).bind(id, daysBefore(today, 30), today, new Date(Date.now() + offsetHours(c.env) * 3_600_000).toISOString().slice(0, 16).replace("T", " ")),
       db.prepare(
         `SELECT s.id, s.created_at AS createdAt, s.total_cents AS totalCents, s.payment_method AS method,
                 GROUP_CONCAT(CASE WHEN i.qty > 1 THEN i.qty || ' × ' || i.name ELSE i.name END, ', ') AS items

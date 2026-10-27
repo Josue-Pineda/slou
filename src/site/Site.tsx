@@ -3,6 +3,7 @@ import { mxn } from "../api";
 import { Logo } from "../LoyaltyCard";
 import { ABOUT, CLASSES, CLUB, LINKS, SECTION_TITLE } from "./content";
 import "./site.css";
+import { clock } from "../time";
 
 // The public website, replacing the storefront Fitune hosts at sloustudio.com.mx.
 // Three pages under /sitio: Inicio, Horario and Comprar. It reads the app's own
@@ -136,7 +137,7 @@ function HomePage({ site }: { site: SiteData | null }) {
 }
 
 const dayName = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
-const hhmm = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}:${t.slice(3)} ${h < 12 ? "am" : "pm"}`; };
+const hhmm = (t: string) => clock(t);
 
 function Schedule({ site }: { site: SiteData | null }) {
   const [classes, setClasses] = useState<Klass[] | null>(null);
@@ -149,7 +150,7 @@ function Schedule({ site }: { site: SiteData | null }) {
       <h2>Los próximos 7 días</h2>
       <p className="site-lead">Clases de 50 minutos en Reformer, 6 camas por clase.</p>
       {error ? <p>No pudimos cargar el horario. Intenta de nuevo en un momento.</p> : !classes ? <p className="site-muted">Cargando…</p> : (
-        <div className="site-days">
+        days.length === 0 ? <p className="site-muted">Todavía no hay clases publicadas para esta semana. Escríbenos por WhatsApp para reservar.</p> : <div className="site-days">
           {days.map((d) => (
             <div key={d} className="site-day">
               <h3>{dayName(d)}</h3>

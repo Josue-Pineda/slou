@@ -1,8 +1,8 @@
 {
   "products": [
     {
-      "id": "a59bf03b-8cf6-416c-a9d2-e6563d4ed144",
-      "name": "Pinzas mvqwwohg",
+      "id": "2aa76f50-a71f-46df-803d-96b98d23de35",
+      "name": "Pinzas mvqxdk98",
       "category": "merch",
       "group": "Accesorios",
       "priceCents": 13000,
@@ -18,8 +18,8 @@
       "buyUrl": null
     },
     {
-      "id": "4813b59c-86ef-4336-9d3b-98d4f4c66370",
-      "name": "Playera mvqwwohg M",
+      "id": "c429d08c-e241-48b7-8f91-c30abcf76dbf",
+      "name": "Playera mvqxdk98 M",
       "category": "merch",
       "group": "Ropa",
       "priceCents": 45000,
@@ -35,8 +35,8 @@
       "buyUrl": null
     },
     {
-      "id": "84862f7c-5329-45ab-8658-13f56aeef2f6",
-      "name": "Café mvqwwohg",
+      "id": "7f43924b-59b0-4184-a64b-9d8abf2fb0c6",
+      "name": "Café mvqxdk98",
       "category": "other",
       "group": "Bebidas",
       "priceCents": 4500,
@@ -52,8 +52,8 @@
       "buyUrl": null
     },
     {
-      "id": "3f62fda8-49c9-47a1-a14f-1281bb54786c",
-      "name": "2 Clases mvqwwohg",
+      "id": "199a0249-0b26-49d4-ad22-ca07cb0febe1",
+      "name": "2 Clases mvqxdk98",
       "category": "other",
       "group": "Paquetes de clases",
       "priceCents": 50000,
@@ -72,8 +72,8 @@
       "buyUrl": null
     },
     {
-      "id": "4db26a95-c045-4f3c-be46-5a2939abb640",
-      "name": "8 Clases mvqwwohg",
+      "id": "fb7a4982-869e-429f-8d4d-d54df65f6e48",
+      "name": "8 Clases mvqxdk98",
       "category": "other",
       "group": "Paquetes de clases",
       "priceCents": 120000,
@@ -92,8 +92,8 @@
       "buyUrl": null
     },
     {
-      "id": "b8de8910-31b8-4dad-bbc5-aad11a08d62e",
-      "name": "Mensualidad mvqwwohg",
+      "id": "2d28525e-f435-487a-b039-2597820943bd",
+      "name": "Mensualidad mvqxdk98",
       "category": "other",
       "group": "Paquetes de clases",
       "priceCents": 150000,
@@ -112,8 +112,8 @@
       "buyUrl": null
     },
     {
-      "id": "3b3355c9-ecc3-41e5-b8c1-6408f71f7a03",
-      "name": "Sitio mvqwwohg",
+      "id": "80271ea2-d665-4caf-a470-2f9f278b45d9",
+      "name": "Sitio mvqxdk98",
       "category": "other",
       "group": "Paquetes de clases",
       "priceCents": 33500,
@@ -132,8 +132,8 @@
       "buyUrl": null
     },
     {
-      "id": "1bfe19b7-31cd-4e56-8425-351822c4c85d",
-      "name": "Cocoa mvqwwohg",
+      "id": "8ef977ed-927a-4ef2-be43-dee93131c44c",
+      "name": "Cocoa mvqxdk98",
       "category": "smoothie",
       "group": "Smoothies",
       "priceCents": 12500,
@@ -149,8 +149,8 @@
       "buyUrl": null
     },
     {
-      "id": "2c54647a-e00a-45c3-a404-a98bd9de9b1f",
-      "name": "Mango mvqwwohg",
+      "id": "73cabbed-a12d-4566-bb18-c51159a3ea03",
+      "name": "Mango mvqxdk98",
       "category": "smoothie",
       "group": "Smoothies",
       "priceCents": 9000,
@@ -166,8 +166,8 @@
       "buyUrl": null
     },
     {
-      "id": "c984d46a-dc7a-4bc9-a895-bf200e4fac62",
-      "name": "Matcha mvqwwohg",
+      "id": "425c3c78-d99b-44ff-9db2-5fbe121dad6b",
+      "name": "Matcha mvqxdk98",
       "category": "smoothie",
       "group": "Smoothies",
       "priceCents": 9000,
@@ -183,8 +183,8 @@
       "buyUrl": null
     },
     {
-      "id": "c8353993-9e73-4bae-be15-e012a6bc121d",
-      "name": "Verde mvqwwohg",
+      "id": "0f0837e5-71c7-448b-a9cd-e435f0329046",
+      "name": "Verde mvqxdk98",
       "category": "smoothie",
       "group": "Smoothies",
       "priceCents": 8500,

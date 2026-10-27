@@ -9,7 +9,7 @@ interface Row {
   referralSource?: string | null; favorite?: string | null; balance: number; rewardsAvailable?: number; smoothies: number; lastVisit: string | null;
 }
 interface Change { action: string; changes: Record<string, [unknown, unknown]> | null; createdAt: string; staffName: string }
-const ACTION: Record<string, string> = { create: "Registró en recepción", update: "Editó", import: "Importó desde CSV", delete: "Borró" };
+const ACTION: Record<string, string> = { create: "Registró en Front Desk", update: "Editó", import: "Importó desde CSV", delete: "Borró" };
 const FIELD: Record<string, string> = { firstName: "nombre", lastName: "apellido", phone: "teléfono", email: "correo", marketingOptIn: "promociones" };
 const shortDate = (iso: string) => new Date(iso).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 interface Event { id: string; qty: number; kind: string; note: string | null; createdAt: string; staffName: string }
@@ -126,7 +126,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
       {!rows && !error ? <Loading /> : null}
       {rows && rows.length === 0 ? (
         <Empty title={query ? `No encontramos a nadie con “${query}”` : "No hay clientas en este filtro"}>
-          {query ? "Prueba con el teléfono o el correo." : filter === "all" ? "Aparecen aquí cuando se registran con el QR del mostrador o las das de alta con “Nueva clienta”." : "Prueba con otro filtro."}
+          {query ? "Prueba con el teléfono o el correo." : filter === "all" ? "Aparecen aquí cuando se registran con el QR del Front Desk o las das de alta con “Nueva clienta”." : "Prueba con otro filtro."}
         </Empty>
       ) : null}
       {rows && rows.length > 0 ? (
@@ -142,7 +142,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
                   <td className="mono">{r.phone}</td>
                   <td className="num">{r.balance}{(r.rewardsAvailable ?? 0) > 0 ? <a className="chip reward redeem" href={redeemHref(r)} onClick={(e) => e.stopPropagation()}>🎁 Canjear</a> : null}</td>
                   <td className="num">{r.smoothies}</td>
-                  <td>{r.lastVisit ? dateOf(r.lastVisit) : <span className="muted">Nunca</span>}</td>
+                  <td>{r.lastVisit ? dateOf(`${r.lastVisit}T12:00:00`) : <span className="muted">Nunca</span>}</td>
                   {isAdmin ? (
                     <>
                       <td>{bday(r.birthday ?? null)}</td>

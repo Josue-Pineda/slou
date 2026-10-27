@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { requireRole } from "./auth";
-import { localToday } from "./util";
+import { localDate, localToday, offsetHours } from "./util";
 import { RETURNED_SQL } from "./messages";
 import { USED_SQL } from "./bookings";
 
@@ -138,7 +138,7 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
       subtitle: "Ábrelo en WhatsApp: si el chat abre, existe; si WhatsApp dice que no está en WhatsApp, márcalo para pedirlo otra vez.",
       people: check.map((r) => ({
         id: r.id, name: [r.first, r.last].filter(Boolean).join(" ") || "Clienta", phone: r.phone, optIn: false, ask: "check" as const,
-        note: `se registró el ${short(r.createdAt.slice(0, 10))}`,
+        note: `se registró el ${short(localDate(r.createdAt, offsetHours(env)))}`,
         text: `¡Hola ${(r.first ?? "").trim().split(/\s+/)[0]}! 🤍 Bienvenida a SLOU. Este es el WhatsApp del estudio: por aquí te avisamos de tus clases y tus sellos.`,
       })),
     });

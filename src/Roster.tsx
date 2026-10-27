@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, errorText, type Member } from "./api";
 import { BedMap } from "./Book";
 import { Loading, MemberSearch, Modal, useToast } from "./ui";
+import { clock } from "./time";
 
 // One class at the counter: who is in which bed, how she pays, check-in, no-show,
 // and booking someone in (with a package, a platform or as a courtesy).
@@ -17,7 +18,7 @@ const ERR: Record<string, string> = {
   already_booked: "Ya está en esta clase.",
   weekly_limit: "Llegó a su límite de clases de la semana.",
 };
-const hhmm = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}:${t.slice(3)} ${h < 12 ? "am" : "pm"}`; };
+const hhmm = (t: string) => clock(t);
 
 export function Roster({ date, time, onClose, onChange }: { date: string; time: string; onClose: () => void; onChange: () => void }) {
   const toast = useToast();

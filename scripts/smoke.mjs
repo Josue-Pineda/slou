@@ -334,6 +334,11 @@ const kc = await admin("POST", "/admin/finance/classes", { teacherId: meli, date
 const kcFlat = await admin("POST", "/admin/finance/classes", { teacherId: sof, date: dayIn(13), cancelled: true });
 check("a class cancelled ahead pays $0 under any scheme, no head count needed", kc.body?.payCents === 0 && kcFlat.body?.payCents === 0, [kc.body, kcFlat.body]);
 check("tiered class needs the head count", (await admin("POST", "/admin/finance/classes", { teacherId: meli, date: dayIn(12) })).body?.error === "people_required");
+const kpm = await admin("POST", "/admin/finance/classes", { teacherId: meli, date: dayIn(9), time: "7:00 pm", people: 3 });
+const kpmRow = (await admin("GET", `/admin/finance/classes?month=${dayIn(9).slice(0, 7)}`)).body?.classes?.find((x) => x.id === kpm.body?.id);
+check("a class hour typed as '7:00 pm' is stored as 19:00", kpmRow?.time === "19:00", kpmRow ?? kpm.body);
+await admin("POST", `/admin/finance/classes/${kpm.body?.id}/void`);
+check("a class hour that is not an hour is rejected", (await admin("POST", "/admin/finance/classes", { teacherId: meli, date: dayIn(9), time: "a las 7", people: 3 })).body?.error === "invalid_time");
 check("flat rate ignores attendance", (await teach(sof, dayIn(10), 6)).body?.payCents === 20000);
 const j1 = await teach(jess, dayIn(mondayIn), null), j2 = await teach(jess, dayIn(mondayIn + 2), null);
 check("weekly pay lands once per week", j1.body?.payCents === 355000 && j2.body?.payCents === 0, [j1.body, j2.body]);

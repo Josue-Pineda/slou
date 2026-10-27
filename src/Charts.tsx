@@ -24,7 +24,7 @@ export function BarChart(props: {
   const step = (W - left) / data.length;
   const barW = Math.max(4, Math.min(28, step * 0.62));
   const y = (v: number) => top + plotH - (v / niceMax) * plotH;
-  const ticks = [0, niceMax / 2, niceMax].map((v) => Math.round(v));
+  const ticks = [...new Set([0, niceMax / 2, niceMax].map((v) => Math.round(v)))]; // max 1 would repeat a tick
 
   return (
     <div className="chart-scroll">

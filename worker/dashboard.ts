@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { STAMPS_PER_REWARD, STUDIO_BEDS } from "./rules";
-import { localToday, tz } from "./util";
+import { localDate, localToday, offsetHours, tz } from "./util";
 import { RETURNED_SQL } from "./messages";
 
 const PERIODS = [7, 30, 90] as const;
@@ -46,11 +46,14 @@ const CUSTOMER_FILTERS: Record<string, string> = {
   all: "",
   optin: "AND u.marketing_opt_in = 1",
   reward: `AND COALESCE(st.balance, 0) >= ${STAMPS_PER_REWARD}`,
-  inactive: "AND (lv.last_visit IS NULL OR lv.last_visit < datetime('now', '-30 days'))",
+  inactive: "AND (lv.last_visit IS NULL OR lv.last_visit < date('now', '{OFF}', '-30 days'))",
   birthday: "AND u.birthday IS NOT NULL AND substr(u.birthday, 1, 2) = strftime('%m', 'now', ?)",
 };
 
-export const CUSTOMER_SQL = (filter: string) => `
+// last_visit is a local date (YYYY-MM-DD): her last class (SLOU or Fitune) or
+// Front Desk purchase, whichever is later. Classes count most: many clients
+// never buy at the Front Desk. `off` is tz(env), already validated.
+export const CUSTOMER_SQL = (filter: string, off = "-6 hours") => `
   SELECT u.id, u.public_id, u.first_name, u.last_name, u.email, u.phone, u.created_at, u.marketing_opt_in,
          u.birthday, u.referral_source, fp.name AS favorite,
          COALESCE(st.balance, 0) AS balance, COALESCE(sm.n, 0) AS smoothies, lv.last_visit
@@ -59,8 +62,11 @@ export const CUSTOMER_SQL = (filter: string) => `
   LEFT JOIN (SELECT user_id, SUM(qty) AS balance FROM stamp_events GROUP BY user_id) st ON st.user_id = u.id
   LEFT JOIN (SELECT s.customer_id, SUM(i.qty) AS n FROM sales s JOIN sale_items i ON i.sale_id = s.id
              WHERE s.voided_at IS NULL AND i.category = 'smoothie' GROUP BY s.customer_id) sm ON sm.customer_id = u.id
-  LEFT JOIN (SELECT customer_id, MAX(created_at) AS last_visit FROM sales WHERE voided_at IS NULL GROUP BY customer_id) lv ON lv.customer_id = u.id
-  WHERE u.phone IS NOT NULL AND u.deleted_at IS NULL ${CUSTOMER_FILTERS[filter] ?? ""}
+  LEFT JOIN (SELECT user_id, MAX(d) AS last_visit FROM (
+               SELECT customer_id AS user_id, date(created_at, '${off}') AS d FROM sales WHERE voided_at IS NULL AND customer_id IS NOT NULL
+               UNION ALL SELECT user_id, class_date FROM client_visits WHERE status = 'attended' AND class_date <= date('now', '${off}')
+             ) GROUP BY user_id) lv ON lv.user_id = u.id
+  WHERE u.phone IS NOT NULL AND u.deleted_at IS NULL ${(CUSTOMER_FILTERS[filter] ?? "").replace("{OFF}", off)}
     AND (? = '' OR LOWER(u.first_name || ' ' || COALESCE(u.last_name, '')) LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)
   ORDER BY u.created_at DESC
   LIMIT 1000`;
@@ -248,7 +254,7 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
     const like = `%${q}%`;
     const digits = q.replace(/\D/g, "");
     const binds = [...(filter === "birthday" ? [tz(c.env)] : []), q, like, like, digits.length >= 4 ? `%${digits}%` : "-"];
-    const { results } = await c.env.DB.prepare(CUSTOMER_SQL(filter)).bind(...binds).all<CustomerRow>();
+    const { results } = await c.env.DB.prepare(CUSTOMER_SQL(filter, tz(c.env))).bind(...binds).all<CustomerRow>();
     return c.json({
       customers: results.map((r) => ({
         id: r.id,
@@ -273,10 +279,10 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
 
   app.get("/admin/customers.csv", requireRole("admin"), async (c) => {
     const filter = c.req.query("filter") === "optin" ? "optin" : "all";
-    const { results } = await c.env.DB.prepare(CUSTOMER_SQL(filter)).bind("", "%%", "%%", "-").all<CustomerRow>();
+    const { results } = await c.env.DB.prepare(CUSTOMER_SQL(filter, tz(c.env))).bind("", "%%", "%%", "-").all<CustomerRow>();
     const header = ["Nombre", "Apellido", "Teléfono", "Correo", "Acepta promociones", "Cumpleaños", "Smoothie favorito", "Cómo nos conoció", "Sellos", "Smoothies comprados", "Última visita", "Registro"];
     const lines = results.map((r) =>
-      [r.first_name, r.last_name, r.phone, r.email, r.marketing_opt_in ? "Sí" : "No", r.birthday, r.favorite, r.referral_source, r.balance, r.smoothies, r.last_visit?.slice(0, 10), r.created_at.slice(0, 10)]
+      [r.first_name, r.last_name, r.phone, r.email, r.marketing_opt_in ? "Sí" : "No", r.birthday, r.favorite, r.referral_source, r.balance, r.smoothies, r.last_visit, localDate(r.created_at, offsetHours(c.env))]
         .map(csvCell)
         .join(","),
     );

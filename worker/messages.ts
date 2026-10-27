@@ -3,7 +3,7 @@ import type { AppEnv, Env } from "./env";
 import { requireRole } from "./auth";
 import { now, randomToken } from "./db";
 import { syncFituneBookings, type FituneBooking } from "./bookings";
-import { localToday } from "./util";
+import { localToday, normalizeTime } from "./util";
 import { normalizeEmail, normalizePhone } from "./validate";
 import { apiEnabled, render, sendTemplate, waLink, type TemplateRow } from "./whatsapp";
 
@@ -169,7 +169,7 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
     } else {
       const status = STATUSES.find((s) => s === row.status);
       if (!isDay(row.classDate) || !status) return void issues.push(`Renglón ${i + 2}: falta fecha de clase o estado`);
-      visits.push({ email, classDate: row.classDate, classTime: typeof row.classTime === "string" ? row.classTime : undefined,
+      visits.push({ email, classDate: row.classDate, classTime: normalizeTime(row.classTime) ?? undefined,
         className: (row.className as string) || undefined, status, payment: ((row.payment as string) || "").trim() || undefined, seq: seqOf(row.seq) });
     }
   });

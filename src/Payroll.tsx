@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText, mxn, pesos, type User } from "./api";
 import { TeacherTools } from "./Finance";
 import { Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
+import { clock } from "./time";
 
 // "Pagar maestras": the weekly board. Teachers are paid at the end of each week
 // (Mon–Sun). Every active teacher shows what each day generated, what is still
@@ -21,7 +22,7 @@ interface Recent { id: string; teacher: string; date: string; amountCents: numbe
 interface Board { today: string; week: { start: string; end: string; days: string[] }; teachers: Row[]; recent: Recent[]; tiers: { minPeople: number; rateCents: number }[] }
 
 const METHOD: Record<Method, string> = { transfer: "Transferencia", cash: "Efectivo" };
-const hour = (t: string | null) => (t ? new Date(`2000-01-01T${t}:00`).toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" }) : "Sin hora");
+const hour = (t: string | null) => clock(t, "Sin hora");
 const persons = (n: number) => `${n} ${n === 1 ? "persona" : "personas"}`;
 // How full the class was: 6 beds in the studio.
 const BEDS = 6;

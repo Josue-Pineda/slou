@@ -467,7 +467,9 @@ button.secondary { background: transparent; border: 1px dashed var(--line); colo
 .slot { gap: 10px; }
 .slot.due { border-color: #e8c7b0; box-shadow: inset 4px 0 0 var(--cup); }
 .slot.is-done { background: var(--surface); }
-.slot-head { display: flex; justify-content: space-between; align-items: center; }
+.slot-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.slot-head .book-chip { margin-left: auto; } /* the check stays by the hour; bookings go right, or to their own line */
+.slot-head > * { min-width: 0; }
 .slot-time { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; }
 .slot-check { width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: var(--pass-mid); display: grid; place-items: center; font-weight: 800; }
 .slot-who { margin: 0; }
@@ -558,9 +560,9 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .pay-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .pay-actions .pay-btn { margin-left: auto; min-height: 48px; padding: 0 20px; font-size: 16px; }
 .pay-classes { list-style: none; margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--page); display: grid; gap: 6px; font-size: 14px; }
-.pay-classes li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; }
+.pay-classes li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; overflow-wrap: anywhere; }
 .pay-confirm { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
-.pay-confirm li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.pay-confirm li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; overflow-wrap: anywhere; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .pay-confirm li.total { border-bottom: 0; font-size: 18px; }
 .up-to-date { margin: 0 0 16px; }
 @media (max-width: 600px) { .pay-actions .pay-btn { width: 100%; margin-left: 0; } }
@@ -643,7 +645,7 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .goal-fill { display: block; height: 100%; background: var(--brand-primary); border-radius: 999px; }
 .goal.met .goal-fill { background: var(--ok); }
 .goal .small-note { text-align: left; margin: 0; }
-.phone-input { width: 120px; padding: 6px 10px; font-size: 14px; }
+.phone-input { width: 120px; padding: 6px 10px; font-size: 16px; } /* under 16px iOS zooms on focus */
 
 /* Timetable board (admin): drag and drop, or tap then tap. */
 .schedule-board { gap: 10px; }
@@ -876,3 +878,11 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .week-beds i.no { opacity: 0.35; }
 .week-wait { font-size: 12px; font-weight: 600; color: var(--cup-dark); }
 @media (max-width: 560px) { .week-grid { min-width: 820px; } .week-class { padding: 8px; } }
+
+/* Money and counts line up digit by digit, like .kpi strong. */
+.slot-count, .pay-amount, .paid-big strong, .owed strong, .source strong, .goal-head strong { font-variant-numeric: tabular-nums; }
+/* Bars on a phone: the value and its note go under the bar instead of squeezing it to nothing. */
+@media (max-width: 560px) {
+  .hbars li { grid-template-columns: minmax(88px, 38%) 1fr; row-gap: 2px; }
+  .hbar-value { grid-column: 1 / -1; justify-self: end; white-space: normal; text-align: right; font-size: 13px; }
+}

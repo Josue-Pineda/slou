@@ -91,7 +91,7 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
             <div className="kpi"><span className="tag">Margen</span><strong>{mxn(k.marginCents)}</strong><span className="muted">{k.marginCoveragePct < 100 ? `Calculado sobre el ${k.marginCoveragePct}% de las ventas: falta el costo de algunos productos` : "Con el costo de todos los productos"}</span></div>
           </div>
 
-          {k.revenueCents === 0 ? <Empty title="Sin ventas en este periodo">Las gráficas se llenan en cuanto recepción registre ventas en Nueva venta.</Empty> : (
+          {k.revenueCents === 0 ? <Empty title="Sin ventas en este periodo">Las gráficas se llenan en cuanto el Front Desk registre ventas en Nueva venta.</Empty> : (
             <>
               <section className="panel chart-panel">
                 <div className="chart-head">

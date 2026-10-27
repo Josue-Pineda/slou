@@ -1,25 +1,25 @@
 {
   "posts": [
     {
-      "id": "30d40ca3-5d89-4f33-9fb2-f5146747a307",
+      "id": "3137464f-aec1-44db-8577-1fe6490b8aa7",
       "title": null,
       "body": "otra",
       "pinned": false,
-      "createdAt": "2026-10-27T16:40:58.747Z",
+      "createdAt": "2026-10-27T16:54:06.112Z",
       "images": [],
       "likes": 0,
       "comments": 0,
       "liked": false
     },
     {
-      "id": "30631762-50a1-421f-bbcd-eb8247143ce9",
+      "id": "b5d2471b-1983-413c-a860-83319ff87c55",
       "title": null,
       "body": "",
       "pinned": false,
-      "createdAt": "2026-10-27T16:40:58.732Z",
+      "createdAt": "2026-10-27T16:54:06.096Z",
       "images": [
-        "0bb18681-c1c3-4f66-a5cf-427f716bb681",
-        "b8f7e654-95a0-43d3-b9ac-3a9c2c7a4302"
+        "925b276f-80fa-4e2d-bcb2-fa43ee3e2379",
+        "b6be984c-5415-47f5-98ae-35e782badbdb"
       ],
       "likes": 0,
       "comments": 0,

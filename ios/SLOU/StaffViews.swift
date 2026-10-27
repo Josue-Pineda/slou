@@ -234,7 +234,7 @@ struct NewSaleView: View {
                             Button("Quitar") { staff.saleMember = nil; reward = nil }.font(.subheadline)
                         }
                     } else {
-                        Text("Venta de mostrador, sin clienta.").foregroundStyle(Color.muted)
+                        Text("Venta en Front Desk, sin clienta.").foregroundStyle(Color.muted)
                         Button("Buscar a la clienta") { staff.tab = "clientas" }
                     }
                 }

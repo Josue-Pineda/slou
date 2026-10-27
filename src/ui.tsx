@@ -297,7 +297,7 @@ export function MemberSearch({ onPick, autoFocus = false }: { onPick: (m: Member
       {state.status === "error" ? <p className="error">{state.error}</p> : null}
       {state.status === "done" && state.results.length === 0 ? (
         <Empty title={`No encontramos a nadie con “${state.for}”`}>
-          Revisa cómo se escribe o prueba con su teléfono. Si no tiene tarjeta, puede crearla escaneando el QR del mostrador.
+          Revisa cómo se escribe o prueba con su teléfono. Si no tiene tarjeta, puede crearla escaneando el QR del Front Desk.
         </Empty>
       ) : null}
       {state.results.length > 0 ? (

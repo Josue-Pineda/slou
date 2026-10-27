@@ -3,6 +3,7 @@ import { api, errorText } from "./api";
 import { HBars } from "./Charts";
 import { FirstTimeChart } from "./Retention";
 import { Empty, Loading } from "./ui";
+import { clock, plural } from "./time";
 
 // Attendance statistics: which classes fill up and which don't, by teacher,
 // hour, weekday and timetable slot. Cancelled classes and classes without a
@@ -20,7 +21,7 @@ interface Stats {
 }
 
 const WD = ["", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
-const when = (c: One) => `${new Date(`${c.date}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" })}${c.time ? ` · ${c.time}` : ""}`;
+const when = (c: One) => `${new Date(`${c.date}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" })}${c.time ? ` · ${clock(c.time)}` : ""}`;
 const fill = (avg: number, beds: number) => `${Math.round((avg / beds) * 100)}% lleno`;
 
 export default function ClassStats({ days }: { days: number }) {
@@ -36,7 +37,7 @@ export default function ClassStats({ days }: { days: number }) {
   if (!s) return <Loading />;
   const k = s.summary;
   if (!k.classes) return <><Empty title="Aún no hay clases en este periodo">Las gráficas se llenan en cuanto se registre la asistencia en Clases.</Empty><FirstTimeChart /></>;
-  const bars = (rows: Agg[]) => rows.map((r) => ({ label: r.label, value: r.avg, note: `${r.classes} cl.` }));
+  const bars = (rows: Agg[]) => rows.map((r) => ({ label: r.label, value: r.avg, note: plural(r.classes, "clase", "clases") }));
   const avg = (v: number) => v.toFixed(1);
   const per = (v: number) => `${v.toFixed(1)} de ${s.beds}`;
   const top = s.bySlot.slice(0, 5);
@@ -68,7 +69,7 @@ export default function ClassStats({ days }: { days: number }) {
         </section>
         <section className="panel chart-panel">
           <h2>Por horario</h2>
-          <HBars rows={bars(s.byHour)} valueLabel={avg} />
+          <HBars rows={bars(s.byHour.map((r) => ({ ...r, label: clock(r.label) })))} valueLabel={avg} />
         </section>
         {s.byGroup.length > 1 ? (
           <section className="panel chart-panel">
@@ -83,17 +84,17 @@ export default function ClassStats({ days }: { days: number }) {
       <div className="chart-grid wide">
         <section className="panel">
           <h2>Horarios más llenos</h2>
-          <ol className="rank">{top.map((r) => <li key={`${r.wd}${r.time}`}><strong>{WD[r.wd]} {r.time}</strong> · {per(r.avg)} <span className="muted">· {r.classes} clases · {r.teachers}</span></li>)}</ol>
+          <ol className="rank">{top.map((r) => <li key={`${r.wd}${r.time}`}><strong>{WD[r.wd]} {clock(r.time)}</strong> · {per(r.avg)} <span className="muted">· {plural(r.classes, "clase", "clases")} · {r.teachers}</span></li>)}</ol>
         </section>
         {bottom.length ? (
           <section className="panel">
             <h2>Horarios más vacíos</h2>
-            <ol className="rank">{bottom.map((r) => <li key={`${r.wd}${r.time}`}><strong>{WD[r.wd]} {r.time}</strong> · {per(r.avg)} <span className="muted">· {r.classes} clases · {r.teachers}</span></li>)}</ol>
+            <ol className="rank">{bottom.map((r) => <li key={`${r.wd}${r.time}`}><strong>{WD[r.wd]} {clock(r.time)}</strong> · {per(r.avg)} <span className="muted">· {plural(r.classes, "clase", "clases")} · {r.teachers}</span></li>)}</ol>
           </section>
         ) : null}
         <section className="panel">
           <h2>Clases con más asistencia</h2>
-          <ol className="rank">{s.best.map((c, i) => <li key={i}><strong>{c.people} personas</strong> · {when(c)} <span className="muted">· {c.teacher}{c.client ? ` · ${c.client}` : ""}</span></li>)}</ol>
+          <ol className="rank">{s.best.map((c, i) => <li key={i}><strong>{plural(c.people, "persona", "personas")}</strong> · {when(c)} <span className="muted">· {c.teacher}{c.client ? ` · ${c.client}` : ""}</span></li>)}</ol>
         </section>
         <section className="panel">
           <h2>Clases con menos asistencia</h2>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, errorText } from "./api";
 import { Loading, Modal } from "./ui";
 import { currentSubscription, disablePush, enablePush, PUSH_WHY } from "./push";
+import { clock } from "./time";
 
 // The client's side of Phase 2: pick a day, a class and a bed; see and cancel
 // her classes. The first booking asks her to accept the studio's release.
@@ -14,7 +15,7 @@ export interface Schedule { open: boolean; cancelHours: number; beds: number; wa
 const WEEKDAY = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const dayLabel = (d: string) => { const x = new Date(`${d}T12:00:00`); return { wd: WEEKDAY[x.getDay()], n: x.getDate() }; };
 const longDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
-const ampm = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}:${t.slice(3)} ${h < 12 ? "am" : "pm"}`; };
+const ampm = (t: string) => clock(t);
 const hoursTo = (d: string, t: string) => (new Date(`${d}T${t}:00`).getTime() - Date.now()) / 3_600_000;
 
 const MSG: Record<string, string> = {

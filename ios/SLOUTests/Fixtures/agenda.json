@@ -8,27 +8,27 @@
       "date": "2026-10-27",
       "time": "10:00",
       "name": "Pilates",
-      "teacher": "Jess mvqwwohg",
+      "teacher": "Jess mvqxdk98",
       "client": "Koltin",
       "started": true,
       "bookings": [
         {
-          "id": "391718fb-45d2-45c7-a552-64d930e45cf2",
-          "userId": "0d54eea4-6a2e-45d5-bb33-b618f607bff1",
+          "id": "3af075a9-2b0e-43fb-b30a-142826fbe697",
+          "userId": "e64ba988-931d-4d3a-a8bc-e2a9f24cbd24",
           "bed": 1,
           "via": "courtesy",
           "status": "attended",
           "source": "slou",
-          "name": "Cama 3mvqwwohg"
+          "name": "Cama 3mvqxdk98"
         },
         {
-          "id": "028c7ea2-e22f-465c-a17c-c24681eeea52",
-          "userId": "f7215150-5d9a-453e-b39e-b6e6d28facb9",
+          "id": "2e4c32f8-2fad-496a-9da2-3b9ff5a972e1",
+          "userId": "75bf5c4f-58b0-4c7c-bbad-33d2b6c67307",
           "bed": 2,
           "via": "courtesy",
           "status": "no_show",
           "source": "slou",
-          "name": "Cama 4mvqwwohg"
+          "name": "Cama 4mvqxdk98"
         }
       ]
     },
@@ -36,27 +36,27 @@
       "date": "2026-10-27",
       "time": "10:00",
       "name": "Pilates",
-      "teacher": "Brania mvqwwohg",
+      "teacher": "Brania mvqxdk98",
       "client": null,
       "started": true,
       "bookings": [
         {
-          "id": "391718fb-45d2-45c7-a552-64d930e45cf2",
-          "userId": "0d54eea4-6a2e-45d5-bb33-b618f607bff1",
+          "id": "3af075a9-2b0e-43fb-b30a-142826fbe697",
+          "userId": "e64ba988-931d-4d3a-a8bc-e2a9f24cbd24",
           "bed": 1,
           "via": "courtesy",
           "status": "attended",
           "source": "slou",
-          "name": "Cama 3mvqwwohg"
+          "name": "Cama 3mvqxdk98"
         },
         {
-          "id": "028c7ea2-e22f-465c-a17c-c24681eeea52",
-          "userId": "f7215150-5d9a-453e-b39e-b6e6d28facb9",
+          "id": "2e4c32f8-2fad-496a-9da2-3b9ff5a972e1",
+          "userId": "75bf5c4f-58b0-4c7c-bbad-33d2b6c67307",
           "bed": 2,
           "via": "courtesy",
           "status": "no_show",
           "source": "slou",
-          "name": "Cama 4mvqwwohg"
+          "name": "Cama 4mvqxdk98"
         }
       ]
     },
@@ -64,18 +64,45 @@
       "date": "2026-10-27",
       "time": "11:00",
       "name": "Pilates",
-      "teacher": "Brania mvqwwohg",
+      "teacher": "Brania mvqxdk98",
       "client": null,
       "started": false,
       "bookings": [
         {
-          "id": "9aabe309-32c6-48a5-841a-67b3639eec1b",
-          "userId": "cf0498f9-1d13-4107-aa31-66f1721c3d5d",
+          "id": "48f9ded0-9555-442e-955c-3ae219bbab95",
+          "userId": "b8a3f324-4ac9-4f5f-9db1-fc246a30f382",
+          "bed": 1,
+          "via": "courtesy",
+          "status": "booked",
+          "source": "slou",
+          "name": "Fixture mvqxff2g"
+        },
+        {
+          "id": "da7e84ef-ddbf-4db2-a959-c8d7375f29a0",
+          "userId": "e3692a33-8dc4-4103-ae3d-297bb1278368",
+          "bed": 2,
+          "via": "courtesy",
+          "status": "booked",
+          "source": "slou",
+          "name": "Fixture mvqxgbdo"
+        },
+        {
+          "id": "c5088872-768a-435d-bb18-3a1fa340cde2",
+          "userId": "b6f5e74f-5e61-4ec6-a095-54ae039e0afc",
+          "bed": 3,
+          "via": "courtesy",
+          "status": "booked",
+          "source": "slou",
+          "name": "Fixture mvqxgbkj"
+        },
+        {
+          "id": "77fb3595-1088-4128-8efd-1661811773d8",
+          "userId": "e57fed2c-9c68-49a1-b177-1b9506cb117a",
           "bed": 4,
           "via": "courtesy",
           "status": "attended",
           "source": "slou",
-          "name": "Reserva Bmvqwwohg"
+          "name": "Reserva Bmvqxdk98"
         }
       ]
     },
@@ -83,7 +110,7 @@
       "date": "2026-10-27",
       "time": "21:15",
       "name": "Pilates",
-      "teacher": "Sof mvqwwohg",
+      "teacher": "Sof mvqxdk98",
       "client": null,
       "started": false,
       "bookings": []

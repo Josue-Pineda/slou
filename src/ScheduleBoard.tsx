@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, errorText } from "./api";
 import { Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 import type { User } from "./api";
+import { clock } from "./time";
 
 // The weekly timetable as a board, for admins. Drag a class to another day or
 // hour, drop a teacher on a class to give it to her, drop a teacher on an empty
@@ -18,7 +19,8 @@ const COLORS = ["#e8d5c0", "#d6e4d2", "#d9dcef", "#f1d6d6", "#efe3bf", "#d4e6ea"
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 const dayBefore = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
-const ampm = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}${t.slice(2) === ":00" ? "" : t.slice(2)} ${h < 12 ? "am" : "pm"}`; };
+// Compact for the board: "7 am", "7:30 am".
+const ampm = (t: string) => clock(t).replace(":00 ", " ");
 const liveOn = (s: Slot, d: string) => (!s.startsOn || s.startsOn <= d) && (!s.endsOn || s.endsOn >= d);
 
 export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {

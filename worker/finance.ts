@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { now } from "./db";
-import { isDate, localToday, tz } from "./util";
+import { isDate, localToday, normalizeTime, tz } from "./util";
 import { settleClass } from "./bookings";
 import { STUDIO_BEDS } from "./rules";
 
@@ -820,7 +820,8 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
   if (!teacher) return { error: "teacher_not_found", status: 404 };
   if (!isDate(b.date)) return { error: "invalid_date", status: 400 };
   if (b.date > localToday(c.env)) return { error: "future_class", status: 400 };
-  let time = optText(b.time, 10);
+  let time = b.time == null || b.time === "" ? null : normalizeTime(b.time);
+  if (b.time != null && b.time !== "" && !time) return { error: "invalid_time", status: 400 };
   // The group comes from the timetable slot; an extra class may name it directly.
   let client = await classClient(c, b.sourceId);
   if (client === false) return { error: "source_not_found", status: 404 };

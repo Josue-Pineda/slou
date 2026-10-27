@@ -3,6 +3,7 @@ import { api, errorText, mxn, pesos, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
 import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 import { Invoices, Platforms } from "./Invoices";
+import { clock, plural } from "./time";
 
 // Studio bookkeeping, replacing the "Pagos maestras" spreadsheet. Four views
 // share one month: Resumen (income statement), Maestras, Ingresos, Gastos.
@@ -175,7 +176,7 @@ function Summary({ month }: { month: string }) {
           <table className="data statement-table">
             <tbody>
               <tr className="group"><th colSpan={2}>Ingresos</th></tr>
-              {d.income.platforms_detail.map((r) => <Line key={r.name} label={r.name} cents={r.cents} note={r.visits ? `${r.visits} visitas` : undefined} />)}
+              {d.income.platforms_detail.map((r) => <Line key={r.name} label={r.name} cents={r.cents} note={r.visits ? plural(r.visits, "visita", "visitas") : undefined} />)}
               {d.income.counter_detail.map((r) => <Line key={r.category} label={`Front Desk · ${COUNTER_LABEL[r.category] ?? r.category}`} cents={r.cents} note={`${r.units} pzas`} />)}
               {d.income.other_detail.map((r) => <Line key={r.name} label={r.name} cents={r.cents} />)}
               <tr className="subtotal"><td>Total ingresos</td><td className="num">{money(d.income.total)}</td></tr>
@@ -385,7 +386,7 @@ function Teachers({ month }: { month: string }) {
   return (
     <>
       <div className="kpis">
-        <div className="kpi feature"><span className="tag">Pagado a maestras en {monthName(month, { month: "long" })}</span><strong>{money(totals.paid)}</strong><span className="muted">{totals.classes} clases registradas</span></div>
+        <div className="kpi feature"><span className="tag">Pagado a maestras en {monthName(month, { month: "long" })}</span><strong>{money(totals.paid)}</strong><span className="muted">{plural(totals.classes, "clase registrada", "clases registradas")}</span></div>
         <div className="kpi"><span className="tag">Por pagar</span><strong>{money(totals.owed)}</strong><span className="muted">Clases dadas que aún no se pagan</span></div>
       </div>
 
@@ -529,7 +530,7 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
           <label><span className="tag">Hora</span>
             <select required={plan} value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })}>
               <option value="">—</option>
-              {HOURS.map((h) => <option key={h} value={h}>{ampm(h)}</option>)}
+              {(f.time && !HOURS.includes(f.time) ? [...HOURS, f.time].sort() : HOURS).map((h) => <option key={h} value={h}>{ampm(h)}</option>)}
             </select>
           </label>
           <label><span className="tag">Personas <span className="muted">· opcional</span></span><input type="number" inputMode="numeric" min={0} max={6} placeholder="Aún no se sabe" disabled={f.cancelled || f.date > todayLocal()} value={f.cancelled || f.date > todayLocal() ? "" : f.people} onChange={(e) => setF({ ...f, people: e.target.value })} /></label>
@@ -596,9 +597,9 @@ function TeacherForm({ teacher, tiers, onClose, onSaved }: { teacher?: Teacher; 
   );
 }
 
-// Classes always start on the hour: 6 am to 9 pm.
+// Classes start on the hour, 5 am to 9 pm; a value already saved off the hour (7:30) is kept as an option.
 const HOURS = Array.from({ length: 17 }, (_, i) => `${String(i + 5).padStart(2, "0")}:00`);
-const ampm = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
+const ampm = (t: string) => clock(t);
 
 
 function TiersForm({ tiers, onClose, onSaved }: { tiers: Tier[]; onClose: () => void; onSaved: () => void }) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "./api";
 import { Loading } from "./ui";
 import { Roster } from "./Roster";
+import { clock } from "./time";
 
 // The week at a glance, like Fitune's calendar: one column per day, one block
 // per class, and each reformer painted by how its booking pays (package,
@@ -26,7 +27,7 @@ const LABEL = Object.fromEntries(PLATFORMS.map((p) => [p.via, p.label]));
 const shiftDay = (d: string, by: number) => new Date(Date.parse(`${d}T12:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
 const mondayOf = (d: string) => shiftDay(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
 const localToday = () => new Date().toLocaleDateString("en-CA");
-const hhmm = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}:${t.slice(3, 5)} ${h < 12 ? "am" : "pm"}`; };
+const hhmm = (t: string) => clock(t);
 const weekday = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short" }).replace(".", "");
 const dayNum = (d: string) => Number(d.slice(8));
 const range = (from: string) => {

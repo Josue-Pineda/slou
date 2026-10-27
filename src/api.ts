@@ -94,7 +94,7 @@ const wholeFmt = new Intl.NumberFormat("es-MX", { style: "currency", currency: "
 const centsFmt = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const mxn = (cents: number) => (cents % 100 === 0 ? wholeFmt : centsFmt).format(cents / 100);
 
-export const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
+export { clockOf as timeOf } from "./time";
 export const dateOf = (iso: string) => new Date(iso).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
 export const itemsSummary = (items: { name: string; qty: number; isReward?: boolean }[]) =>
   items.map((i) => `${i.qty > 1 ? `${i.qty}× ` : ""}${i.name}${i.isReward ? " (gratis)" : ""}`).join(", ");
@@ -131,7 +131,7 @@ export const ERROR_TEXT: Record<string, string> = {
   privacy_required: "Acepta el aviso de privacidad para continuar.",
   phone_taken: "Ya hay una cuenta con este teléfono. Entra con él desde Entrar o pide en recepción que te la recuperen.",
   email_taken: "Ya hay una cuenta con este correo. Entra con él desde Entrar o pide en recepción que te la recuperen.",
-  not_staff: "Esta cuenta de Google no tiene acceso a recepción.",
+  not_staff: "Esta cuenta de Google no tiene acceso al equipo SLOU.",
   invalid_token: "Este código ya se usó o venció. Pide uno nuevo en recepción.",
   invalid_birthday: "Revisa la fecha de tu cumpleaños.",
   bot_check_failed: "No pudimos confirmar que no eres un robot. Intenta de nuevo.",

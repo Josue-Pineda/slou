@@ -3,6 +3,7 @@ import { api, errorText, type User } from "./api";
 import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 import { Roster } from "./Roster";
 import { WeekCalendar } from "./WeekCalendar";
+import { clock } from "./time";
 
 // "Clases y reservas" opens on the week calendar (WeekCalendar.tsx: every
 // class with its beds colored by platform, like Fitune). "Registrar" is
@@ -25,11 +26,7 @@ const dayTitle = (d: string, today: string) => {
   const rel = d === today ? "Hoy · " : d === shiftDay(today, -1) ? "Ayer · " : d === shiftDay(today, 1) ? "Mañana · " : "";
   return rel + label.charAt(0).toUpperCase() + label.slice(1);
 };
-const hhmm = (t: string | null) => {
-  if (!t) return "—";
-  const [h, m] = t.split(":").map(Number);
-  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
-};
+const hhmm = (t: string | null) => clock(t);
 const nowHHMM = () => new Date().toTimeString().slice(0, 5);
 
 export default function Classes({ user, onLogout }: { user: User; onLogout: () => void }) {

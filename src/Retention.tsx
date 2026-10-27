@@ -59,7 +59,8 @@ export default function Retention() {
 
       <section className="panel">
         <h2>Retención por mes</h2>
-        <HBars rows={closed.map((m) => ({ label: label(m.month), value: m.retention ?? 0, note: `${m.stayed}/${m.prevActive}` }))} valueLabel={(v) => `${v}%`} />
+        {/* A month with nobody the month before has no retention: left out, not drawn as 0%. */}
+        <HBars rows={closed.filter((m) => m.retention != null).map((m) => ({ label: label(m.month), value: m.retention!, note: `${m.stayed}/${m.prevActive}` }))} valueLabel={(v) => `${v}%`} />
       </section>
 
       <section className="panel">

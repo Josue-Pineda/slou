@@ -5,6 +5,7 @@ import Scanner from "./Scanner";
 import { Empty, Loading, MemberSearch, Modal, staffNav, useToast, WorkBar } from "./ui";
 import { CustomerForm } from "./CustomerAdmin";
 import { StaffAlerts } from "./Home";
+import { clock } from "./time";
 
 type Pay = "card" | "cash";
 
@@ -144,7 +145,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
     if (!member) return;
     try {
       const r = await api<{ time: string; bed: number }>("/staff/bookings/checkin-card", { method: "POST", body: { publicId: member.publicId } });
-      toast(`Check-in listo: clase de las ${r.time}, cama ${r.bed}`);
+      toast(`Check-in listo: clase de las ${clock(r.time)}, cama ${r.bed}`);
     } catch (e) {
       toast(e instanceof ApiError && e.code === "no_booking_now" ? "No tiene reserva en la próxima hora. Agrégala en Clases y reservas." : errorText(e), "error");
     }
