@@ -428,7 +428,7 @@ check("after 'Ya se pagó' it shows the date and the alert goes away", paidLease
 // ---------- timetable & reception's day ----------
 const todayIso = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 10); // studio local day (UTC-6)
 const weekday = ((new Date(`${todayIso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
-const slotTime = `0${Math.floor(Math.random() * 5)}:${String(Math.floor(Math.random() * 60)).padStart(2, "0")}`; // early morning: already past
+const slotTime = `00:${String(Math.floor(Math.random() * 60)).padStart(2, "0")}`; // just after midnight: already past unless the suite runs in that hour
 check("reception cannot edit the timetable", (await staff("POST", "/admin/finance/schedule", { teacherId: meli, weekdays: [weekday], time: slotTime })).status === 403);
 const sch = await admin("POST", "/admin/finance/schedule", { teacherId: meli, weekdays: [weekday, weekday === 7 ? 1 : weekday + 1], time: slotTime });
 check("timetable slot added for two days at once", sch.status === 200, sch.body);
@@ -879,6 +879,19 @@ await admin("PATCH", `/admin/invoices/${iv.body.id}`, { paidOn: fu_fd(0), uuid: 
 await admin("POST", `/admin/invoices/${iv2.body.id}/void`);
 const inv_list = (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.invoices;
 check("the month lists them: paid with its folio, the cancelled one marked", inv_list.find((i) => i.id === iv.body.id)?.paidOn === fu_fd(0) && inv_list.find((i) => i.id === iv.body.id).uuid === "ABC-123" && inv_list.find((i) => i.id === iv2.body.id)?.voidedAt, inv_list);
+
+// ---------- Public website ----------
+const st_pk = await staff("POST", "/staff/catalog", { name: `Sitio ${run}`, category: "other", priceCents: 33500, package: { credits: 1, days: 30 } });
+check("reception cannot edit the website text", (await staff("PATCH", `/staff/catalog/${st_pk.body.product.id}`, { siteSection: "more" })).status === 403);
+check("a bad section is refused", (await admin("PATCH", `/staff/catalog/${st_pk.body.product.id}`, { siteSection: "vip" })).body?.error === "invalid_section");
+const st_put = await admin("PATCH", `/staff/catalog/${st_pk.body.product.id}`, { siteSection: "more", description: "1 clase de 50 minutos.\nVigencia: 30 días" });
+check("admin puts a package on the site", st_put.body?.product?.siteSection === "more" && /50 minutos/.test(st_put.body.product.description), st_put.body);
+const st_site = await client()("GET", "/site");
+const st_mine = st_site.body?.packages?.find((p) => p.id === st_pk.body.product.id);
+check("the site lists it without a session, with Fitune's checkout until the app takes payments", st_site.status === 200 && st_mine?.priceCents === 33500 && st_mine.buyUrl.startsWith("https://") && !st_site.body.packages.some((p) => p.name === verde.name), st_site.body);
+check("booking from the site goes to Fitune while client booking is closed", st_site.body?.booking?.inApp === false && /fitune/.test(st_site.body.booking.url));
+const st_sch = await client()("GET", "/site/schedule");
+check("the public schedule has the week's classes, no client-only ones and no names", st_sch.status === 200 && Array.isArray(st_sch.body.classes) && st_sch.body.classes.every((k) => typeof k.free === "number" && !("client" in k)), st_sch.body);
 
 // ---------- profile menu ----------
 check("staff can rename themselves", (await staff("PATCH", "/staff/me", { firstName: "Recepción", lastName: "Slou" })).status === 200);

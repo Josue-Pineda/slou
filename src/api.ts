@@ -52,6 +52,9 @@ export interface Product {
   sort: number;
   stock: number | null;
   package?: { credits: number | null; days: number } | null;
+  description?: string | null;
+  siteSection?: "new" | "more" | "club" | null;
+  buyUrl?: string | null;
 }
 
 export interface SaleItem {

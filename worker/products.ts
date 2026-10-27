@@ -19,13 +19,20 @@ export interface ProductRow {
   stock: number | null;
   package_credits: number | null;
   package_days: number | null;
+  description: string | null;
+  site_section: SiteSection | null;
+  buy_url: string | null;
 }
+
+export type SiteSection = "new" | "more" | "club";
+export const SITE_SECTIONS: SiteSection[] = ["new", "more", "club"];
 
 const CATEGORIES = ["smoothie", "merch", "other"] as const;
 const DEFAULT_GROUP = { smoothie: "Smoothies", merch: "Tienda", other: "Bebidas" } as const;
 
 export const PRODUCT_SELECT = `
   SELECT p.id, p.name, p.category, p.group_name, p.price_cents, p.cost_cents, p.earns_stamp, p.track_stock, p.active, p.sort, p.package_credits, p.package_days,
+         p.description, p.site_section, p.buy_url,
          CASE WHEN p.track_stock = 1
               THEN (SELECT COALESCE(SUM(m.qty), 0) FROM inventory_movements m WHERE m.product_id = p.id)
          END AS stock
@@ -47,6 +54,9 @@ export const productView = (p: ProductRow) => ({
   stock: p.stock,
   // A class package: credits null = unlimited, valid for `days` from the sale.
   package: p.package_days ? { credits: p.package_credits, days: p.package_days } : null,
+  description: p.description,
+  siteSection: p.site_section,
+  buyUrl: p.buy_url,
 });
 
 const cleanText = (v: unknown, max: number) => {
@@ -138,7 +148,8 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
     const id = c.req.param("id");
     const cur = await loadProduct(c, id);
     if (!cur) return c.json({ error: "product_not_found" }, 404);
-    const b = await c.req.json<{ name?: string; category?: string; group?: string | null; priceCents?: number; costCents?: number | null; active?: boolean; sort?: number; grantStamps?: boolean; package?: { credits?: number | null; days?: number } }>();
+    const b = await c.req.json<{ name?: string; category?: string; group?: string | null; priceCents?: number; costCents?: number | null; active?: boolean; sort?: number; grantStamps?: boolean; package?: { credits?: number | null; days?: number };
+      description?: string | null; siteSection?: string | null; buyUrl?: string | null }>();
 
     const next = { ...cur };
     // The type decides stamps and stock, and every sale line copies it. A product
@@ -189,6 +200,19 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
     }
     if (b.active !== undefined) next.active = b.active ? 1 : 0;
     if (Number.isInteger(b.sort)) next.sort = b.sort!;
+    // What the public website shows: only an admin changes it.
+    if (b.description !== undefined || b.siteSection !== undefined || b.buyUrl !== undefined) {
+      if (c.get("user").role !== "admin") return c.json({ error: "forbidden" }, 403);
+      if (b.description !== undefined) next.description = typeof b.description === "string" && b.description.trim() ? b.description.trim().slice(0, 1500) : null;
+      if (b.siteSection !== undefined) {
+        if (b.siteSection !== null && !SITE_SECTIONS.includes(b.siteSection as SiteSection)) return c.json({ error: "invalid_section" }, 400);
+        next.site_section = (b.siteSection as SiteSection) ?? null;
+      }
+      if (b.buyUrl !== undefined) {
+        if (b.buyUrl && !/^https:\/\/[^\s]{4,300}$/.test(b.buyUrl)) return c.json({ error: "invalid_url" }, 400);
+        next.buy_url = b.buyUrl || null;
+      }
+    }
 
     // One history row per field that actually changed.
     const fields: [string, unknown, unknown][] = [
@@ -200,15 +224,20 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
       ["active", cur.active, next.active],
       ["package_credits", cur.package_credits, next.package_credits],
       ["package_days", cur.package_days, next.package_days],
+      ["description", cur.description, next.description],
+      ["site_section", cur.site_section, next.site_section],
+      ["buy_url", cur.buy_url, next.buy_url],
     ];
     const user = c.get("user");
     const at = now();
     const db = c.env.DB;
     const stmts = [
       db.prepare(
-        `UPDATE products SET name = ?, category = ?, group_name = ?, price_cents = ?, cost_cents = ?, earns_stamp = ?, track_stock = ?, active = ?, sort = ?, package_credits = ?, package_days = ?
+        `UPDATE products SET name = ?, category = ?, group_name = ?, price_cents = ?, cost_cents = ?, earns_stamp = ?, track_stock = ?, active = ?, sort = ?, package_credits = ?, package_days = ?,
+                description = ?, site_section = ?, buy_url = ?
          WHERE id = ?`,
-      ).bind(next.name, next.category, next.group_name, next.price_cents, next.cost_cents, next.earns_stamp, next.track_stock, next.active, next.sort, next.package_credits, next.package_days, id),
+      ).bind(next.name, next.category, next.group_name, next.price_cents, next.cost_cents, next.earns_stamp, next.track_stock, next.active, next.sort, next.package_credits, next.package_days,
+        next.description, next.site_section, next.buy_url, id),
       ...fields
         .filter(([, a, z]) => a !== z)
         .map(([field, a, z]) =>

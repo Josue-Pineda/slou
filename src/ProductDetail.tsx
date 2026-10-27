@@ -17,7 +17,40 @@ interface Detail {
 
 const MOVE: Record<Movement["kind"], string> = { restock: "Entrada", sale: "Venta", void: "Venta cancelada", adjust: "Ajuste de conteo" };
 const KIND_LABEL: Record<string, string> = { smoothie: "Smoothie", merch: "Producto de tienda", other: "Bebida sin sello" };
-const FIELD: Record<string, string> = { created: "Alta", category: "Tipo", name: "Nombre", group: "Grupo", price: "Precio", cost: "Costo", active: "Visible en ventas" };
+const FIELD: Record<string, string> = { created: "Alta", category: "Tipo", name: "Nombre", group: "Grupo", price: "Precio", cost: "Costo", active: "Visible en ventas",
+  description: "Descripción en el sitio", site_section: "Sección del sitio", buy_url: "Liga de compra" };
+const SECTION: Record<string, string> = { "": "No se muestra", new: "Nuevo en SLOU", more: "Más de SLOU", club: "SLOU Club" };
+
+// Packages on the public website (/sitio/comprar): section, text and where "Comprar" goes.
+function SitePanel({ p, onSaved }: { p: Product; onSaved: () => void }) {
+  const toast = useToast();
+  const [f, setF] = useState({ section: p.siteSection ?? "", description: p.description ?? "", buyUrl: p.buyUrl ?? "" });
+  const dirty = f.section !== (p.siteSection ?? "") || f.description !== (p.description ?? "") || f.buyUrl !== (p.buyUrl ?? "");
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api(`/staff/catalog/${p.id}`, { method: "PATCH", body: { siteSection: f.section || null, description: f.description, buyUrl: f.buyUrl.trim() || null } });
+      toast("Sitio web actualizado");
+      onSaved();
+    } catch (err) { toast(errorText(err), "error"); }
+  };
+  return (
+    <form className="panel product-form" onSubmit={save}>
+      <h2>En el sitio web</h2>
+      <label><span className="tag">Sección</span>
+        <select value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })}>{Object.entries(SECTION).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+      </label>
+      <label><span className="tag">¿Qué incluye? <span className="muted">· lo que lee la clienta antes de comprar</span></span>
+        <textarea rows={4} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
+      </label>
+      <label><span className="tag">Liga de compra <span className="muted">· vacía = la página de compra de Fitune</span></span>
+        <input inputMode="url" placeholder="https://" value={f.buyUrl} onChange={(e) => setF({ ...f, buyUrl: e.target.value })} />
+      </label>
+      <p className="muted hint">El precio y la vigencia salen de este producto. <a href="/sitio/comprar" target="_blank" rel="noopener">Ver el sitio</a></p>
+      <button type="submit" className="primary" disabled={!dirty}>Guardar</button>
+    </form>
+  );
+}
 const fmtValue = (field: string, v: string | null) => {
   if (v === null) return "—";
   if (field === "price" || field === "cost") return mxn(Number(v));
@@ -166,6 +199,8 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
               </div>
             </form>
           ) : null}
+
+          {p.package && user.role === "admin" ? <SitePanel key={`${p.id}-${p.siteSection}-${p.description}-${p.buyUrl}`} p={p} onSaved={load} /> : null}
 
           <div className="kpis">
             {p.trackStock ? (

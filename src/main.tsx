@@ -1,12 +1,17 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import Site, { SITE_BASE } from "./site/Site";
 import "@fontsource/bagel-fat-one/latin-400.css";
 import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./styles.css";
 
+// The public website lives next to the app; it needs no session.
+const path = window.location.pathname;
+const isSite = path === SITE_BASE || path.startsWith(`${SITE_BASE}/`);
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {isSite ? <Site path={path} /> : <App />}
   </StrictMode>,
 );
