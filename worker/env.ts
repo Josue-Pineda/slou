@@ -5,6 +5,9 @@ export interface Env {
   ADMIN_EMAILS: string;
   STUDIO_NAME: string;
   DEV_LOGIN?: string;
+  // Web Push (class reminders): the VAPID private key as a JWK (secret), and who to contact.
+  VAPID_PRIVATE_JWK?: string;
+  VAPID_SUBJECT?: string;
   // SQLite modifier for the studio's local time, e.g. "-6 hours" (Mexico City, no DST).
   STUDIO_UTC_OFFSET?: string;
   // Optional anti-bot check on sign-up; both must be set for it to run.

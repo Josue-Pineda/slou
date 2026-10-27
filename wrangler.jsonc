@@ -22,5 +22,6 @@
     "ADMIN_EMAILS": "jpinedabejar@gmail.com,bmaylett@gmail.com,montsexia30@gmail.com,slou.studio1216@gmail.com",
     "STUDIO_NAME": "Slou"
   },
+  "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true }
 }

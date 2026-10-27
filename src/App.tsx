@@ -99,7 +99,7 @@ export default function App() {
     if (path.startsWith("/admin")) return work(<Home {...props} />);
   }
   if (staffArea)
-    return <StaffLogin config={config} onLogin={refresh} onLogout={logout} notice="Esta sesión es de una tarjeta de clienta, no de recepción." />;
+    return <StaffLogin config={config} onLogin={refresh} onLogout={logout} notice="Esta sesión es de una tarjeta de clienta, no de Front Desk." />;
   if (me.user.role !== "customer") return <StaffHome config={config} user={me.user} onLogout={logout} />;
   return <CardPage config={config} user={me.user} card={me.card} history={me.history} onRefresh={refresh} onLogout={logout} />;
 }

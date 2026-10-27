@@ -24,7 +24,7 @@ export const USED_SQL = (p = "p") => `(
   (SELECT COUNT(*) FROM client_visits v WHERE v.package_id = ${p}.id AND v.status = 'attended' AND v.source <> 'slou')
   + (SELECT COUNT(*) FROM bookings b WHERE b.package_id = ${p}.id AND b.status IN ${TAKES_CREDIT}))`;
 
-export interface Settings { clientBooking: boolean; cancelHours: number; bookingDays: number; weeklyLimit: number; waiverText: string }
+export interface Settings { clientBooking: boolean; cancelHours: number; bookingDays: number; weeklyLimit: number; waiverText: string; reminderHours: number }
 
 export async function settings(env: Env): Promise<Settings> {
   const { results } = await env.DB.prepare("SELECT key, value FROM studio_settings").all<{ key: string; value: string }>();
@@ -35,6 +35,7 @@ export async function settings(env: Env): Promise<Settings> {
     bookingDays: Number(m.get("booking_days") ?? 14),
     weeklyLimit: Number(m.get("weekly_limit") ?? 0),
     waiverText: m.get("waiver_text") ?? "",
+    reminderHours: Number(m.get("reminder_hours") ?? 2),
   };
 }
 
@@ -235,6 +236,7 @@ async function calendar(env: Env, from: string, to: string, userId: string | nul
     return {
       date: k.date, time: k.time, name: k.name, teacher: k.teacher.split(" ")[0], client: publicOnly ? undefined : k.client,
       takenBeds: taken, free: STUDIO_BEDS - taken.length, waitlist: here.filter((b) => b.status === "waitlist").length,
+      checkedIn: here.filter((b) => b.status === "attended").length,
       started: `${k.date} ${k.time}` <= nowStamp,
       mine: mine ? { id: mine.id, bed: mine.bed, status: mine.status } : null,
     };
@@ -381,6 +383,7 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
     if (b.cancelHours !== undefined) { if (!num(b.cancelHours, 0, 72)) return c.json({ error: "invalid_setting" }, 400); rows.push(["cancel_hours", String(b.cancelHours)]); }
     if (b.bookingDays !== undefined) { if (!num(b.bookingDays, 1, 60)) return c.json({ error: "invalid_setting" }, 400); rows.push(["booking_days", String(b.bookingDays)]); }
     if (b.weeklyLimit !== undefined) { if (!num(b.weeklyLimit, 0, 21)) return c.json({ error: "invalid_setting" }, 400); rows.push(["weekly_limit", String(b.weeklyLimit)]); }
+    if (b.reminderHours !== undefined) { if (!num(b.reminderHours, 1, 24)) return c.json({ error: "invalid_setting" }, 400); rows.push(["reminder_hours", String(b.reminderHours)]); }
     if (b.waiverText !== undefined) { const t = String(b.waiverText).trim(); if (t.length < 20 || t.length > 3000) return c.json({ error: "invalid_setting" }, 400); rows.push(["waiver_text", t]); }
     if (rows.length) await c.env.DB.batch(rows.map(([k, v]) => c.env.DB.prepare("INSERT INTO studio_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").bind(k, v)));
     return c.json(await settings(c.env));

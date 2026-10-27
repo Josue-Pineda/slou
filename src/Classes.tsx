@@ -42,14 +42,14 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
   const [extra, setExtra] = useState(false);
 
   // Bookings per class (beds taken, waitlist), and the class whose list is open.
-  const [beds, setBeds] = useState<Record<string, { taken: number; waitlist: number }>>({});
+  const [beds, setBeds] = useState<Record<string, { taken: number; waitlist: number; checkedIn: number }>>({});
   const [roster, setRoster] = useState<string | null>(null);
   const load = useCallback(() => {
     setError(null);
     api<Day>(`/staff/classes/day${date ? `?date=${date}` : ""}`).then((d) => {
       setDay(d); setDate(d.date);
-      api<{ classes: { time: string; takenBeds: number[]; waitlist: number }[] }>(`/staff/bookings/calendar?from=${d.date}&to=${d.date}`)
-        .then((r) => setBeds(Object.fromEntries(r.classes.map((k) => [k.time, { taken: k.takenBeds.length, waitlist: k.waitlist }])))).catch(() => setBeds({}));
+      api<{ classes: { time: string; takenBeds: number[]; waitlist: number; checkedIn: number }[] }>(`/staff/bookings/calendar?from=${d.date}&to=${d.date}`)
+        .then((r) => setBeds(Object.fromEntries(r.classes.map((k) => [k.time, { taken: k.takenBeds.length, waitlist: k.waitlist, checkedIn: k.checkedIn }])))).catch(() => setBeds({}));
     }).catch((e) => setError(errorText(e)));
   }, [date]);
   useEffect(load, [load]);
@@ -129,7 +129,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
 
   return (
     <main className="work">
-      <WorkBar title={isAdmin ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(isAdmin)} onLogout={onLogout} />
+      <WorkBar title={isAdmin ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(isAdmin)} onLogout={onLogout} />
       <div className="page-head">
         <div>
           <h1>Clases</h1>
@@ -197,7 +197,12 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
                   <p className="muted small-note">La asistencia se registra el día de la clase.</p>
                 ) : (
                   <>
-                    <p className="tag">¿Cuántas personas llegaron?</p>
+                    {s.time && beds[s.time]?.taken ? (
+                      <button className="primary full" disabled={busy === key} onClick={() => record(s, beds[s.time!].checkedIn)}>
+                        Registrar con check-in: {beds[s.time].checkedIn} de {beds[s.time].taken} {beds[s.time].taken === 1 ? "reservada" : "reservadas"}
+                      </button>
+                    ) : null}
+                    <p className="tag">{s.time && beds[s.time]?.taken ? "O toca cuántas llegaron en total" : "¿Cuántas personas llegaron?"}</p>
                     <div className="count-pad" role="group" aria-label={`Personas en la clase de ${hhmm(s.time)}`}>
                       {counts.map((n) => <button key={n} disabled={busy === key} onClick={() => record(s, n)}>{n}</button>)}
                     </div>

@@ -64,7 +64,7 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
 
   return (
     <main className="work">
-      <WorkBar title={isAdmin ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(isAdmin)} onLogout={onLogout} />
+      <WorkBar title={isAdmin ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(isAdmin)} onLogout={onLogout} />
       <div className="page-head">
         <h1>Reporte de ventas</h1>
         <div className="head-actions">

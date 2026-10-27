@@ -30,7 +30,7 @@ export default function Inventory({ user, onLogout }: { user: User; onLogout: ()
 
   return (
     <main className="work">
-      <WorkBar title={user.role === "admin" ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />
+      <WorkBar title={user.role === "admin" ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />
       <div className="page-head"><h1>Inventario</h1><a className="button small" href="/staff/productos">Registrar entrada</a></div>
       {error ? <p className="error">{error}</p> : null}
       {!inv && !error ? <Loading /> : null}

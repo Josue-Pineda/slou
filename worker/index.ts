@@ -11,6 +11,7 @@ import { registerDashboardRoutes } from "./dashboard";
 import { registerReportRoutes } from "./reports";
 import { registerCustomerRoutes } from "./customers";
 import { registerBookingRoutes } from "./bookings";
+import { registerPushRoutes, sendReminders } from "./push";
 import { registerFinanceRoutes } from "./finance";
 import { registerHomeRoutes } from "./home";
 import { registerMessageRoutes } from "./messages";
@@ -354,6 +355,7 @@ registerDashboardRoutes(app);
 registerReportRoutes(app);
 registerCustomerRoutes(app);
 registerBookingRoutes(app);
+registerPushRoutes(app);
 registerFinanceRoutes(app);
 registerHomeRoutes(app);
 registerMessageRoutes(app);
@@ -365,4 +367,10 @@ app.onError((err, c) => {
   return c.json({ error: "server_error" }, 500);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  // Every 15 minutes: class reminders (Cron Triggers work on the free plan).
+  async scheduled(_: ScheduledController, env: AppEnv["Bindings"], ctx: ExecutionContext) {
+    ctx.waitUntil(sendReminders(env));
+  },
+} satisfies ExportedHandler<AppEnv["Bindings"]>;

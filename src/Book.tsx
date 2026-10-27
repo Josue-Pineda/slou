@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, errorText } from "./api";
 import { Loading, Modal } from "./ui";
+import { currentSubscription, disablePush, enablePush, PUSH_WHY } from "./push";
 
 // The client's side of Phase 2: pick a day, a class and a bed; see and cancel
 // her classes. The first booking asks her to accept the studio's release.
@@ -142,6 +143,29 @@ export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
   );
 }
 
+// Turn reminders on or off for this phone.
+function Reminders() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => { currentSubscription().then((s) => setOn(!!s)).catch(() => setOn(false)); }, []);
+  const toggle = async () => {
+    setNote(null);
+    try {
+      if (on) { await disablePush(); setOn(false); return; }
+      const why = await enablePush();
+      if (why) setNote(PUSH_WHY[why] ?? why); else { setOn(true); setNote("Listo: te avisamos antes de cada clase."); }
+    } catch (e) { setNote(errorText(e)); }
+  };
+  if (on === null) return null;
+  return (
+    <div className="reminders">
+      <div><strong>Recordatorios de clase</strong><span className="muted block small">{on ? "Activados en este celular" : "Te avisamos antes de tu clase"}</span></div>
+      <button className={on ? "secondary small" : "primary small"} onClick={toggle}>{on ? "Desactivar" : "Activar"}</button>
+      {note ? <p className="muted small reminders-note">{note}</p> : null}
+    </div>
+  );
+}
+
 export function MyClassesTab({ s, reload }: { s: Schedule; reload: () => void }) {
   const [msg, setMsg] = useState<string | null>(null);
   const cancel = async (b: MyBooking) => {
@@ -153,6 +177,7 @@ export function MyClassesTab({ s, reload }: { s: Schedule; reload: () => void })
   return (
     <section className="my-classes" aria-label="Mis clases">
       {msg ? <p className="notice">{msg}</p> : null}
+      <Reminders />
       {s.bookings.length === 0 ? <p className="muted center-note">No tienes clases reservadas.</p> : (
         <ul className="class-list">
           {s.bookings.map((b) => {

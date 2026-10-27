@@ -3,7 +3,7 @@ import { api, errorText, type User } from "./api";
 import { Loading, staffNav, useToast, WorkBar } from "./ui";
 
 // Clases → Reglas de reserva: what clients can do from the app.
-interface S { clientBooking: boolean; cancelHours: number; bookingDays: number; weeklyLimit: number; waiverText: string }
+interface S { clientBooking: boolean; cancelHours: number; bookingDays: number; weeklyLimit: number; waiverText: string; reminderHours: number }
 
 export default function BookingSettings({ user, onLogout }: { user: User; onLogout: () => void }) {
   const toast = useToast();
@@ -26,7 +26,7 @@ export default function BookingSettings({ user, onLogout }: { user: User; onLogo
               <h2>{s.clientBooking ? "Las clientas reservan desde la app" : "Solo recepción reserva"}</h2>
               <p className="muted">{s.clientBooking
                 ? "Ven el calendario, eligen cama y cancelan desde su app. Mientras Fitune siga abierto, revisa que una clase no se llene en los dos lados."
-                : "Recepción aparta lugares desde Registrar clases → Reservas. Abre la app a las clientas cuando dejen de reservar en Fitune."}</p>
+                : "Front Desk aparta lugares desde Clases y reservas → Reservas. Abre la app a las clientas cuando dejen de reservar en Fitune."}</p>
             </div>
             <button className={s.clientBooking ? "secondary" : "primary"} onClick={() => save({ ...s, clientBooking: !s.clientBooking }, s.clientBooking ? "Reservas en la app cerradas" : "Reservas en la app abiertas")}>
               {s.clientBooking ? "Cerrar reservas en la app" : "Abrir reservas en la app"}
@@ -36,6 +36,7 @@ export default function BookingSettings({ user, onLogout }: { user: User; onLogo
             <div className="form-row">
               <label><span className="tag">Cancelar sin costo hasta</span><span className="input-suffix"><input type="number" min={0} max={72} value={s.cancelHours} onChange={(e) => setS({ ...s, cancelHours: Number(e.target.value) })} /> horas antes</span></label>
               <label><span className="tag">El calendario abre</span><span className="input-suffix"><input type="number" min={1} max={60} value={s.bookingDays} onChange={(e) => setS({ ...s, bookingDays: Number(e.target.value) })} /> días adelante</span></label>
+              <label><span className="tag">Recordatorio por notificación</span><span className="input-suffix"><input type="number" min={1} max={24} value={s.reminderHours} onChange={(e) => setS({ ...s, reminderHours: Number(e.target.value) })} /> horas antes</span></label>
               <label><span className="tag">Máximo de clases por semana</span><span className="input-suffix"><input type="number" min={0} max={21} value={s.weeklyLimit} onChange={(e) => setS({ ...s, weeklyLimit: Number(e.target.value) })} /> (0 = sin límite)</span></label>
             </div>
             <label><span className="tag">Deslinde que firma en su primera reserva</span>

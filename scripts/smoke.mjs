@@ -805,6 +805,24 @@ const bkSettled = (await staff("GET", `/staff/bookings/roster?date=${bkToday}&ti
 check("recording the class marks who did not come as no-show", bkSettled.find((b) => b.userId === bkUsers[2].id)?.status === "attended" && bkSettled.find((b) => b.userId === bkUsers[3].id)?.status === "no_show", bkSettled);
 const bkVisits = (await staff("GET", `/staff/customers/${bkUsers[2].id}/profile`)).body?.totals;
 check("an attended booking counts as a class in her profile and reports", bkVisits?.attended === 1, bkVisits);
+// Class reminders (Web Push): subscribe, the cron finds the class, and it goes out once.
+check("the app gets the VAPID public key", typeof (await anon("GET", "/push/key")).body?.key === "string" && (await anon("GET", "/push/key")).body.key.length > 80);
+check("subscribing needs a session", [401, 403].includes((await anon("POST", "/me/push", { endpoint: "https://127.0.0.1:9/x", keys: { p256dh: "a", auth: "b" } })).status));
+check("a client subscribes this phone", (await bkAna("POST", "/me/push", { endpoint: `https://127.0.0.1:9/push-${run}`, keys: { p256dh: "BPk", auth: "au" } })).status === 200);
+const rmHour = new Date(Date.now() - 6 * 3_600_000 + 3_600_000).toISOString().slice(11, 13) + ":00";
+const rmDate = new Date(Date.now() - 6 * 3_600_000 + 3_600_000).toISOString().slice(0, 10);
+if (rmHour !== "00:00") {
+  await staff("POST", "/staff/classes/extra", { date: rmDate, time: rmHour, teacherId: bkTeacher.id });
+  await staff("POST", "/staff/bookings", { userId: bkMe.id, date: rmDate, time: rmHour, via: "courtesy", bed: 4 });
+  check("reception cannot run the reminders", (await staff("POST", "/admin/push/run")).status === 403);
+  const rm1 = await admin("POST", "/admin/push/run");
+  check("the reminder sweep finds her class within the window", rm1.body?.due >= 1, rm1.body);
+  check("and never sends the same reminder twice", (await admin("POST", "/admin/push/run")).body?.due === 0);
+  const rmText = (await bkAna("GET", "/me/reminder")).body;
+  check("the notification says which class and bed", /Tu clase de .* es a las/.test(rmText?.title ?? "") && /Cama 4/.test(rmText.body), rmText);
+}
+check("reminder hours are a booking rule", (await admin("PUT", "/admin/booking-settings", { reminderHours: 3 })).body?.reminderHours === 3);
+await admin("PUT", "/admin/booking-settings", { reminderHours: 2 });
 await admin("PUT", "/admin/booking-settings", { clientBooking: false });
 
 // ---------- profile menu ----------

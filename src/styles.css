@@ -826,3 +826,5 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .waiver-check input { width: 22px; height: 22px; flex: none; margin: 0; }
 .app-tabs button { font-size: 14px; line-height: 1.1; }
 .page:has(> .app-tabs) { justify-content: flex-start; padding-top: calc(24px + env(safe-area-inset-top, 0px)); }
+.reminders { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--pass-mid); }
+.reminders-note { grid-column: 1 / -1; margin: 0; }

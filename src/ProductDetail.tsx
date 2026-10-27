@@ -93,7 +93,7 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
 
   return (
     <main className="work">
-      <WorkBar title={user.role === "admin" ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />
+      <WorkBar title={user.role === "admin" ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />
       <a className="back" href="/staff/productos">← Productos</a>
       {error ? <p className="error">{error}</p> : null}
       {!d && !error ? <Loading /> : null}

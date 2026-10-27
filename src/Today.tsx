@@ -47,7 +47,7 @@ export default function Today({ user, onLogout }: { user: User; onLogout: () => 
   const t = data?.totals;
   return (
     <main className="work">
-      <WorkBar title={isAdmin ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(isAdmin)} onLogout={onLogout} />
+      <WorkBar title={isAdmin ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(isAdmin)} onLogout={onLogout} />
       <div className="page-head">
         <h1>Ventas del día</h1>
         {isAdmin ? <input type="date" aria-label="Fecha" value={date} max={todayLocal()} onChange={(e) => e.target.value && setDate(e.target.value)} /> : <span className="muted">{new Date().toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" })}</span>}

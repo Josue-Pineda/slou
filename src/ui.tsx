@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type Member, type User } from "./api";
 import { Logo } from "./LoyaltyCard";
+import { enablePush, PUSH_WHY } from "./push";
 
 // ---------- toasts ----------
 // A toast can carry one action ("Deshacer"); it then stays a little longer.
@@ -96,6 +97,15 @@ function ProfileMenu({ onLogout }: { onLogout?: () => void }) {
     }
   };
   const fullName = [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email;
+  // Subscribes this device and sends one push right away, to check it arrives.
+  const testPush = async () => {
+    try {
+      const why = await enablePush();
+      if (why) return setError(PUSH_WHY[why] ?? why);
+      const r = await api<{ sent: number }>("/me/push/test", { method: "POST" });
+      setError(r.sent ? "Enviada: debe llegar en unos segundos." : "No se pudo enviar. Intenta de nuevo.");
+    } catch (err) { setError(errorText(err)); }
+  };
   return (
     <div className="profile-menu" ref={ref}>
       <button className="avatar-btn" aria-label="Mi cuenta" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}><Avatar u={u} /></button>
@@ -103,7 +113,7 @@ function ProfileMenu({ onLogout }: { onLogout?: () => void }) {
         <div className="profile-pop" role="menu">
           <div className="profile-head">
             <Avatar u={u} size={48} />
-            <div><strong>{fullName}</strong><span className="muted block small">{u.email}</span><span className="tag">{u.role === "admin" ? "Administración" : "Recepción"}</span></div>
+            <div><strong>{fullName}</strong><span className="muted block small">{u.email}</span><span className="tag">{u.role === "admin" ? "Administración" : "Front Desk"}</span></div>
           </div>
           {editing ? (
             <form className="profile-form" onSubmit={save}>
@@ -116,9 +126,11 @@ function ProfileMenu({ onLogout }: { onLogout?: () => void }) {
             <>
               <button role="menuitem" className="profile-item" onClick={() => setEditing(true)}>Editar mi nombre</button>
               {u.role === "admin" ? <a role="menuitem" className="profile-item" href="/admin/equipo">Equipo y accesos</a> : null}
+              <button role="menuitem" className="profile-item" onClick={testPush}>Probar notificaciones aquí</button>
               {onLogout ? <button role="menuitem" className="profile-item danger-text" onClick={onLogout}>Cerrar sesión</button> : null}
             </>
           )}
+          {!editing && error ? <p className="muted small profile-note">{error}</p> : null}
           <p className="muted small profile-note">La foto viene de tu cuenta de Google.</p>
         </div>
       ) : null}
@@ -217,8 +229,8 @@ export function WorkBar({ title, user, nav, onLogout }: { title: string; user: s
 // teachers (week, month and timetable); its totals feed Finanzas as "Sueldos".
 export const staffNav = (isAdmin: boolean): NavItem[] => [
   ...(isAdmin ? [{ href: "/admin", label: "Inicio", section: "" }] : []),
-  { href: "/staff", label: "Nueva venta", section: "Mostrador" },
-  { href: "/staff/hoy", label: "Ventas del día", section: "Mostrador" },
+  { href: "/staff", label: "Nueva venta", section: "Front Desk" },
+  { href: "/staff/hoy", label: "Ventas del día", section: "Front Desk" },
   { href: "/staff/clases", label: "Clases y reservas", section: "Clases" },
   ...(isAdmin ? [{ href: "/admin/reservas", label: "Reglas de reserva", section: "Clases" }] : []),
   { href: isAdmin ? "/admin/clientas" : "/staff/clientas", label: "Clientas", section: "Clientas" },

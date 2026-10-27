@@ -159,7 +159,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
     }
   };
 
-  const bar = <WorkBar title={user.role === "admin" ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />;
+  const bar = <WorkBar title={user.role === "admin" ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />;
 
   if (done) {
     const m = done.member;

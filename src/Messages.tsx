@@ -33,7 +33,7 @@ export default function Messages({ user, onLogout }: { user: User; onLogout: () 
   ];
   return (
     <main className="work">
-      <WorkBar title={isAdmin ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(isAdmin)} onLogout={onLogout} />
+      <WorkBar title={isAdmin ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(isAdmin)} onLogout={onLogout} />
       <div className="page-head">
         <div>
           <h1>Seguimiento</h1>

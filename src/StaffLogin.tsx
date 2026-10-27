@@ -80,7 +80,7 @@ export default function StaffLogin(props: { config: Config; onLogin: () => void;
           <Logo name={config.studioName} />
         </header>
         <div className="pass-body login">
-          <p className="tag">Recepción</p>
+          <p className="tag">Front Desk</p>
           {notice ? (
             <>
               <p className="muted">{notice}</p>
@@ -97,7 +97,7 @@ export default function StaffLogin(props: { config: Config; onLogin: () => void;
                   <button type="submit" className="primary">Entrar</button>
                 </form>
               ) : null}
-              {!config.googleClientId && !config.devLogin ? <p className="error">El inicio de sesión de recepción no está configurado.</p> : null}
+              {!config.googleClientId && !config.devLogin ? <p className="error">El inicio de sesión de Front Desk no está configurado.</p> : null}
             </>
           )}
           {error ? <p className="error">{error}</p> : null}

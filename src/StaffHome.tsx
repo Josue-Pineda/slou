@@ -12,8 +12,8 @@ export default function StaffHome({ config, user, onLogout }: { config: Config; 
           <Logo name={config.studioName} />
         </header>
         <div className="pass-body login">
-          <p className="tag">{user.role === "admin" ? "Administración" : "Recepción"} · {user.email}</p>
-          <a className="button primary" href="/staff">Abrir escáner de recepción</a>
+          <p className="tag">{user.role === "admin" ? "Administración" : "Front Desk"} · {user.email}</p>
+          <a className="button primary" href="/staff">Abrir Front Desk</a>
           {user.role === "admin" ? <a className="button" href="/admin">Administración</a> : null}
           <p className="muted small-note">Esta cuenta es para trabajar. Tu tarjeta de clienta se crea aparte, con el formulario.</p>
         </div>
