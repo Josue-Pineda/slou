@@ -196,7 +196,7 @@ function Import() {
   const toast = useToast();
   const [files, setFiles] = useState<{ name: string; kind: FituneKind; rows: Record<string, string | null>[]; skipped: number; preview?: Summary; done?: Summary }[]>([]);
   const [busy, setBusy] = useState(false);
-  type Summary = { rows: number; contacts: number; newContacts: number; withoutPhone: number; packages: number; visits: number; firstTime: number; issueCount: number; issues: string[] };
+  type Summary = { rows: number; contacts: number; newContacts: number; withoutPhone: number; packages: number; visits: number; bookings?: number; bookingsUpdated?: number; firstTime: number; issueCount: number; issues: string[] };
 
   // Big files (a year of classes) go in parts: each request stays small for the Worker.
   const send = async (kind: FituneKind, rows: Record<string, string | null>[], commit: boolean) => {
@@ -205,7 +205,7 @@ function Import() {
       const s = await api<Summary>("/admin/fitune/import", { method: "POST", body: { kind, rows: rows.slice(i, i + IMPORT_CHUNK), commit } });
       total = !total ? s : {
         ...s, rows: total.rows + s.rows, contacts: total.contacts + s.contacts, newContacts: total.newContacts + s.newContacts, withoutPhone: total.withoutPhone + s.withoutPhone,
-        packages: total.packages + s.packages, visits: total.visits + s.visits, firstTime: Math.max(total.firstTime, s.firstTime),
+        packages: total.packages + s.packages, visits: total.visits + s.visits, bookings: (total.bookings ?? 0) + (s.bookings ?? 0), bookingsUpdated: (total.bookingsUpdated ?? 0) + (s.bookingsUpdated ?? 0), firstTime: Math.max(total.firstTime, s.firstTime),
         issueCount: total.issueCount + s.issueCount, issues: [...total.issues, ...s.issues].slice(0, 20),
       };
     }
@@ -258,7 +258,7 @@ function Import() {
         return (
           <div key={f.name} className="import-summary">
             <strong>{f.kind === "packs" ? "Membresías y packs" : f.kind === "contacts" ? "Detalles de contacto" : "Últimas asistencias"}</strong> <span className="muted">· {f.name}</span>
-            <p>{s.rows} renglones · {s.contacts} clientas ({s.newContacts} nuevas, {s.withoutPhone} sin teléfono) · {s.packages} paquetes nuevos · {f.kind === "attendance" ? `${s.visits} clases · ` : f.kind === "contacts" ? `${s.visits} próximas reservas · ` : ""}{s.firstTime} First Time</p>
+            <p>{s.rows} renglones · {s.contacts} clientas ({s.newContacts} nuevas, {s.withoutPhone} sin teléfono) · {s.packages} paquetes nuevos · {f.kind === "attendance" ? `${s.visits} clases · ${s.bookings ?? 0} reservas próximas (con cama en Clases y reservas)${s.bookingsUpdated ? `, ${s.bookingsUpdated} actualizadas` : ""} · ` : f.kind === "contacts" ? `${s.visits} próximas reservas · ` : ""}{s.firstTime} First Time</p>
             {s.issueCount || f.skipped ? <p className="due-text small-note">{s.issueCount + f.skipped} renglones sin fecha o correo se omitieron.</p> : null}
             {f.done ? <p className="ok-text small-note">✓ Importado</p> : null}
           </div>

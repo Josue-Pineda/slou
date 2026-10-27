@@ -2,6 +2,7 @@ import type { Context, Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { requireRole } from "./auth";
 import { now, randomToken } from "./db";
+import { syncFituneBookings, type FituneBooking } from "./bookings";
 import { localToday } from "./util";
 import { normalizeEmail, normalizePhone } from "./validate";
 import { apiEnabled, render, sendTemplate, waLink, type TemplateRow } from "./whatsapp";
@@ -110,6 +111,18 @@ interface VisitRow { email: string; name?: string; phone?: string; classDate: st
 const STATUSES = ["attended", "booked", "cancelled", "no_show"] as const;
 const PLATFORMS = /fitpass|total\s*pass|wellhub|gympass|classpass|koltin|cortes[ií]a|free|gratis/i;
 const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+// The platform behind a Fitune payment option; null for a studio package.
+export function platformOf(payment: string | undefined): string | null {
+  const p = (payment ?? "").toLowerCase();
+  if (/fitpass/.test(p)) return "fitpass";
+  if (/total\s*pass/.test(p)) return "totalpass";
+  if (/wellhub|gympass/.test(p)) return "wellhub";
+  if (/classpass/.test(p)) return "classpass";
+  if (/koltin/.test(p)) return "koltin";
+  if (/cortes[ií]a|free|gratis/.test(p)) return "courtesy";
+  return null;
+}
 
 // "2 semanas" / "1 mes" / "2 meses" / "10 días" → days.
 export function frequencyDays(f: string | undefined): number | null {
@@ -227,7 +240,11 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
     newPacks.push(row);
     packList.push({ id: row.id, userId, name: row.name, purchasedOn: row.purchasedOn, ext });
   }
-  const newVisits: { id: string; userId: string; packageId: string | null; ext: string; date: string; time: string | null; className: string | null; status: string }[] = [];
+  const newVisits: { id: string; userId: string; packageId: string | null; ext: string; date: string; time: string | null; className: string | null; status: string; payment: string | null; platform: string | null }[] = [];
+  // Classes from today on are bookings, not visits: they get a bed in the app so
+  // reception sees them and nobody else is booked into the same spot.
+  const today = localToday(c.env);
+  const bookings: FituneBooking[] = [];
   for (const v of visits) {
     const userId = userOf.get(v.email)!;
     let packageId: string | null = null;
@@ -244,8 +261,14 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
         packageId = row.id;
       }
     }
-    newVisits.push({ id: crypto.randomUUID(), userId, packageId, ext: `${v.email}|${v.classDate}T${v.classTime ?? ""}${v.seq ?? ""}`, date: v.classDate,
-      time: v.classTime ?? null, className: v.className ?? null, status: v.status });
+    const ext = `${v.email}|${v.classDate}T${v.classTime ?? ""}${v.seq ?? ""}`;
+    const platform = platformOf(v.payment);
+    if (kind === "attendance" && v.classDate >= today && v.classTime && !v.seq && (v.status === "booked" || v.status === "cancelled")) {
+      bookings.push({ ext, userId, date: v.classDate, time: v.classTime, status: v.status, platform, packageId });
+      continue;
+    }
+    newVisits.push({ id: crypto.randomUUID(), userId, packageId, ext, date: v.classDate,
+      time: v.classTime ?? null, className: v.className ?? null, status: v.status, payment: v.payment ?? null, platform });
   }
 
   const summary = {
@@ -255,6 +278,7 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
     withoutPhone: [...people.values()].filter((p) => !p.phone).length,
     packages: newPacks.length,
     visits: newVisits.length,
+    bookings: bookings.filter((b) => b.status === "booked").length,
     firstTime: packList.filter((p) => /first time/i.test(p.name)).length,
     issues: issues.slice(0, 20),
     issueCount: issues.length,
@@ -280,10 +304,11 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
        ON CONFLICT (id) DO UPDATE SET external_id = excluded.external_id, purchased_on = excluded.purchased_on, expires_on = excluded.expires_on`,
     ).bind(at, JSON.stringify([...newPacks, ...refreshed])),
     db.prepare(
-      `INSERT INTO client_visits (id, user_id, package_id, source, external_id, class_date, class_time, class_name, status, created_at)
+      `INSERT INTO client_visits (id, user_id, package_id, source, external_id, class_date, class_time, class_name, status, payment, platform, created_at)
        SELECT j.value ->> 'id', j.value ->> 'userId', j.value ->> 'packageId', 'fitune', j.value ->> 'ext', j.value ->> 'date',
-              j.value ->> 'time', j.value ->> 'className', j.value ->> 'status', ? FROM json_each(?) j WHERE true
-       ON CONFLICT DO UPDATE SET status = excluded.status, package_id = COALESCE(excluded.package_id, client_visits.package_id)`,
+              j.value ->> 'time', j.value ->> 'className', j.value ->> 'status', j.value ->> 'payment', j.value ->> 'platform', ? FROM json_each(?) j WHERE true
+       ON CONFLICT DO UPDATE SET status = excluded.status, package_id = COALESCE(excluded.package_id, client_visits.package_id),
+              payment = COALESCE(excluded.payment, client_visits.payment), platform = COALESCE(excluded.platform, client_visits.platform)`,
     ).bind(at, JSON.stringify(newVisits)),
     // Every imported class and package belongs to the client with the email in its
     // Fitune id. Undoes earlier merges of two accounts that shared a phone.
@@ -293,6 +318,12 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
          AND lower(u.email) = lower(substr(${t}.external_id, 1, instr(${t}.external_id, '|') - 1)) AND ${t}.user_id <> u.id`,
     )),
   ]);
+  if (kind === "attendance") {
+    // A class that already happened and was booked from Fitune: its booking takes Fitune's outcome.
+    const past = newVisits.map((v) => ({ ext: v.ext, userId: v.userId, date: v.date, time: v.time ?? "", status: v.status, platform: v.platform, packageId: v.packageId, past: true }));
+    const sync = await syncFituneBookings(c, [...bookings, ...past], staffId);
+    return { ...summary, bookings: sync.created, bookingsUpdated: sync.updated, issues: [...summary.issues, ...sync.issues].slice(0, 20), issueCount: summary.issueCount + sync.issues.length };
+  }
   return summary;
 }
 

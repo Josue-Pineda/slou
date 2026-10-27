@@ -8,7 +8,7 @@ import Staff from "./Staff";
 import Today from "./Today";
 import Dashboard from "./Dashboard";
 import Customers from "./Customers";
-import Finance from "./Finance";
+import Finance, { SECTIONS } from "./Finance";
 import Classes from "./Classes";
 import Home from "./Home";
 import Products from "./Products";
@@ -89,7 +89,7 @@ export default function App() {
     if (path === "/admin/clientas") return work(<Customers {...props} />);
     if (path === "/admin/equipo") return work(<Team {...props} />);
     if (path.startsWith("/admin/finanzas")) {
-      const section = (["maestras", "ingresos", "gastos"] as const).find((s) => path === `/admin/finanzas/${s}`) ?? "resumen";
+      const section = SECTIONS.find((s) => path === `/admin/finanzas/${s}`) ?? "resumen";
       return work(<Finance {...props} section={section} />);
     }
     if (path === "/admin/ventas") return work(<Dashboard {...props} />);

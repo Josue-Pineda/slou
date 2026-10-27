@@ -6,7 +6,7 @@ import { Loading, MemberSearch, Modal, useToast } from "./ui";
 // One class at the counter: who is in which bed, how she pays, check-in, no-show,
 // and booking someone in (with a package, a platform or as a courtesy).
 
-interface Row { id: string; userId: string; bed: number | null; via: string; status: string; name: string; phone: string | null; healthNotes: string | null; waiver: number; packageName: string | null }
+interface Row { id: string; userId: string; bed: number | null; via: string; status: string; name: string; phone: string | null; healthNotes: string | null; waiver: number; packageName: string | null; source?: string }
 const VIA: Record<string, string> = { package: "Paquete", fitpass: "Fitpass", totalpass: "TotalPass", wellhub: "Wellhub", courtesy: "Cortesía" };
 const STATUS: Record<string, string> = { booked: "Reservada", attended: "Llegó", no_show: "No llegó", waitlist: "En espera" };
 const ERR: Record<string, string> = {
@@ -59,9 +59,9 @@ export function Roster({ date, time, onClose, onChange }: { date: string; time: 
                   <span className="roster-bed">{r.bed}</span>
                   <span className="roster-who">
                     <strong>{r.name || "Clienta"}</strong>
-                    <span className="muted small">{VIA[r.via]}{r.packageName ? ` · ${r.packageName}` : ""} · {STATUS[r.status]}</span>
+                    <span className="muted small">{VIA[r.via]}{r.packageName ? ` · ${r.packageName}` : ""} · {STATUS[r.status]}{r.source === "fitune" ? " · reservó en Fitune" : ""}</span>
                     {r.healthNotes ? <span className="roster-health">⚠ {r.healthNotes}</span> : null}
-                    {!r.waiver ? <span className="muted small">Falta firmar el deslinde en su app</span> : null}
+                    {!r.waiver && r.source !== "fitune" ? <span className="muted small">Falta firmar el deslinde en su app</span> : null}
                   </span>
                   <span className="roster-actions">
                     {r.status !== "attended" ? <button className="primary small" onClick={() => act(r, "checkin", "llegó")}>Llegó</button> : null}

@@ -19,9 +19,11 @@ const TAKES_CREDIT = "('booked', 'attended', 'no_show', 'late_cancel')";
 
 // Classes a package has used: attendance imported from Fitune, plus every app
 // booking that holds or spent a credit. App attendance is mirrored into
-// client_visits with source 'slou', so it is left out of the first count.
+// client_visits with source 'slou', so it is left out of the first count, and so
+// is a Fitune visit whose class was brought over as a booking (counted there).
 export const USED_SQL = (p = "p") => `(
-  (SELECT COUNT(*) FROM client_visits v WHERE v.package_id = ${p}.id AND v.status = 'attended' AND v.source <> 'slou')
+  (SELECT COUNT(*) FROM client_visits v WHERE v.package_id = ${p}.id AND v.status = 'attended' AND v.source <> 'slou'
+     AND NOT EXISTS (SELECT 1 FROM bookings x WHERE x.external_id = v.external_id))
   + (SELECT COUNT(*) FROM bookings b WHERE b.package_id = ${p}.id AND b.status IN ${TAKES_CREDIT}))`;
 
 export interface Settings { clientBooking: boolean; cancelHours: number; bookingDays: number; weeklyLimit: number; waiverText: string; reminderHours: number }
@@ -87,7 +89,7 @@ async function classAt(env: Env, date: string, time: string) {
   return (await classesBetween(env, date, date)).find((k) => k.time === time) ?? null;
 }
 
-interface BookingRow { id: string; user_id: string; class_date: string; class_time: string; bed: number | null; via: Via; package_id: string | null; status: string; created_at: string }
+interface BookingRow { id: string; user_id: string; class_date: string; class_time: string; bed: number | null; via: Via; package_id: string | null; status: string; created_at: string; source?: string; external_id?: string | null }
 
 // The package a booking takes its credit from: valid on the class day, with a
 // class left, the one that expires first. "Morning" packages are for classes
@@ -104,6 +106,82 @@ async function pickPackage(env: Env, userId: string, date: string, time: string)
 }
 
 type BookError = { error: string; status: 400 | 403 | 404 | 409 };
+
+// ---------- Bookings brought over from Fitune ----------
+// While Fitune still takes bookings, its upcoming classes are copied here so
+// reception sees them in the class list and the app does not sell those beds.
+// Fitune has no beds on this plan: each one gets the first free bed.
+export interface FituneBooking { ext: string; userId: string; date: string; time: string; status: string; platform: string | null; packageId: string | null; past?: boolean }
+
+const viaOf = (platform: string | null): Via =>
+  platform === "fitpass" || platform === "totalpass" || platform === "wellhub" ? platform : platform ? "courtesy" : "package";
+
+export async function syncFituneBookings(c: Ctx, items: FituneBooking[], staffId: string) {
+  const db = c.env.DB, at = now();
+  const issues: string[] = [];
+  let created = 0, updated = 0;
+  const today = localToday(c.env);
+  const { results: known } = await db.prepare("SELECT * FROM bookings WHERE external_id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(items.map((i) => i.ext))).all<BookingRow>();
+  const byExt = new Map(known.map((b) => [b.external_id!, b]));
+  const stmts: D1PreparedStatement[] = [];
+
+  // What Fitune says now about classes already copied: cancelled, or how it went.
+  for (const i of items) {
+    const b = byExt.get(i.ext);
+    if (!b) continue;
+    const status = i.status === "cancelled" ? "cancelled" : i.status === "attended" || i.status === "no_show" ? i.status : null;
+    if (!status) continue;
+    if (status !== b.status) {
+      stmts.push(db.prepare(
+        `UPDATE bookings SET status = ?1, bed = CASE WHEN ?1 = 'cancelled' THEN NULL ELSE bed END,
+                package_id = CASE WHEN ?1 = 'cancelled' THEN NULL ELSE package_id END, updated_at = ?2 WHERE id = ?3`,
+      ).bind(status, at, b.id));
+      updated++;
+    }
+    // Fitune's visit is the record of how it went; a mirror made here would count it twice.
+    if (i.past || status === "cancelled") stmts.push(db.prepare("DELETE FROM client_visits WHERE source = 'slou' AND external_id = ?").bind(b.id));
+  }
+
+  // New upcoming classes: a booking with the first free bed.
+  const fresh = items.filter((i) => !i.past && i.status === "booked" && !byExt.has(i.ext)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  if (fresh.length) {
+    const from = fresh[0].date, to = fresh[fresh.length - 1].date;
+    const classes = await classesBetween(c.env, from, to);
+    const { results: live } = await db.prepare(`SELECT user_id, class_date, class_time, bed FROM bookings WHERE class_date BETWEEN ? AND ? AND status IN ${LIVE}`)
+      .bind(from, to).all<{ user_id: string; class_date: string; class_time: string; bed: number | null }>();
+    const beds = new Map<string, Set<number>>();
+    const people = new Set<string>();
+    for (const r of live) {
+      const k = `${r.class_date} ${r.class_time}`;
+      if (!beds.has(k)) beds.set(k, new Set());
+      if (r.bed) beds.get(k)!.add(r.bed);
+      people.add(`${r.user_id} ${k}`);
+    }
+    for (const i of fresh) {
+      const k = `${i.date} ${i.time}`;
+      const cls = classes.find((x) => x.date === i.date && x.time === i.time);
+      if (!cls) { issues.push(`${i.date} ${i.time}: la clase de Fitune no está en el horario de SLOU`); continue; }
+      if (people.has(`${i.userId} ${k}`)) continue; // already booked here by reception
+      const taken = beds.get(k) ?? new Set<number>();
+      const bed = Array.from({ length: STUDIO_BEDS }, (_, n) => n + 1).find((n) => !taken.has(n)) ?? null;
+      if (bed == null) issues.push(`${i.date} ${i.time}: más de ${STUDIO_BEDS} personas; quedó sin cama`);
+      else taken.add(bed);
+      beds.set(k, taken);
+      people.add(`${i.userId} ${k}`);
+      const via = viaOf(i.platform);
+      stmts.push(db.prepare(
+        `INSERT INTO bookings (id, user_id, class_date, class_time, schedule_id, day_plan_id, bed, via, package_id, status, source, external_id, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', 'fitune', ?, ?, ?) ON CONFLICT DO NOTHING`,
+      ).bind(crypto.randomUUID(), i.userId, i.date, i.time, cls.scheduleId, cls.planId, bed, via, via === "package" ? i.packageId : null, i.ext, staffId, at));
+      created++;
+    }
+  }
+  // Upcoming Fitune classes imported earlier as visits now live as bookings.
+  stmts.push(db.prepare("DELETE FROM client_visits WHERE source = 'fitune' AND status = 'booked' AND class_date >= ? AND class_time IS NOT NULL").bind(today));
+  for (let n = 0; n < stmts.length; n += 50) await db.batch(stmts.slice(n, n + 50));
+  return { created, updated, issues };
+}
 
 // Every booking, from the app or from reception, goes through here.
 async function book(c: Ctx, o: { userId: string; date: string; time: string; via: Via; bed?: number | null; waitlist?: boolean; byClient: boolean }): Promise<BookError | { booking: BookingRow }> {
@@ -185,13 +263,16 @@ async function promoteWaitlist(c: Ctx, date: string, time: string) {
   }
 }
 
-// Attended or missed: mirrored into client_visits for reports.
+// Attended or missed: mirrored into client_visits for reports. A class booked in
+// Fitune whose outcome Fitune already reported keeps that visit instead.
 function mirror(env: Env, b: BookingRow, status: "attended" | "no_show", className: string) {
   return env.DB.prepare(
-    `INSERT INTO client_visits (id, user_id, package_id, source, external_id, class_date, class_time, class_name, status, created_at)
-     VALUES (?, ?, ?, 'slou', ?, ?, ?, ?, ?, ?)
+    `INSERT INTO client_visits (id, user_id, package_id, source, external_id, class_date, class_time, class_name, status, platform, created_at)
+     SELECT ?1, ?2, ?3, 'slou', ?4, ?5, ?6, ?7, ?8, ?9, ?10
+     WHERE NOT EXISTS (SELECT 1 FROM client_visits x WHERE x.source = 'fitune' AND x.external_id = ?11)
      ON CONFLICT (source, external_id) WHERE external_id IS NOT NULL DO UPDATE SET status = excluded.status, package_id = excluded.package_id`,
-  ).bind(crypto.randomUUID(), b.user_id, b.package_id, b.id, b.class_date, b.class_time, className, status, now());
+  ).bind(crypto.randomUUID(), b.user_id, b.package_id, b.id, b.class_date, b.class_time, className, status,
+    b.via === "package" ? null : b.via, now(), b.external_id ?? "");
 }
 
 async function setStatus(c: Ctx, b: BookingRow, status: "attended" | "no_show" | "cancelled" | "late_cancel") {
@@ -312,7 +393,7 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
     if (!isDate(date)) return c.json({ error: "invalid_date" }, 400);
     const k = await classAt(c.env, date, time);
     const { results } = await c.env.DB.prepare(
-      `SELECT b.id, b.user_id AS userId, b.bed, b.via, b.status, b.created_at AS createdAt,
+      `SELECT b.id, b.user_id AS userId, b.bed, b.via, b.status, b.source, b.created_at AS createdAt,
               TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name, u.phone, u.health_notes AS healthNotes,
               u.waiver_accepted_at IS NOT NULL AS waiver, p.name AS packageName
        FROM bookings b JOIN users u ON u.id = b.user_id LEFT JOIN client_packages p ON p.id = b.package_id

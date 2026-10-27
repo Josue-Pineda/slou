@@ -249,6 +249,8 @@ export const staffNav = (isAdmin: boolean): NavItem[] => [
         { href: "/admin/finanzas", label: "Resumen del mes", section: "Finanzas" },
         { href: "/admin/finanzas/ingresos", label: "Ingresos", section: "Finanzas" },
         { href: "/admin/finanzas/gastos", label: "Gastos", section: "Finanzas" },
+        { href: "/admin/finanzas/plataformas", label: "Cuadre de plataformas", section: "Finanzas" },
+        { href: "/admin/finanzas/facturas", label: "Facturas", section: "Finanzas" },
       ]
     : []),
   { href: "/staff/reportes", label: "Reporte de ventas", section: "Reportes" },

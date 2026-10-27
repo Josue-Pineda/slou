@@ -825,6 +825,57 @@ check("reminder hours are a booking rule", (await admin("PUT", "/admin/booking-s
 await admin("PUT", "/admin/booking-settings", { reminderHours: 2 });
 await admin("PUT", "/admin/booking-settings", { clientBooking: false });
 
+// ---------- Fitune bookings brought over before the switch ----------
+const fb_day = fu_fd(-2);
+await staff("POST", "/staff/classes/extra", { date: fb_day, time: "20:00", teacherId: bkTeacher.id });
+const fb_a = `fb-a-${run}@slou.test`, fb_b = `fb-b-${run}@slou.test`;
+await admin("POST", "/admin/fitune/import", { kind: "packs", rows: [{ email: fb_a, name: `Fitune A${run}`, membership: "8 Clases", purchasedOn: fu_fd(5), frequency: "1 mes" }], commit: true });
+const fb_rows = [
+  { email: fb_a, name: `Fitune A${run}`, classDate: fb_day, classTime: "20:00", className: "Pulse", status: "booked", payment: "8 Clases" },
+  { email: fb_b, name: `Fitune B${run}`, classDate: fb_day, classTime: "20:00", className: "Pulse", status: "booked", payment: "Wellhub" },
+  { email: fb_b, name: `Fitune B${run}`, classDate: fu_fd(2), classTime: "07:00", className: "Morning Pulse", status: "attended", payment: "Wellhub" },
+];
+const fb_prev = await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: fb_rows, commit: false });
+check("Fitune preview counts upcoming bookings apart from past classes", fb_prev.body?.bookings === 2 && fb_prev.body.visits === 1, fb_prev.body);
+const fb_imp = await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: fb_rows, commit: true });
+check("upcoming Fitune bookings are copied as bookings", fb_imp.body?.bookings === 2, fb_imp.body);
+const fb_roster = (await staff("GET", `/staff/bookings/roster?date=${fb_day}&time=20:00`)).body;
+const fb_rA = fb_roster?.bookings?.find((b) => b.name === `Fitune A${run}`), fb_rB = fb_roster?.bookings?.find((b) => b.name === `Fitune B${run}`);
+check("they show in the class with a bed, how they pay, and that they came from Fitune",
+  fb_rA?.bed === 1 && fb_rA.via === "package" && fb_rA.packageName === "8 Clases" && fb_rA.source === "fitune" && fb_rB?.bed === 2 && fb_rB.via === "wellhub", fb_roster);
+const fb_again = await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: fb_rows, commit: true });
+check("importing again does not duplicate them", fb_again.body?.bookings === 0 && (await staff("GET", `/staff/bookings/roster?date=${fb_day}&time=20:00`)).body.bookings.length === 2, fb_again.body);
+const fb_pkLeft = async () => (await staff("GET", `/staff/customers/${fb_rA.userId}/profile`)).body.packages.find((p) => p.name === "8 Clases");
+check("the Fitune booking takes one class of her package", (await fb_pkLeft())?.used === 1, await fb_pkLeft());
+await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [{ ...fb_rows[1], status: "cancelled" }], commit: true });
+const fb_after = (await staff("GET", `/staff/bookings/roster?date=${fb_day}&time=20:00`)).body.bookings;
+check("cancelled in Fitune frees the bed here", fb_after.length === 1 && fb_after[0].name === `Fitune A${run}`, fb_after);
+// The class happened: Fitune reports it attended; it counts once, not as booking + visit.
+await staff("POST", `/staff/bookings/${fb_rA.id}/checkin`, {});
+await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [{ ...fb_rows[0], status: "attended" }], commit: true });
+const fb_prof = (await staff("GET", `/staff/customers/${fb_rA.userId}/profile`)).body;
+check("checked in here and reported by Fitune: one class used, one visit", fb_prof.packages.find((p) => p.name === "8 Clases")?.used === 1 && fb_prof.visits.filter((v) => v.date === fb_day).length === 1, fb_prof);
+
+// ---------- Platform check ----------
+check("reception cannot see the platform check", (await staff("GET", "/admin/finance/platforms")).status === 403);
+const pl_month = fu_fd(2).slice(0, 7);
+const pl = (await admin("GET", `/admin/finance/platforms?month=${pl_month}`)).body;
+const pl_wh = pl?.platforms?.find((p) => p.key === "wellhub");
+check("visits per platform with who took them", pl_wh?.visits >= 1 && pl_wh.people.some((x) => x.name === `Fitune B${run}`) && pl.platforms.some((p) => p.key === "fitpass"), pl);
+
+// ---------- Invoices (RESICO) ----------
+check("reception cannot see invoices", (await staff("GET", "/admin/invoices")).status === 403);
+const inv_month = fu_fd(0).slice(0, 7);
+const iv = await admin("POST", "/admin/invoices", { issuedOn: fu_fd(0), period: inv_month, customer: `Plataforma ${run}`, rfc: "FIT150101AB1", kind: "moral", subtotalCents: 1_000_000, sourceId: "src-fitpass" });
+check("an invoice to a company: 16 % VAT, 1.25 % ISR and 10.6667 % VAT withheld", iv.status === 200 && iv.body.vat === 160_000 && iv.body.isrRet === 12_500 && iv.body.vatRet === 106_667 && iv.body.total === 1_040_833, iv.body);
+const iv2 = await admin("POST", "/admin/invoices", { issuedOn: fu_fd(0), period: inv_month, customer: "Público en general", kind: "general", subtotalCents: 50_000 });
+check("an invoice to the public withholds nothing", iv2.body?.total === 58_000 && iv2.body.isrRet === 0, iv2.body);
+check("a bad RFC is refused", (await admin("POST", "/admin/invoices", { issuedOn: fu_fd(0), period: inv_month, customer: "X", rfc: "NOPE", kind: "moral", subtotalCents: 100 })).body?.error === "invalid_rfc");
+await admin("PATCH", `/admin/invoices/${iv.body.id}`, { paidOn: fu_fd(0), uuid: "abc-123" });
+await admin("POST", `/admin/invoices/${iv2.body.id}/void`);
+const inv_list = (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.invoices;
+check("the month lists them: paid with its folio, the cancelled one marked", inv_list.find((i) => i.id === iv.body.id)?.paidOn === fu_fd(0) && inv_list.find((i) => i.id === iv.body.id).uuid === "ABC-123" && inv_list.find((i) => i.id === iv2.body.id)?.voidedAt, inv_list);
+
 // ---------- profile menu ----------
 check("staff can rename themselves", (await staff("PATCH", "/staff/me", { firstName: "Recepción", lastName: "Slou" })).status === 200);
 check("without a staff session the profile edit is closed", [401, 403].includes((await anon("PATCH", "/staff/me", { firstName: "X" })).status));

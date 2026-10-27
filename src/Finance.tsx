@@ -2,30 +2,32 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorText, mxn, pesos, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
 import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
+import { Invoices, Platforms } from "./Invoices";
 
 // Studio bookkeeping, replacing the "Pagos maestras" spreadsheet. Four views
 // share one month: Resumen (income statement), Maestras, Ingresos, Gastos.
 
-type Section = "resumen" | "maestras" | "ingresos" | "gastos";
-const TITLE: Record<Section, string> = { resumen: "Resumen del mes", maestras: "Nómina del mes", ingresos: "Ingresos", gastos: "Gastos" };
+export type Section = "resumen" | "maestras" | "ingresos" | "gastos" | "plataformas" | "facturas";
+export const SECTIONS: Section[] = ["maestras", "ingresos", "gastos", "plataformas", "facturas"];
+const TITLE: Record<Section, string> = { resumen: "Resumen del mes", maestras: "Nómina del mes", ingresos: "Ingresos", gastos: "Gastos", plataformas: "Cuadre de plataformas", facturas: "Facturas" };
 
 const todayLocal = () => new Date().toLocaleDateString("en-CA");
 const shift = (m: string, by: number) => {
   const d = new Date(Number(m.slice(0, 4)), Number(m.slice(5)) - 1 + by, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 };
-const monthName = (m: string, opts: Intl.DateTimeFormatOptions = { month: "long", year: "numeric" }) =>
+export const monthName = (m: string, opts: Intl.DateTimeFormatOptions = { month: "long", year: "numeric" }) =>
   new Date(Number(m.slice(0, 4)), Number(m.slice(5)) - 1, 1).toLocaleDateString("es-MX", opts);
 const Cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const shortMonth = (m: string) => monthName(m, { month: "short" }).replace(".", "");
 // The day a new record defaults to: today inside the current month, the last day of a past one.
-const defaultDay = (m: string) => {
+export const defaultDay = (m: string) => {
   const t = todayLocal();
   if (t.startsWith(m)) return t;
   const last = new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0);
   return last.toLocaleDateString("en-CA");
 };
-const dayLabel = (d: string | null) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" }) : "—");
+export const dayLabel = (d: string | null) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" }) : "—");
 const pesosAxis = (v: number) => (v >= 1000 ? `$${Math.round(v / 1000)}k` : `$${v}`);
 const money = (cents: number) => mxn(cents);
 const centsOrNull = (s: string) => (s.trim() ? pesos(s) : null);
@@ -46,7 +48,7 @@ function useMonth(): [string, (m: string) => void] {
   return [month, set];
 }
 
-function useLoad<T>(path: string | null) {
+export function useLoad<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
@@ -61,7 +63,7 @@ function useLoad<T>(path: string | null) {
 
 // Voids a row right away and offers "Deshacer" instead of asking first:
 // faster on the iPad, and a slip of the finger costs one tap to fix.
-function useVoid() {
+export function useVoid() {
   const toast = useToast();
   return async (base: string, label: string, reload: () => void) => {
     try {
@@ -75,7 +77,7 @@ function useVoid() {
 }
 
 // Runs a write, toasts, and reloads; errors stay in a toast.
-function useAction() {
+export function useAction() {
   const toast = useToast();
   return async (fn: () => Promise<unknown>, ok: string, after?: () => void) => {
     try {
@@ -108,6 +110,8 @@ export default function Finance({ user, onLogout, section }: { user: User; onLog
       {section === "maestras" ? <Teachers month={month} /> : null}
       {section === "ingresos" ? <Income month={month} /> : null}
       {section === "gastos" ? <Expenses month={month} /> : null}
+      {section === "plataformas" ? <Platforms month={month} /> : null}
+      {section === "facturas" ? <Invoices month={month} /> : null}
     </main>
   );
 }
