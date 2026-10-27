@@ -135,7 +135,7 @@ interface SummaryData {
 const COUNTER_LABEL: Record<string, string> = { smoothie: "Smoothies", merch: "Tienda", other: "Otros" };
 const IN_SERIES: Series[] = [
   { key: "platforms", label: "Plataformas", color: "var(--ink)" },
-  { key: "counter", label: "Mostrador", color: "var(--cup)" },
+  { key: "counter", label: "Front Desk", color: "var(--cup)" },
   { key: "other", label: "Otros", color: "var(--ink-soft)" },
 ];
 const OUT_SERIES: Series[] = [
@@ -176,7 +176,7 @@ function Summary({ month }: { month: string }) {
             <tbody>
               <tr className="group"><th colSpan={2}>Ingresos</th></tr>
               {d.income.platforms_detail.map((r) => <Line key={r.name} label={r.name} cents={r.cents} note={r.visits ? `${r.visits} visitas` : undefined} />)}
-              {d.income.counter_detail.map((r) => <Line key={r.category} label={`Mostrador · ${COUNTER_LABEL[r.category] ?? r.category}`} cents={r.cents} note={`${r.units} pzas`} />)}
+              {d.income.counter_detail.map((r) => <Line key={r.category} label={`Front Desk · ${COUNTER_LABEL[r.category] ?? r.category}`} cents={r.cents} note={`${r.units} pzas`} />)}
               {d.income.other_detail.map((r) => <Line key={r.name} label={r.name} cents={r.cents} />)}
               <tr className="subtotal"><td>Total ingresos</td><td className="num">{money(d.income.total)}</td></tr>
 
@@ -200,7 +200,7 @@ function Summary({ month }: { month: string }) {
               ))}
             </div>
           ) : null}
-          <p className="muted hint">Sueldos = lo que se pagó en el mes. Las ventas del mostrador se suman solas desde Nueva venta.</p>
+          <p className="muted hint">Sueldos = lo que se pagó en el mes. Las ventas del Front Desk se suman solas desde Nueva venta.</p>
         </section>
       )}
 
@@ -597,7 +597,7 @@ function TeacherForm({ teacher, tiers, onClose, onSaved }: { teacher?: Teacher; 
 }
 
 // Classes always start on the hour: 6 am to 9 pm.
-const HOURS = Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, "0")}:00`);
+const HOURS = Array.from({ length: 17 }, (_, i) => `${String(i + 5).padStart(2, "0")}:00`);
 const ampm = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
 
 
@@ -657,7 +657,7 @@ function Income({ month }: { month: string }) {
       </div>
       <div className="kpis">
         <div className="kpi feature"><span className="tag">Plataformas</span><strong>{money(platformTotal)}</strong><span className="muted">{monthName(month)}</span></div>
-        <div className="kpi"><span className="tag">Mostrador</span><strong>{s.data ? money(s.data.income.counter) : "…"}</strong><span className="muted">Se suma solo desde Nueva venta</span></div>
+        <div className="kpi"><span className="tag">Front Desk</span><strong>{s.data ? money(s.data.income.counter) : "…"}</strong><span className="muted">Se suma solo desde Nueva venta</span></div>
         <div className="kpi"><span className="tag">Otros ingresos</span><strong>{s.data ? money(s.data.income.other) : "…"}</strong><span className="muted">Clases privadas y demás</span></div>
       </div>
 

@@ -78,7 +78,7 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
     const live = `${base} AND k.cancelled = 0 AND k.people IS NOT NULL`;
     const wd = "((CAST(strftime('%w', k.class_date) AS INTEGER) + 6) % 7) + 1";
     const agg = "COUNT(*) AS classes, SUM(k.people) AS people, ROUND(AVG(k.people), 2) AS avg";
-    const [summary, byTeacher, byHour, byWeekday, bySlot, best, worst, byGroup] = await db.batch([
+    const [summary, byTeacher, byHour, byWeekday, bySlot, best, worst, byGroup, visitsByWeekday] = await db.batch([
       db.prepare(`SELECT COUNT(*) AS classes, SUM(CASE WHEN k.cancelled = 0 THEN COALESCE(k.people, 0) END) AS people,
                          SUM(k.cancelled) AS cancelled, SUM(CASE WHEN k.cancelled = 0 AND k.people = 0 THEN 1 ELSE 0 END) AS empty,
                          ROUND(AVG(CASE WHEN k.cancelled = 0 THEN k.people END), 2) AS avg ${base}`).bind(from, today),
@@ -91,10 +91,14 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
       db.prepare(`SELECT k.class_date AS date, k.class_time AS time, t.name AS teacher, k.people, src.name AS client ${live} ORDER BY k.people DESC, k.class_date DESC LIMIT 5`).bind(from, today),
       db.prepare(`SELECT k.class_date AS date, k.class_time AS time, t.name AS teacher, k.people, src.name AS client ${live} ORDER BY k.people ASC, k.class_date DESC LIMIT 5`).bind(from, today),
       db.prepare(`SELECT COALESCE(src.name, 'Estudio') AS label, ${agg} ${live} GROUP BY label ORDER BY classes DESC`).bind(from, today),
+      // Who came, from every source (SLOU check-ins and Fitune), so a day with no
+      // class recorded in Clases (Sundays, so far) still shows its visits.
+      db.prepare(`SELECT ((CAST(strftime('%w', class_date) AS INTEGER) + 6) % 7) + 1 AS wd, COUNT(*) AS visits FROM client_visits
+                  WHERE status = 'attended' AND class_date BETWEEN ?1 AND ?2 GROUP BY wd`).bind(from, today),
     ]);
     return c.json({
       days, from, to: today, beds: STUDIO_BEDS,
-      summary: summary.results[0], byTeacher: byTeacher.results, byHour: byHour.results, byWeekday: byWeekday.results,
+      summary: summary.results[0], byTeacher: byTeacher.results, byHour: byHour.results, byWeekday: byWeekday.results, visitsByWeekday: visitsByWeekday.results,
       bySlot: bySlot.results, best: best.results, worst: worst.results, byGroup: byGroup.results,
     });
   });

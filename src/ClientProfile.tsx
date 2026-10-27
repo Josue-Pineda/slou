@@ -37,7 +37,7 @@ export function ClientProfile({ id }: { id: string }) {
         <div><dt>Próxima reserva</dt><dd>{t.nextBooking ? `${day(t.nextBooking)} ${t.nextBooking.slice(11)}` : "—"}</dd></div>
         <div><dt>Primera / última clase</dt><dd>{day(t.firstClass)} / {day(t.lastClass)}</dd></div>
         <div><dt>No llegó / canceló</dt><dd>{t.noShow} / {t.cancelled}</dd></div>
-        <div><dt>Compras en mostrador</dt><dd>{mxn(t.spentCents)} <span className="muted">· {t.sales} {t.sales === 1 ? "venta" : "ventas"}</span></dd></div>
+        <div><dt>Compras en Front Desk</dt><dd>{mxn(t.spentCents)} <span className="muted">· {t.sales} {t.sales === 1 ? "venta" : "ventas"}</span></dd></div>
       </dl>
 
       {data.healthNotes ? <p className="roster-health">⚠ Salud: {data.healthNotes}</p> : null}
@@ -77,8 +77,8 @@ export function ClientProfile({ id }: { id: string }) {
         </div>
       )}
 
-      <h3 className="tag">Compras en mostrador</h3>
-      {data.sales.length === 0 ? <p className="muted">No ha comprado en mostrador.</p> : (
+      <h3 className="tag">Compras en Front Desk</h3>
+      {data.sales.length === 0 ? <p className="muted">No ha comprado en Front Desk.</p> : (
         <ul className="changes">
           {data.sales.map((s) => (
             <li key={s.id}><span className="muted">{dateOf(s.createdAt)} · {PAYMENT_LABEL[s.method] ?? s.method}</span> {s.items} · <strong>{mxn(s.totalCents)}</strong></li>

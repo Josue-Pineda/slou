@@ -484,6 +484,7 @@ check("class statistics are admin-only", (await staff("GET", "/admin/stats/class
 const cst = (await admin("GET", "/admin/stats/classes?days=7")).body;
 check("class statistics: by teacher, hour, weekday and the fullest classes", cst?.beds === 6 && cst.summary?.classes >= 2 && cst.byTeacher?.some((x) => x.label === `Sof ${run}` && x.people >= 6) && cst.byHour?.some((x) => x.label === "21:00")
   && cst.byWeekday?.some((x) => x.wd === weekday) && cst.best?.[0]?.people === 6, cst?.summary);
+check("class statistics: visits by weekday come from every source", Array.isArray(cst?.visitsByWeekday) && cst.visitsByWeekday.every((x) => x.wd >= 1 && x.wd <= 7 && x.visits > 0));
 const slots = (await admin("GET", "/admin/finance/schedule")).body?.slots?.filter((x) => x.teacherId === meli) ?? [];
 await admin("POST", `/admin/finance/schedule/${slots[0].id}/remove`);
 check("removing a slot keeps it gone from the timetable", (await admin("GET", "/admin/finance/schedule")).body?.slots?.filter((x) => x.teacherId === meli).length === slots.length - 1);

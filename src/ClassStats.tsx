@@ -14,6 +14,7 @@ interface Stats {
   beds: number;
   summary: { classes: number; people: number | null; cancelled: number | null; empty: number | null; avg: number | null };
   byTeacher: Agg[]; byHour: Agg[]; byWeekday: (Omit<Agg, "label"> & { wd: number })[]; byGroup: Agg[];
+  visitsByWeekday: { wd: number; visits: number }[];
   bySlot: (Omit<Agg, "label"> & { wd: number; time: string; teachers: string })[];
   best: One[]; worst: One[];
 }
@@ -57,7 +58,13 @@ export default function ClassStats({ days }: { days: number }) {
         </section>
         <section className="panel chart-panel">
           <h2>Por día de la semana</h2>
-          <HBars rows={bars(s.byWeekday.map((r) => ({ ...r, label: WD[r.wd] })))} valueLabel={avg} />
+          <p className="muted small-note">Visitas de todas las plataformas · promedio por clase registrada.</p>
+          {/* All seven days, even with nothing yet: a missing Sunday read as a bug. */}
+          <HBars rows={WD.slice(1).map((label, i) => {
+            const k = s.byWeekday.find((r) => r.wd === i + 1);
+            const visits = s.visitsByWeekday.find((r) => r.wd === i + 1)?.visits ?? 0;
+            return { label, value: visits, note: k ? `${avg(k.avg)} por clase` : "sin clases registradas" };
+          })} valueLabel={(v) => `${v} ${v === 1 ? "visita" : "visitas"}`} />
         </section>
         <section className="panel chart-panel">
           <h2>Por horario</h2>

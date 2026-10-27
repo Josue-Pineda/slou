@@ -292,7 +292,7 @@ function ExtraModal({ date, today, beds, teachers, onClose, onSaved }: { date: s
           <label><span className="tag">Hora</span>
             <select required value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })}>
               <option value="" disabled>Elige la hora</option>
-              {Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, "0")}:00`).map((h) => <option key={h} value={h}>{hhmm(h)}</option>)}
+              {Array.from({ length: 17 }, (_, i) => `${String(i + 5).padStart(2, "0")}:00`).map((h) => <option key={h} value={h}>{hhmm(h)}</option>)}
             </select>
           </label>
           <label><span className="tag">Maestra</span>

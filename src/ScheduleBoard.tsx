@@ -36,7 +36,7 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
   const color = useMemo(() => new Map(teachers.map((t, i) => [t.id, COLORS[i % COLORS.length]])), [teachers]);
   const shown = (data?.slots ?? []).filter((s) => liveOn(s, from));
   const hours = useMemo(() => {
-    const hs = new Set(Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, "0")}:00`));
+    const hs = new Set(Array.from({ length: 17 }, (_, i) => `${String(i + 5).padStart(2, "0")}:00`));
     for (const s of shown) hs.add(s.time);
     return [...hs].sort();
   }, [shown]);
