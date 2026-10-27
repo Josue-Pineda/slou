@@ -1,9 +1,9 @@
 import { Hono, type Context } from "hono";
-import type { AppEnv, Env } from "./env";
+import type { AppEnv } from "./env";
 import { getCookie } from "hono/cookie";
-import { endSession, requireRole, sameOrigin, SESSION_DAYS, startSession, verifyGoogleCredential } from "./auth";
+import { devLoginEnabled, endSession, requireRole, sameOrigin, SESSION_DAYS, startSession, verifyGoogleCredential } from "./auth";
 import { balanceOf, now, randomToken, roleFor, sha256, toSessionUser, upsertGoogleUser, USER_COLUMNS, customerById, customerByPublicId, type UserRow } from "./db";
-import { cleanName, normalizeEmail, normalizePhone } from "./validate";
+import { cleanName, normalizeEmail, normalizePhone, REFERRAL_SOURCES } from "./validate";
 import { memberView } from "./members";
 import { registerProductRoutes } from "./products";
 import { customerHistory, registerSaleRoutes } from "./sales";
@@ -12,7 +12,8 @@ import { registerReportRoutes } from "./reports";
 import { registerCustomerRoutes } from "./customers";
 import { registerBookingRoutes } from "./bookings";
 import { registerPushRoutes, sendReminders } from "./push";
-import { fromB64, verifyAttestation } from "./appattest";
+import { challengeCutoff, isHuman } from "./human";
+import { loginOptions, registerLoginRoutes } from "./login";
 import { registerFinanceRoutes } from "./finance";
 import { registerInvoiceRoutes } from "./invoices";
 import { registerSiteRoutes } from "./site";
@@ -27,11 +28,7 @@ const app = new Hono<AppEnv>().basePath("/api");
 
 app.use("*", sameOrigin);
 
-const isLocalhost = (url: string) => ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
-const devLoginEnabled = (c: { env: AppEnv["Bindings"]; req: { url: string } }) =>
-  c.env.DEV_LOGIN === "true" && isLocalhost(c.req.url);
 
-export const REFERRAL_SOURCES = ["instagram", "recomendacion", "clase", "pasaba", "otro"];
 
 // Accepts "MM-DD" (no year: we only need the month for a birthday treat).
 function normalizeBirthday(v: unknown): string | null {
@@ -39,42 +36,6 @@ function normalizeBirthday(v: unknown): string | null {
   const [m, d] = v.split("-").map(Number);
   const maxDay = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
   return maxDay && d >= 1 && d <= maxDay ? v : null;
-}
-
-async function turnstileOk(secret: string, token: unknown, ip?: string) {
-  if (typeof token !== "string" || !token) return false;
-  const form = new FormData();
-  form.append("secret", secret);
-  form.append("response", token);
-  if (ip) form.append("remoteip", ip);
-  const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: form });
-  const data = await res.json<{ success?: boolean }>().catch(() => ({ success: false }));
-  return data.success === true;
-}
-
-// The iOS app proves itself with App Attest instead of solving Turnstile: it
-// signs a one-time challenge (10 minutes, used once) with a key Apple vouches for.
-const CHALLENGE_MINUTES = 10;
-const challengeCutoff = () => new Date(Date.now() - CHALLENGE_MINUTES * 60_000).toISOString();
-
-async function appAttestOk(env: Env, proof: unknown) {
-  const p = proof as { challengeId?: unknown; keyId?: unknown; attestation?: unknown } | null;
-  if (!env.APPATTEST_APP_ID || !p || typeof p.challengeId !== "string" || typeof p.keyId !== "string" || typeof p.attestation !== "string") return false;
-  const row = await env.DB.prepare("DELETE FROM attest_challenges WHERE id = ? AND created_at >= ? RETURNING challenge")
-    .bind(p.challengeId, challengeCutoff()).first<{ challenge: string }>();
-  if (!row) return false;
-  try {
-    const result = await verifyAttestation({
-      appId: env.APPATTEST_APP_ID, keyId: p.keyId, attestation: fromB64(p.attestation),
-      clientDataHash: new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(row.challenge))),
-      allowDevelopment: env.APPATTEST_DEVELOPMENT === "1",
-    });
-    if (!result.ok) console.log("app attest rejected:", result.reason);
-    return result.ok;
-  } catch (e) {
-    console.log("app attest error:", e);
-    return false;
-  }
 }
 
 // ---------- public ----------
@@ -101,29 +62,18 @@ app.get("/config", (c) =>
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? c.env.TURNSTILE_SITE_KEY : null,
     // How the iOS app signs up: no check, App Attest, or not at all (Turnstile on, App Attest not set up).
     appSignup: c.env.APPATTEST_APP_ID ? "attest" : c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? "closed" : "open",
+    // The doors "Entrar" shows: email code, phone code (whatsapp/sms), Google, Apple.
+    login: loginOptions(c),
   }),
 );
 
-// Google is the door for staff and admins only. Customers register with the form.
+// The iPad redirect sign-in and the local dev login stay staff-only.
 async function staffLogin(c: Context<AppEnv>, profile: Parameters<typeof upsertGoogleUser>[1]) {
   if ((await roleFor(c.env, profile.email)) === "customer") return c.json({ error: "not_staff" }, 403);
   const row = await upsertGoogleUser(c.env, profile);
   await startSession(c, row.id, SESSION_DAYS.staff);
   return c.json({ user: await toSessionUser(c.env, row) });
 }
-
-app.post("/auth/google", async (c) => {
-  if (!c.env.GOOGLE_CLIENT_ID) return c.json({ error: "google_not_configured" }, 503);
-  const { credential } = await c.req.json<{ credential?: string }>();
-  if (!credential) return c.json({ error: "missing_credential" }, 400);
-  let profile;
-  try {
-    profile = await verifyGoogleCredential(credential, [c.env.GOOGLE_CLIENT_ID, c.env.GOOGLE_IOS_CLIENT_ID].filter((v): v is string => Boolean(v)));
-  } catch {
-    return c.json({ error: "invalid_credential" }, 401);
-  }
-  return staffLogin(c, profile);
-});
 
 // The same sign-in for the app installed on the iPad: popups don't come back to
 // a home-screen app on iOS, so Google posts the credential here as a form and
@@ -162,10 +112,7 @@ app.post("/register", async (c) => {
     birthday?: string | null; favoriteProductId?: string | null; referralSource?: string | null; turnstileToken?: string;
     appAttest?: { challengeId?: string; keyId?: string; attestation?: string };
   }>();
-  const human = c.env.APPATTEST_APP_ID && body.appAttest
-    ? await appAttestOk(c.env, body.appAttest)
-    : !(c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET) || (await turnstileOk(c.env.TURNSTILE_SECRET, body.turnstileToken, c.req.header("CF-Connecting-IP")));
-  if (!human) return c.json({ error: "bot_check_failed" }, 400);
+  if (!(await isHuman(c, body))) return c.json({ error: "bot_check_failed" }, 400);
   const firstName = cleanName(body.firstName);
   const lastName = cleanName(body.lastName);
   const phone = normalizePhone(body.phone);
@@ -252,13 +199,17 @@ app.post("/recover", async (c) => {
   const member = await customerById(c.env, claimed.user_id);
   if (!member) return c.json({ error: "invalid_token" }, 410);
   // The old phone is presumed lost: its session stops working.
-  await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(member.id).run();
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(member.id),
+    c.env.DB.prepare("DELETE FROM device_tokens WHERE user_id = ?").bind(member.id),
+  ]);
   await startSession(c, member.id, SESSION_DAYS.customer);
   return c.json({ user: await toSessionUser(c.env, member) });
 });
 
 app.post("/auth/logout", async (c) => {
-  await endSession(c);
+  const b = await c.req.json<{ deviceId?: unknown }>().catch(() => ({}) as { deviceId?: unknown });
+  await endSession(c, typeof b.deviceId === "string" ? b.deviceId : undefined);
   return c.json({ ok: true });
 });
 
@@ -285,9 +236,10 @@ app.delete("/me", requireRole("customer"), async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare(
       `UPDATE users SET email = '', first_name = NULL, last_name = NULL, phone = NULL, photo_url = NULL,
-         google_sub = NULL, marketing_opt_in = 0, birthday = NULL, favorite_product_id = NULL, referral_source = NULL, public_id = ?, deleted_at = ? WHERE id = ?`,
+         google_sub = NULL, apple_sub = NULL, email_verified_at = NULL, marketing_opt_in = 0, birthday = NULL, favorite_product_id = NULL, referral_source = NULL, public_id = ?, deleted_at = ? WHERE id = ?`,
     ).bind(randomToken(16), now(), user.id),
     c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
+    c.env.DB.prepare("DELETE FROM device_tokens WHERE user_id = ?").bind(user.id),
   ]);
   await endSession(c);
   return c.json({ ok: true });
@@ -394,6 +346,7 @@ app.delete("/admin/staff/:email", requireRole("admin"), async (c) => {
   return c.json({ ok: true });
 });
 
+registerLoginRoutes(app);
 registerProductRoutes(app);
 registerSaleRoutes(app);
 registerDashboardRoutes(app);

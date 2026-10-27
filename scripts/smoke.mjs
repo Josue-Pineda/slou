@@ -84,7 +84,7 @@ check("same email (any case) cannot open a second card", dupEmail.status === 409
 check("failed duplicates get no session", (await thief("GET", "/me")).status === 401);
 
 // ---------- staff ----------
-check("Google login refused for non-staff email", (await staffLogin(staff, staffEmail)).body?.error === "not_staff");
+check("dev login refused for non-staff email", (await staffLogin(staff, staffEmail)).body?.error === "not_staff");
 await admin("POST", "/admin/staff", { email: staffEmail.toUpperCase() });
 const staffRes = await staffLogin(staff, staffEmail);
 check("admin can authorize staff", staffRes.body?.user?.role === "staff", staffRes.body);
@@ -986,6 +986,68 @@ check("retention: 6 months, the current one marked partial, list of who stopped 
 // The First Time chart in Estadísticas → Clases: "FT" bought it and did not come back, "FTV" did.
 const ret_ft = ret.body.months.reduce((a, m) => ({ ft: a.ft + m.firstTime, conv: a.conv + m.converted }), { ft: 0, conv: 0 });
 check("First Time chart: counts who bought again and who did not", ret_ft.ft > ret_ft.conv && ret_ft.conv >= 1, ret_ft);
+
+// ---------- Entrar: codes, tickets, Face ID ----------
+const lg = (await anon("GET", "/config")).body?.login;
+check("config lists the sign-in doors (dev: email and phone codes on)", lg?.email === true && lg.phone === "dev" && lg.apple === false, lg);
+const newEmail = `nueva-${run}@slou.test`;
+const lgPhone = `57${phoneSeed}7`;
+const nueva = client();
+const sent = await nueva("POST", "/auth/code/send", { channel: "email", to: newEmail });
+check("an email code is sent (dev returns it)", sent.status === 200 && /^\d{6}$/.test(sent.body?.devCode), sent.body);
+const sentUnknown = await client()("POST", "/auth/code/send", { channel: "email", to: `nadie-${run}@slou.test` });
+check("the answer never says whether the account exists", sentUnknown.status === 200 && Object.keys(sentUnknown.body).sort().join() === Object.keys(sent.body).sort().join(), sentUnknown.body);
+const wrongCode = sent.body.devCode === "000000" ? "111111" : "000000";
+check("a wrong code is refused", (await nueva("POST", "/auth/code/verify", { channel: "email", to: newEmail, code: wrongCode })).body?.error === "invalid_code");
+const proven = await nueva("POST", "/auth/code/verify", { channel: "email", to: newEmail, code: sent.body.devCode });
+check("a new email gets a ticket to complete her profile, email shown as proven", proven.body?.needsProfile === true && proven.body.ticket && proven.body.profile?.emailVerified === true && proven.body.profile.email === newEmail, proven.body);
+check("the same code works only once", (await client()("POST", "/auth/code/verify", { channel: "email", to: newEmail, code: sent.body.devCode })).body?.error === "code_expired");
+check("no session before the profile is complete", (await nueva("GET", "/me")).status === 401);
+const ticket = proven.body.ticket;
+check("profile needs the privacy notice", (await nueva("POST", "/auth/complete", { ticket, firstName: "Nueva", lastName: "Clienta", phone: lgPhone })).body?.error === "privacy_required");
+check("a phone that is someone else's card is refused", (await nueva("POST", "/auth/complete", { ticket, firstName: "Nueva", lastName: "Clienta", phone: phone(1), privacyAccepted: true })).body?.error === "phone_taken");
+const done = await nueva("POST", "/auth/complete", { ticket, firstName: "Nueva", lastName: "Clienta", phone: lgPhone, privacyAccepted: true });
+check("completing the profile opens her account (the ticket survived the rejected tries)", done.status === 200 && done.body?.user?.role === "customer" && (await nueva("GET", "/me")).status === 200, done.body);
+check("a ticket is used once", (await client()("POST", "/auth/complete", { ticket, firstName: "X", lastName: "Y", phone: `57${phoneSeed}8`, privacyAccepted: true })).body?.error === "ticket_expired");
+const lgAgain = client();
+const sent2 = await lgAgain("POST", "/auth/code/send", { channel: "email", to: newEmail });
+const lgBack = await lgAgain("POST", "/auth/code/verify", { channel: "email", to: newEmail, code: sent2.body?.devCode });
+check("next time the email code goes straight into the same account", lgBack.body?.user?.id === done.body.user.id && !lgBack.body.needsProfile, lgBack.body);
+const byPhone = client();
+const sentP = await byPhone("POST", "/auth/code/send", { channel: "phone", to: lgPhone });
+const inP = await byPhone("POST", "/auth/code/verify", { channel: "phone", to: lgPhone, code: sentP.body?.devCode });
+check("the phone code opens the same account (one person, one account)", inP.body?.user?.id === done.body.user.id, inP.body);
+check("a bad phone is refused before sending", (await anon("POST", "/auth/code/send", { channel: "phone", to: "123" })).body?.error === "invalid_phone");
+// Five tries per code, then even the right one is refused.
+const brute = client();
+const sentB = await brute("POST", "/auth/code/send", { channel: "email", to: `fuerza-${run}@slou.test` });
+const wrongB = sentB.body.devCode === "000000" ? "111111" : "000000";
+for (let i = 0; i < 5; i++) await brute("POST", "/auth/code/verify", { channel: "email", to: `fuerza-${run}@slou.test`, code: wrongB });
+check("five wrong tries lock the code", (await brute("POST", "/auth/code/verify", { channel: "email", to: `fuerza-${run}@slou.test`, code: sentB.body.devCode })).body?.error === "too_many_attempts");
+await brute("POST", "/auth/code/send", { channel: "email", to: `fuerza-${run}@slou.test` });
+await brute("POST", "/auth/code/send", { channel: "email", to: `fuerza-${run}@slou.test` });
+check("sends per address are limited", (await brute("POST", "/auth/code/send", { channel: "email", to: `fuerza-${run}@slou.test` })).status === 429);
+// Staff: the email code proves the address, the role comes from the staff list.
+const staffByCode = client();
+const sentS = await staffByCode("POST", "/auth/code/send", { channel: "email", to: staffEmail });
+const inS = await staffByCode("POST", "/auth/code/verify", { channel: "email", to: staffEmail, code: sentS.body?.devCode });
+check("reception enters with an email code, to her staff account (not her card)", inS.body?.user?.role === "staff" && inS.body.user.id === staffRes.body.user.id, { got: inS.body, staff: staffRes.body?.user?.id });
+const adminByCode = client();
+const sentA = await adminByCode("POST", "/auth/code/send", { channel: "email", to: "admin@slou.test" });
+check("ADMIN_EMAILS by email code is admin", (await adminByCode("POST", "/auth/code/verify", { channel: "email", to: "admin@slou.test", code: sentA.body?.devCode })).body?.user?.role === "admin");
+check("Apple is off until APPLE_CLIENT_IDS is set", (await anon("POST", "/auth/apple", { identityToken: "x" })).status === 503);
+// Face ID: a device token opens a session; signing out on that device drops it.
+const deviceId = `dev-${run}-phone`;
+const dev = await nueva("POST", "/auth/device/register", { deviceId, name: "iPhone" });
+check("a device token is issued for 90 days", typeof dev.body?.token === "string" && dev.body.expiresInDays === 90, dev.body);
+check("device registration needs a session", (await anon("POST", "/auth/device/register", { deviceId })).status === 401);
+const faceId = client();
+const fid = await faceId("POST", "/auth/device", { token: dev.body.token });
+check("the device token opens her account", fid.body?.user?.id === done.body.user.id && (await faceId("GET", "/me")).status === 200, fid.body);
+const dev2 = await nueva("POST", "/auth/device/register", { deviceId, name: "iPhone" });
+check("one token per device: a new one replaces the old", (await client()("POST", "/auth/device", { token: dev.body.token })).status === 401 && dev2.body?.token);
+await faceId("POST", "/auth/logout", { deviceId });
+check("signing out on the device revokes its token", (await client()("POST", "/auth/device", { token: dev2.body.token })).status === 401);
 
 const evil = await staff("POST", "/staff/sales", { saleId: id(), items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" }, { Origin: "https://evil.example" });
 check("cross-origin POST blocked", evil.status === 403 && evil.body?.error === "bad_origin", evil);

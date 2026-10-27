@@ -29,6 +29,21 @@ export interface Env {
   WHATSAPP_TOKEN?: string;
   WHATSAPP_PHONE_ID?: string;
   WHATSAPP_VERIFY_TOKEN?: string;
+  // Sign-in codes. Email through Resend (both needed; MAIL_FROM on a verified domain).
+  RESEND_API_KEY?: string;
+  MAIL_FROM?: string;
+  // Phone codes: "whatsapp" (Cloud API above plus an approved authentication
+  // template, WHATSAPP_OTP_TEMPLATE) or "sms" (Twilio Verify). Unset = off.
+  PHONE_CODE_CHANNEL?: string;
+  WHATSAPP_OTP_TEMPLATE?: string;
+  TWILIO_ACCOUNT_SID?: string;
+  TWILIO_AUTH_TOKEN?: string;
+  TWILIO_VERIFY_SID?: string;
+  // Sign in with Apple: comma-separated audiences — the app's bundle id
+  // (mx.com.sloustudio.app) and the web Services ID. APPLE_WEB_CLIENT_ID is
+  // the Services ID the web button uses; its return URL is <site>/api/auth/apple/redirect.
+  APPLE_CLIENT_IDS?: string;
+  APPLE_WEB_CLIENT_ID?: string;
 }
 
 export type Role = "customer" | "staff" | "admin";

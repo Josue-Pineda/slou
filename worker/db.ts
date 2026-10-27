@@ -39,17 +39,19 @@ export interface UserRow {
   phone: string | null;
   photo_url: string | null;
   google_sub: string | null;
+  email_verified_at: string | null;
 }
 
-export const USER_COLUMNS = "id, public_id, email, first_name, last_name, phone, photo_url, google_sub";
+export const USER_COLUMNS = "id, public_id, email, first_name, last_name, phone, photo_url, google_sub, email_verified_at";
 
 export const fullName = (row: Pick<UserRow, "first_name" | "last_name">) =>
   [row.first_name, row.last_name].filter(Boolean).join(" ") || null;
 
 export async function toSessionUser(env: Env, row: UserRow): Promise<SessionUser> {
-  // Only Google-authenticated accounts can hold a staff or admin role; a customer
-  // who registers with the form can never become staff by typing a staff email.
-  const role = row.google_sub ? await roleFor(env, row.email) : "customer";
+  // Only an account that proved its email (Google, Apple, or a code sent to it)
+  // can hold a staff or admin role; typing a staff email in the sign-up form
+  // never makes anyone staff.
+  const role = row.google_sub || row.email_verified_at ? await roleFor(env, row.email) : "customer";
   return {
     id: row.id,
     publicId: row.public_id,
@@ -67,10 +69,10 @@ export async function upsertGoogleUser(
   profile: { sub: string; email: string; firstName: string | null; lastName: string | null; picture: string | null },
 ): Promise<UserRow> {
   const row = await env.DB.prepare(
-    `INSERT INTO users (id, public_id, google_sub, email, first_name, last_name, photo_url, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO users (id, public_id, google_sub, email, first_name, last_name, photo_url, created_at, email_verified_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?8, ?8)
      ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email, first_name = excluded.first_name,
-       last_name = excluded.last_name, photo_url = excluded.photo_url
+       last_name = excluded.last_name, photo_url = excluded.photo_url, email_verified_at = COALESCE(users.email_verified_at, excluded.created_at)
      RETURNING ${USER_COLUMNS}`,
   )
     .bind(crypto.randomUUID(), randomToken(16), profile.sub, profile.email.toLowerCase(), profile.firstName, profile.lastName, profile.picture, now())

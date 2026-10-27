@@ -23,3 +23,5 @@ export function cleanName(input: unknown): string | null {
   const name = input.trim().replace(/\s+/g, " ");
   return name.length >= 1 && name.length <= 60 ? name : null;
 }
+
+export const REFERRAL_SOURCES = ["instagram", "recomendacion", "clase", "pasaba", "otro"];

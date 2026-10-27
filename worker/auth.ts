@@ -46,11 +46,23 @@ export async function startSession(c: Context<AppEnv>, userId: string, days: num
   });
 }
 
-export async function endSession(c: Context<AppEnv>) {
+// deviceId: the app signing out also drops its Face ID token for that device.
+export async function endSession(c: Context<AppEnv>, deviceId?: string) {
   const token = getCookie(c, COOKIE);
-  if (token) await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+  if (token) {
+    const hash = await sha256(token);
+    await c.env.DB.batch([
+      ...(deviceId ? [c.env.DB.prepare("DELETE FROM device_tokens WHERE device_id = ? AND user_id = (SELECT user_id FROM sessions WHERE token_hash = ?)").bind(deviceId, hash)] : []),
+      c.env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash),
+    ]);
+  }
   deleteCookie(c, COOKIE, { path: "/" });
 }
+
+const isLocalhost = (url: string) => ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
+// The local-only shortcuts (staff login without Google, sign-in codes in the log).
+export const devLoginEnabled = (c: { env: AppEnv["Bindings"]; req: { url: string } }) =>
+  c.env.DEV_LOGIN === "true" && isLocalhost(c.req.url);
 
 const RANK: Record<Role, number> = { customer: 0, staff: 1, admin: 2 };
 
