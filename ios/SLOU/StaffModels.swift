@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 // Reception and admin data, shaped like the API's answers (worker/). The
 // rules (stamps, rewards, stock, who may do what) stay on the server.
@@ -123,4 +123,59 @@ enum BookingStatus {
 
 enum Plural {
     static func people(_ n: Int) -> String { n == 1 ? "1 persona" : "\(n) personas" }
+}
+
+struct Agenda: Decodable {
+    struct Booking: Decodable, Identifiable {
+        let id: String
+        let userId: String
+        let bed: Int?
+        let via: String
+        let status: String
+        let source: String?
+        let name: String
+        var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }
+    }
+    struct Klass: Decodable, Identifiable {
+        let date: String
+        let time: String
+        let name: String
+        let teacher: String
+        let client: String?
+        let started: Bool
+        let bookings: [Booking]
+        var id: String { date + time }
+        var inBeds: [Booking] { bookings.filter { $0.status != "waitlist" } }
+        var waitlist: Int { bookings.filter { $0.status == "waitlist" }.count }
+    }
+    let from: String
+    let to: String
+    let beds: Int
+    let today: String
+    let classes: [Klass]
+}
+
+/// How a booking is paid, with the color the agenda gives it (Fitune-style).
+enum Platform: String, CaseIterable {
+    case package, fitpass, totalpass, wellhub, courtesy
+    var label: String {
+        switch self {
+        case .package: "Paquete SLOU"
+        case .fitpass: "Fitpass"
+        case .totalpass: "TotalPass"
+        case .wellhub: "Wellhub"
+        case .courtesy: "Cortesía"
+        }
+    }
+    var short: String { self == .package ? "SLOU" : label }
+    var color: Color {
+        switch self {
+        case .package: Color.brand
+        case .fitpass: Color(hex: 0x3F6FB5)
+        case .totalpass: Color(hex: 0x2E8B6F)
+        case .wellhub: Color(hex: 0xD2553F)
+        case .courtesy: Color(hex: 0x8C8577)
+        }
+    }
+    static func of(_ via: String) -> Platform { Platform(rawValue: via) ?? .package }
 }

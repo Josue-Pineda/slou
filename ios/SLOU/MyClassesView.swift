@@ -12,7 +12,6 @@ struct MyClassesView: View {
     }
 
     var body: some View {
-        NavigationStack {
             List {
                 if let message { Section { Text(message).foregroundStyle(Color.ok) } }
                 if upcoming.isEmpty {
@@ -29,14 +28,12 @@ struct MyClassesView: View {
                 }
             }
             .scrollContentBackground(.hidden).background(Color.page)
-            .navigationTitle("Mis clases")
             .refreshable { await model.refreshSchedule() }
             .confirmationDialog("¿Cancelar esta clase?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
                 Button("Cancelar clase", role: .destructive) { if let b = confirm { Task { await cancel(b) } } }
             } message: {
                 Text("Si faltan menos de \(model.schedule?.cancelHours ?? 12) horas, la clase se descuenta de tu paquete.")
             }
-        }
     }
 
     private func cancel(_ b: Schedule.Booking) async {
@@ -96,6 +93,7 @@ enum QR {
 struct AccountView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var reminders = Reminders.shared
+    @ObservedObject private var near = NearStudio.shared
 
     var body: some View {
         NavigationStack {
@@ -116,7 +114,11 @@ struct AccountView: View {
                     }
                     if reminders.on { Button("Probar notificación") { Task { await reminders.test() } } }
                     if let s = reminders.status { Text(s).font(.footnote).foregroundStyle(Color.muted) }
-                } header: { Text("Notificaciones") } footer: { Text("Te avisamos antes de cada clase que reserves.") }
+                    Toggle(isOn: Binding(get: { near.on }, set: { want in Task { want ? await near.enable(next: model.todaysClass) : near.disable() } })) {
+                        Label("Avisarme al llegar a SLOU", systemImage: "location")
+                    }
+                    if let s = near.status { Text(s).font(.footnote).foregroundStyle(Color.muted) }
+                } header: { Text("Notificaciones") } footer: { Text("Te avisamos antes de cada clase y, si quieres, al llegar al estudio con tu clase y tu cama. Tu ubicación no sale del iPhone.") }
                 Section {
                     Link("Aviso de privacidad", destination: APIConfig.base.appending(path: "privacidad"))
                     Button("Cerrar sesión", role: .destructive) { Task { await model.signOut() } }

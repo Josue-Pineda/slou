@@ -30,20 +30,20 @@ struct SplashView: View {
 struct MainTabs: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var reminders = Reminders.shared
-    @State private var tab = "inicio"
 
     var body: some View {
-        TabView(selection: $tab) {
+        TabView(selection: $model.tab) {
             HomeView().tabItem { Label("Inicio", systemImage: "house") }.tag("inicio")
             BookView().tabItem { Label("Reservar", systemImage: "calendar.badge.plus") }.tag("reservar")
-            MyClassesView().tabItem { Label("Mis clases", systemImage: "figure.pilates") }.tag("clases")
+            NavigationStack { CommunityView() }.tabItem { Label("Comunidad", systemImage: "bubble.left.and.bubble.right") }.tag("comunidad")
             CardView().tabItem { Label("Tarjeta", systemImage: "qrcode") }.tag("tarjeta")
             AccountView().tabItem { Label("Cuenta", systemImage: "person.crop.circle") }.tag("cuenta")
         }
         // A tapped reminder opens its tab (Mis clases), even from a cold start.
         .onChange(of: reminders.openTab, initial: true) { _, open in
             guard let open else { return }
-            tab = open
+            // "clases" (a class reminder) opens Mis clases inside Reservar.
+            if open == "clases" { model.tab = "reservar"; model.showMine = true } else { model.tab = open }
             reminders.openTab = nil
             Task { await model.refreshSchedule() }
         }

@@ -10,6 +10,8 @@ final class AppModel: ObservableObject {
     @Published var me: Me?
     @Published var schedule: Schedule?
     @Published var error: String?
+    @Published var tab = "inicio"
+    @Published var showMine = false
 
     func start() async {
         do {
@@ -32,6 +34,7 @@ final class AppModel: ObservableObject {
     func refreshSchedule() async {
         do { schedule = try await API.shared.get("/me/schedule", as: Schedule.self) }
         catch { self.error = error.localizedDescription }
+        await NearStudio.shared.schedule(next: todaysClass)
     }
 
     func signOut() async {
@@ -44,6 +47,12 @@ final class AppModel: ObservableObject {
 
     /// Reception and admins get the staff app; everyone else the client app.
     var isStaff: Bool { me?.user.role == "staff" || me?.user.role == "admin" }
+
+    /// Her class today, for the "Llegaste a SLOU" notification.
+    var todaysClass: (time: String, bed: Int?)? {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
+        return nextBooking.flatMap { $0.date == f.string(from: .now) ? ($0.time, $0.bed) : nil }
+    }
 
     /// The next class she has a bed in.
     var nextBooking: Schedule.Booking? {

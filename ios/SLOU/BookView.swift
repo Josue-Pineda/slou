@@ -50,7 +50,18 @@ struct BookView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Color.page)
-            .navigationTitle("Reservar")
+            .opacity(model.showMine ? 0 : 1)
+            .overlay { if model.showMine { MyClassesView() } }
+            .navigationTitle(model.showMine ? "Mis clases" : "Reservar")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Picker("Vista", selection: $model.showMine) {
+                        Text("Clases").tag(false)
+                        Text("Mis clases").tag(true)
+                    }
+                    .pickerStyle(.segmented).frame(width: 190)
+                }
+            }
             .refreshable { await model.refreshSchedule() }
             .sheet(item: $picked) { k in BookSheet(k: k).environmentObject(model).presentationDetents([.medium, .large]) }
             .overlay { if model.schedule == nil { ProgressView() } }

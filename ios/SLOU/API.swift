@@ -53,6 +53,11 @@ struct APIError: LocalizedError {
         "package_needs_customer": "Un paquete se vende a una clienta: escanea su tarjeta.",
         "cannot_stamp_self": "No puedes venderte a ti misma con sellos.",
         "forbidden": "Tu cuenta no tiene permiso para esto.",
+        "comment_blocked": "Tu comentario tiene palabras que no van con la comunidad.",
+        "community_banned": "Tu cuenta ya no puede comentar. Escríbenos si crees que es un error.",
+        "too_many_comments": "Vas muy rápido. Intenta comentar en un rato.",
+        "invalid_comment": "Escribe un comentario de hasta 500 caracteres.",
+        "cannot_change": "Esa reserva ya no se puede cambiar.",
         "offline": "Sin conexión. Revisa tu internet.",
     ]
 }
@@ -81,6 +86,11 @@ actor API {
     @discardableResult
     func post<B: Encodable>(_ path: String, body: B?) async throws -> Empty {
         try await send(path, method: "POST", body: body)
+    }
+
+    @discardableResult
+    func delete(_ path: String) async throws -> Empty {
+        try await send(path, method: "DELETE", body: Optional<[String: String]>.none)
     }
 
     struct Empty: Decodable {}

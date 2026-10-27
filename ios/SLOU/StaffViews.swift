@@ -32,7 +32,7 @@ struct StaffTabs: View {
         TabView(selection: $staff.tab) {
             if isAdmin { SummaryView().tabItem { Label("Resumen", systemImage: "chart.bar") }.tag("resumen") }
             ScanView().tabItem { Label("Escanear", systemImage: "qrcode.viewfinder") }.tag("escanear")
-            TodayView().tabItem { Label("Hoy", systemImage: "calendar") }.tag("hoy")
+            AgendaView().tabItem { Label("Agenda", systemImage: "calendar") }.tag("agenda")
             NewSaleView().tabItem { Label("Venta", systemImage: "cart") }.tag("venta")
             ClientsView().tabItem { Label("Clientas", systemImage: "person.2") }.tag("clientas")
         }
@@ -156,149 +156,101 @@ struct MemberSheet: View {
     }
 }
 
-// MARK: - Hoy
+// MARK: - Una clase
 
-struct TodayView: View {
-    @State private var date: String?
-    @State private var day: DayClasses?
-    @State private var error: String?
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let day {
-                    Section {
-                        HStack {
-                            Button { shift(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain)
-                            Spacer()
-                            Text(day.date == day.today ? "Hoy, \(Fmt.long(day.date).lowercased())" : Fmt.long(day.date)).font(.headline)
-                            Spacer()
-                            Button { shift(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain)
-                        }
-                        .foregroundStyle(Color.ink)
-                    }
-                    if day.slots.isEmpty { Text("No hay clases este día.").foregroundStyle(Color.muted) }
-                    ForEach(day.slots) { s in
-                        NavigationLink { RosterView(date: day.date, slot: s) } label: { SlotRow(slot: s, overdue: overdue(s, day)) }
-                            .listRowBackground(Color.surface)
-                    }
-                }
-                if let error { Text(error).foregroundStyle(Color.danger) }
-            }
-            .scrollContentBackground(.hidden).background(Color.page)
-            .navigationTitle("Clases")
-            .staffAccountMenu()
-            .refreshable { await load() }
-            .task(id: date) { await load() }
-            .onAppear { Task { await load() } }
-        }
-    }
-
-    private func load() async {
-        do { day = try await API.shared.get("/staff/classes/day" + (date.map { "?date=\($0)" } ?? ""), as: DayClasses.self); error = nil }
-        catch { self.error = error.localizedDescription }
-    }
-
-    private func shift(_ days: Int) {
-        guard let d = day?.date else { return }
-        let next = Calendar.current.date(byAdding: .day, value: days, to: Fmt.day(d)) ?? .now
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
-        date = f.string(from: next)
-    }
-
-    // A class of today that already started and nobody recorded yet.
-    private func overdue(_ s: DayClasses.Slot, _ day: DayClasses) -> Bool {
-        guard !s.recorded, s.cancelled != 1 else { return false }
-        if day.date < day.today { return true }
-        guard day.date == day.today else { return false }
-        let f = DateFormatter(); f.dateFormat = "HH:mm"
-        return s.time <= f.string(from: .now)
-    }
-}
-
-struct SlotRow: View {
-    let slot: DayClasses.Slot
-    let overdue: Bool
-    var body: some View {
-        HStack(spacing: 14) {
-            Text(Fmt.time(slot.time)).font(.system(.subheadline, design: .monospaced)).foregroundStyle(Color.muted).lineLimit(1).fixedSize().frame(minWidth: 74, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(slot.taughtBy ?? slot.teacher ?? "Sin maestra").font(.headline).foregroundStyle(Color.ink)
-                if let client = slot.client { Text(client).font(.caption.weight(.semibold)).foregroundStyle(Color.brand) }
-            }
-            Spacer()
-            if slot.cancelled == 1 { Text("Cancelada").font(.caption).foregroundStyle(Color.muted) }
-            else if slot.recorded { Text(Plural.people(slot.people ?? 0)).font(.caption.weight(.semibold)).foregroundStyle(Color.ok) }
-            else if overdue { Text("Por registrar").font(.caption.weight(.semibold)).foregroundStyle(Color.danger) }
-        }
-        .padding(.vertical, 4)
-    }
-}
-
-// Who is coming to one class: mark arrivals and no-shows, then record the class.
+// Who is in one class, to manage it from the phone: book someone, move her to
+// another bed, mark arrivals and no-shows, take her off, then record the class.
 struct RosterView: View {
     let date: String
-    let slot: DayClasses.Slot
+    let time: String
     @State private var roster: Roster?
+    @State private var slot: DayClasses.Slot?
     @State private var people = 0
     @State private var recordedPeople: Int?
+    @State private var adding = false
     @State private var message: String?
     @State private var failed = false
 
-    private var rows: [Roster.Row] { (roster?.bookings ?? []).sorted { ($0.bed ?? 99, $0.name) < ($1.bed ?? 99, $1.name) } }
+    private var rows: [Roster.Row] { (roster?.bookings ?? []).sorted { ($0.status == "waitlist" ? 1 : 0, $0.bed ?? 99, $0.name) < ($1.status == "waitlist" ? 1 : 0, $1.bed ?? 99, $1.name) } }
+    private var beds: Int { roster?.beds ?? 6 }
+    private var taken: Set<Int> { Set(rows.filter { $0.status != "waitlist" }.compactMap(\.bed)) }
 
     var body: some View {
         List {
             Section {
                 if roster != nil && rows.isEmpty { Text("Nadie ha reservado esta clase.").foregroundStyle(Color.muted) }
-                ForEach(rows) { r in
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
-                            Text(r.bed.map { "Cama \($0)" } ?? "Espera").font(.system(.subheadline, design: .monospaced)).foregroundStyle(Color.muted)
-                            Text(r.name).font(.headline).foregroundStyle(Color.ink)
-                            Spacer()
-                            Text(BookingStatus.label[r.status] ?? r.status).font(.caption.weight(.semibold))
-                                .foregroundStyle(r.status == "attended" ? Color.ok : r.status == "no_show" ? Color.danger : Color.muted)
-                        }
-                        if let p = r.packageName { Text(p).font(.caption).foregroundStyle(Color.muted) }
-                        if let h = r.healthNotes, !h.isEmpty { Label(h, systemImage: "cross.case").font(.caption).foregroundStyle(Color.danger) }
-                    }
-                    .listRowBackground(Color.surface)
-                    .swipeActions(edge: .leading) {
-                        if r.status == "booked" { Button("Llegó") { Task { await act(r, "checkin") } }.tint(Color.ok) }
-                    }
-                    .swipeActions(edge: .trailing) {
-                        if r.status == "booked" || r.status == "waitlist" {
-                            Button("Quitar", role: .destructive) { Task { await act(r, "cancel") } }.tint(Color.danger)
-                        }
-                        if r.status == "booked" { Button("No llegó") { Task { await act(r, "noshow") } }.tint(Color.muted) }
-                    }
-                }
+                ForEach(rows) { r in row(r) }
             } header: {
-                Text("\(slot.taughtBy ?? slot.teacher ?? "") · desliza a la derecha: llegó; a la izquierda: no llegó o quitar")
+                Text("\(roster?.class.teacher ?? "") · \(taken.count) de \(beds) camas")
+            } footer: {
+                Text("Desliza a la derecha: llegó. A la izquierda: no llegó o quitar. Mantén presionado para cambiar de cama.")
             }
 
-            if slot.cancelled != 1 {
+            if let slot, slot.cancelled != 1 {
                 Section("Registrar la clase") {
                     if let n = recordedPeople ?? (slot.recorded ? slot.people : nil) {
-                        Text("Registrada con \(Plural.people(n)).").foregroundStyle(Color.ok)
+                        Label("Registrada con \(Plural.people(n)).", systemImage: "checkmark.seal.fill").foregroundStyle(Color.ok)
                     } else {
                         Stepper("Personas: \(people)", value: $people, in: 0...30)
-                        Button("Registrar clase") { Task { await record() } }.font(.headline)
+                        Button("Registrar clase") { Task { await record(slot) } }.font(.headline)
                     }
                 }
             }
             if let message { Text(message).foregroundStyle(failed ? Color.danger : Color.ok) }
         }
         .scrollContentBackground(.hidden).background(Color.page)
-        .navigationTitle("\(Fmt.time(slot.time))")
+        .navigationTitle("\(roster?.class.name ?? "Clase") · \(Fmt.time(time))")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { Button { adding = true } label: { Label("Reservar", systemImage: "plus") } }
+        }
+        .onChange(of: adding) { message = nil }
+        .sheet(isPresented: $adding) {
+            NavigationStack { AddBookingSheet(date: date, time: time, taken: taken, beds: beds) { await load() } }
+        }
         .refreshable { await load() }
         .task { await load() }
     }
 
+    @ViewBuilder private func row(_ r: Roster.Row) -> some View {
+        let p = Platform.of(r.via ?? "package")
+        HStack(alignment: .top, spacing: 10) {
+            Text(r.status == "waitlist" ? "—" : r.bed.map(String.init) ?? "—")
+                .font(.headline.monospacedDigit()).foregroundStyle(.white)
+                .frame(width: 32, height: 32).background(p.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(r.name).font(.headline).foregroundStyle(Color.ink)
+                Text([p.label, r.packageName, r.source == "fitune" ? "reservó en Fitune" : nil].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(Color.muted)
+                if let h = r.healthNotes, !h.isEmpty { Label(h, systemImage: "cross.case").font(.caption).foregroundStyle(Color.danger) }
+            }
+            Spacer()
+            Text(BookingStatus.label[r.status] ?? r.status).font(.caption.weight(.semibold))
+                .foregroundStyle(r.status == "attended" ? Color.ok : r.status == "no_show" ? Color.danger : Color.muted)
+        }
+        .listRowBackground(Color.surface)
+        .swipeActions(edge: .leading) {
+            if r.status == "booked" { Button("Llegó") { Task { await act(r, "checkin") } }.tint(Color.ok) }
+        }
+        .swipeActions(edge: .trailing) {
+            if r.status == "booked" || r.status == "waitlist" { Button("Quitar", role: .destructive) { Task { await act(r, "cancel") } }.tint(Color.danger) }
+            if r.status == "booked" { Button("No llegó") { Task { await act(r, "noshow") } }.tint(Color.muted) }
+        }
+        .contextMenu {
+            if r.bed != nil && r.status != "waitlist" {
+                let free = (1...beds).filter { !taken.contains($0) }
+                if free.isEmpty { Text("No hay camas libres") }
+                ForEach(free, id: \.self) { n in Button("Pasar a la cama \(n)") { Task { await move(r, to: n) } } }
+            }
+        }
+    }
+
     private func load() async {
         do {
-            roster = try await API.shared.get("/staff/bookings/roster?date=\(date)&time=\(slot.time)", as: Roster.self)
+            async let r = API.shared.get("/staff/bookings/roster?date=\(date)&time=\(time)", as: Roster.self)
+            async let d = API.shared.get("/staff/classes/day?date=\(date)", as: DayClasses.self)
+            roster = try await r
+            slot = (try? await d)?.slots.first { $0.time == time }
             if recordedPeople == nil { people = rows.filter { $0.status == "attended" || $0.status == "booked" }.count }
         } catch { message = error.localizedDescription; failed = true }
     }
@@ -307,13 +259,23 @@ struct RosterView: View {
         do {
             try await API.shared.post("/staff/bookings/\(r.id)/\(action)", body: [String: String]())
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            message = nil
+            await load()
+        } catch { message = error.localizedDescription; failed = true }
+    }
+
+    private func move(_ r: Roster.Row, to bed: Int) async {
+        do {
+            try await API.shared.post("/staff/bookings/\(r.id)/bed", body: ["bed": bed])
+            message = "\(r.name.split(separator: " ").first ?? "") pasó a la cama \(bed)."
+            failed = false
             await load()
         } catch { message = error.localizedDescription; failed = true }
     }
 
     private struct RecordBody: Encodable { let scheduleId: String?; let planId: String?; let teacherId: String?; let date: String; let people: Int }
 
-    private func record() async {
+    private func record(_ slot: DayClasses.Slot) async {
         do {
             try await API.shared.post("/staff/classes", body: RecordBody(scheduleId: slot.slotId, planId: slot.slotId == nil ? slot.planId : nil, teacherId: slot.teacherId, date: date, people: people))
             recordedPeople = people
@@ -580,6 +542,7 @@ struct SummaryView: View {
     @EnvironmentObject var staff: StaffModel
     @Environment(\.openURL) private var openURL
     @State private var home: StaffHome?
+    @State private var reports = 0
     @State private var error: String?
 
     var body: some View {
@@ -613,6 +576,12 @@ struct SummaryView: View {
                         }
                     }
                 }
+                Section("Comunidad") {
+                    NavigationLink { CommunityView(staff: true) } label: { Label("Publicaciones", systemImage: "bubble.left.and.bubble.right") }
+                    NavigationLink { ReportsView() } label: {
+                        Label(reports > 0 ? "Reportes por revisar (\(reports))" : "Reportes", systemImage: "flag").foregroundStyle(reports > 0 ? Color.danger : Color.ink)
+                    }
+                }
                 Section { Link("Finanzas, nómina y catálogo en la web", destination: APIConfig.base.appending(path: "admin")) }
                 if let error { Text(error).foregroundStyle(Color.danger) }
             }
@@ -627,12 +596,13 @@ struct SummaryView: View {
     private func load() async {
         do { home = try await API.shared.get("/staff/home", as: StaffHome.self); error = nil }
         catch { self.error = error.localizedDescription }
+        reports = (try? await API.shared.get("/staff/community/reports", as: ReportList.self).reports.count) ?? 0
     }
 
     // Alerts point at web pages; the ones the app has go to their tab.
     private func route(_ href: String?) {
         guard let href else { return }
-        if href.hasPrefix("/staff/clases") { staff.tab = "hoy" }
+        if href.hasPrefix("/staff/clases") { staff.tab = "agenda" }
         else if href == "/staff" { staff.tab = "venta" }
         else if href.contains("clientas") { staff.tab = "clientas" }
         else if let url = URL(string: href, relativeTo: APIConfig.base) { openURL(url.absoluteURL) }
