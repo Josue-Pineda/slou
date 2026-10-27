@@ -139,7 +139,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
 
       {day && total === 0 ? (
         <Empty title="No hay clases en el horario para este día">
-          {isAdmin ? <>Arma el horario semanal en <a href="/admin/finanzas/maestras">Finanzas → Maestras → Horario</a>. Mientras, puedes agregar una clase extra.</> : "Pide a administración que cargue el horario. Mientras, puedes agregar una clase extra."}
+          {isAdmin ? <>Arma el horario semanal en <a href="/admin/horario">Nómina → Horario semanal</a>. Mientras, puedes agregar una clase extra.</> : "Pide a administración que cargue el horario. Mientras, puedes agregar una clase extra."}
         </Empty>
       ) : null}
 

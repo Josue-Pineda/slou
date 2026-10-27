@@ -7,7 +7,7 @@ import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar 
 // share one month: Resumen (income statement), Maestras, Ingresos, Gastos.
 
 type Section = "resumen" | "maestras" | "ingresos" | "gastos";
-const TITLE: Record<Section, string> = { resumen: "Resumen del mes", maestras: "Nómina del mes por maestra", ingresos: "Ingresos", gastos: "Gastos" };
+const TITLE: Record<Section, string> = { resumen: "Resumen del mes", maestras: "Nómina del mes", ingresos: "Ingresos", gastos: "Gastos" };
 
 const todayLocal = () => new Date().toLocaleDateString("en-CA");
 const shift = (m: string, by: number) => {
@@ -163,7 +163,7 @@ function Summary({ month }: { month: string }) {
 
       {empty ? (
         <Empty title={`Aún no hay movimientos en ${monthName(month, { month: "long" })}`}>
-          Empieza por <a href={`/admin/finanzas/ingresos?mes=${month}`}>Ingresos</a> (lo que pagaron las plataformas), luego <a href={`/admin/finanzas/maestras?mes=${month}`}>Maestras</a> y <a href={`/admin/finanzas/gastos?mes=${month}`}>Gastos</a>.
+          Empieza por <a href={`/admin/finanzas/ingresos?mes=${month}`}>Ingresos</a> (lo que pagaron las plataformas), luego <a href={`/admin/finanzas/maestras?mes=${month}`}>Nómina del mes</a> y <a href={`/admin/finanzas/gastos?mes=${month}`}>Gastos</a>.
         </Empty>
       ) : (
         <section className="panel statement">
@@ -369,7 +369,7 @@ function Teachers({ month }: { month: string }) {
   const t = useLoad<{ teachers: Teacher[]; tiers: Tier[]; accounts: string[] }>(`/admin/finance/teachers?month=${month}`);
   const k = useLoad<{ classes: ClassRow[] }>(`/admin/finance/classes?month=${month}`);
   const p = useLoad<{ payments: PaymentRow[] }>(`/admin/finance/payments?month=${month}`);
-  const [modal, setModal] = useState<null | { kind: "class" | "pay" | "teacher"; teacher?: Teacher }>(null);
+  const [modal, setModal] = useState<null | { kind: "teacher"; teacher?: Teacher }>(null);
   const reload = () => { t.reload(); k.reload(); p.reload(); };
 
   if (t.error) return <p className="error">{t.error}</p>;
@@ -386,7 +386,7 @@ function Teachers({ month }: { month: string }) {
       </div>
 
       {!teachers.length ? (
-        <Empty title="Aún no hay maestras">Agrega a cada maestra con su forma de pago. Luego registra sus clases y sus pagos.</Empty>
+        <Empty title="Aún no hay maestras">Agrégalas en Nómina → Semana, con su forma de pago. Ahí también se registran sus clases y sus pagos.</Empty>
       ) : (
         <div className="teacher-grid">
           {teachers.map((x) => (
@@ -412,12 +412,6 @@ function Teachers({ month }: { month: string }) {
                   </span>
                 </div>
               )}
-              {x.active ? (
-                <div className="card-actions">
-                  <button onClick={() => setModal({ kind: "class", teacher: x })}>+ Clase</button>
-                  {x.savedCents === null ? <button className="primary" onClick={() => setModal({ kind: "pay", teacher: x })}>Registrar pago</button> : null}
-                </div>
-              ) : null}
             </article>
           ))}
         </div>
@@ -463,8 +457,6 @@ function Teachers({ month }: { month: string }) {
         )}
       </section>
 
-      {modal?.kind === "class" ? <ClassForm month={month} teachers={active} tiers={t.data.tiers} initial={modal.teacher} onClose={() => setModal(null)} onSaved={reload} /> : null}
-      {modal?.kind === "pay" ? <PayForm month={month} teachers={active} accounts={t.data.accounts} initial={modal.teacher} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
       {modal?.kind === "teacher" ? <TeacherForm teacher={modal.teacher} tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
     </>
   );
@@ -546,50 +538,6 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
         <button type="submit" className="primary">{plan ? "Agendar clase" : "Guardar clase"}</button>
       </form>
       {log.length ? <ul className="changes">{log.map((l, i) => <li key={i}>✓ {l}</li>)}</ul> : null}
-    </Modal>
-  );
-}
-
-// Quick by default: amount and how it was paid. Date, account and note keep
-// sensible defaults (today, SLOU) behind "Más detalles".
-function PayForm({ month, teachers, accounts, initial, onClose, onSaved }: { month: string; teachers: Teacher[]; accounts: string[]; initial?: Teacher; onClose: () => void; onSaved: () => void }) {
-  const act = useAction();
-  const first = initial ?? teachers.find((x) => x.owedCents > 0) ?? teachers[0];
-  const owed = (x?: Teacher) => (x && x.owedCents > 0 ? String(x.owedCents / 100) : "");
-  const [f, setF] = useState({ teacherId: first?.id ?? "", amount: owed(first), date: defaultDay(month), method: "transfer", paidFrom: accounts[0] ?? "SLOU", note: "" });
-  const teacher = teachers.find((x) => x.id === f.teacherId);
-  const cents = pesos(f.amount || "0");
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    act(() => api("/admin/finance/payments", { method: "POST", body: { teacherId: f.teacherId, date: f.date, amountCents: cents, method: f.method, paidFrom: f.paidFrom, note: f.note || null } }), `Pago a ${teacher?.name ?? "la maestra"} registrado`, onSaved);
-  };
-  return (
-    <Modal title={initial ? `Pago a ${initial.name}` : "Registrar pago"} onClose={onClose}>
-      <form className="product-form pay-form" onSubmit={submit}>
-        {!initial ? (
-          <label><span className="tag">Maestra</span>
-            <select value={f.teacherId} onChange={(e) => { const x = teachers.find((y) => y.id === e.target.value); setF({ ...f, teacherId: e.target.value, amount: owed(x) }); }}>
-              {teachers.filter((x) => x.savedCents === null).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
-          </label>
-        ) : null}
-        <label><span className="tag">Monto</span><input className="amount-input" required inputMode="decimal" placeholder="$0" autoFocus value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
-        {teacher && teacher.owedCents > 0 && cents !== teacher.owedCents ? (
-          <button type="button" className="chip" onClick={() => setF({ ...f, amount: String(teacher.owedCents / 100) })}>Pagar lo pendiente: {money(teacher.owedCents)}</button>
-        ) : null}
-        <div className="seg kind" role="radiogroup" aria-label="Forma de pago">
-          {(["transfer", "cash"] as const).map((m) => (
-            <button key={m} type="button" role="radio" aria-checked={f.method === m} className={f.method === m ? "on" : ""} onClick={() => setF({ ...f, method: m })}>{METHOD[m]}</button>
-          ))}
-        </div>
-        <details className="more">
-          <summary>Más detalles · {f.date === todayLocal() ? "hoy" : dayLabel(f.date)} · {f.paidFrom}</summary>
-          <label><span className="tag">Día del pago</span><input type="date" required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
-          <AccountField value={f.paidFrom} accounts={accounts} onChange={(v) => setF({ ...f, paidFrom: v })} />
-          <label><span className="tag">Nota <span className="muted">(opcional)</span></span><input value={f.note} placeholder="Ej. Semana 2" onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
-        </details>
-        <button type="submit" className="primary big" disabled={!cents}>{cents ? `Registrar ${money(cents)}` : "Escribe el monto"}</button>
-      </form>
     </Modal>
   );
 }

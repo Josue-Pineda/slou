@@ -141,6 +141,8 @@ function QuickFab() {
   const isAdmin = signedIn?.role === "admin";
   const here = location.pathname.replace(/\/$/, "") || "/";
   const items = QUICK.filter((q) => isAdmin || !q.admin);
+  // On the sale screen itself the button would only cover it: the menu has the rest.
+  if (here === "/staff") return null;
   return (
     <div className={open ? "quick-fab open" : "quick-fab"} ref={ref}>
       {open ? (
@@ -163,10 +165,14 @@ function QuickFab() {
 // in landscape, a drawer behind ☰ on narrower screens.
 export interface NavItem { href: string; label: string; section: string }
 
-// The item that owns the current page: exact match or the longest prefix.
+// Pages reached from the profile menu, not the side menu: their name for the top bar.
+const OFF_MENU: Record<string, string> = { "/admin/equipo": "Equipo y accesos" };
+
+// The item that owns the current page: exact match or the longest prefix. The
+// two area roots (Inicio, Nueva venta) only own themselves.
 function activeItem(nav: NavItem[]) {
   const here = location.pathname.replace(/\/$/, "") || "/";
-  return nav.filter((n) => here === n.href || here.startsWith(`${n.href}/`)).sort((a, b) => b.href.length - a.href.length)[0];
+  return nav.filter((n) => here === n.href || (n.href !== "/admin" && n.href !== "/staff" && here.startsWith(`${n.href}/`))).sort((a, b) => b.href.length - a.href.length)[0];
 }
 
 export function WorkBar({ title, user, nav, onLogout }: { title: string; user: string; nav: NavItem[]; onLogout?: () => void }) {
@@ -185,7 +191,7 @@ export function WorkBar({ title, user, nav, onLogout }: { title: string; user: s
       <header className="topbar">
         <button className="menu-btn" aria-label="Abrir menú" aria-expanded={open} onClick={() => setOpen(true)}>☰</button>
         <a href={home} className="workbar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
-        <span className="topbar-here">{current?.label ?? ""}</span>
+        <span className="topbar-here">{current?.label ?? OFF_MENU[location.pathname] ?? ""}</span>
         <ProfileMenu onLogout={onLogout} />
       </header>
       {open ? <div className="sidebar-scrim" onClick={() => setOpen(false)} /> : null}

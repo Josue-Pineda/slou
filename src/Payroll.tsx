@@ -92,7 +92,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
       <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
       <div className="page-head">
         <div>
-          <h1>Nómina semanal</h1>
+          <h1>Nómina de la semana</h1>
           {d ? <p className="muted">Se paga al cierre de cada semana (lunes a domingo){d.tiers.length ? <> · Tabulador: {tierText(d.tiers)}</> : null}</p> : null}
         </div>
         {d ? (
@@ -166,7 +166,6 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
               </article>
             ))}
           </div>
-          <p className="muted small-note">El mes completo de cada maestra está en <a href="/admin/finanzas/maestras">Nómina → Mes</a>.</p>
 
           {d.recent.length ? (
             <section className="panel">

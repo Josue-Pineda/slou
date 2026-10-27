@@ -29,7 +29,7 @@ export default function Team({ user, onLogout }: { user: User; onLogout: () => v
   return (
     <main className="work">
       <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
-      <div className="page-head"><h1>Equipo de recepción</h1></div>
+      <div className="page-head"><h1>Equipo y accesos</h1></div>
       <section className="panel">
         <p className="muted">Estas cuentas de Google pueden registrar ventas, sellar y canjear. Quitar una corta su acceso al instante.</p>
         {!staff ? <Loading /> : staff.length === 0 ? <Empty title="Nadie tiene acceso todavía">Agrega el Gmail de recepción abajo.</Empty> : (

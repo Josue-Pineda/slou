@@ -43,7 +43,7 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
     <main className="work">
       <WorkBar title={user.role === "admin" ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />
       <div className="page-head">
-        <h1>Reportes de ventas</h1>
+        <h1>Reporte de tienda</h1>
         <div className="head-actions">
           <div className="seg compact" role="radiogroup" aria-label="Qué ventas">
             {SCOPES.map((s) => <button key={s.key} role="radio" aria-checked={scope === s.key} className={scope === s.key ? "on" : ""} onClick={() => setScope(s.key)}>{s.label}</button>)}

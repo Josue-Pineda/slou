@@ -85,7 +85,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
     <main className="work">
       <WorkBar title={user.role === "admin" ? "Administración" : "Recepción"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />
       <div className="page-head">
-        <h1>Productos {products ? <span className="muted count">{products.filter((p) => p.active).length}</span> : null}</h1>
+        <h1>Productos y paquetes {products ? <span className="muted count">{products.filter((p) => p.active).length}</span> : null}</h1>
         <button className="primary" onClick={() => setAdding((v) => !v)}>{adding ? "Cerrar" : "Agregar producto"}</button>
       </div>
 
@@ -155,7 +155,6 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
                 ) : <span className="muted small">{p.package ? `${p.package.credits ?? "Ilimitadas"} ${p.package.credits === 1 ? "clase" : "clases"} · ${p.package.days} días` : p.earnsStamp ? "Da 1 sello" : "Sin inventario"}</span>}
                 <span className="product-actions">
                   {p.trackStock ? <button className="link" onClick={() => setRestockFor({ id: p.id, qty: "" })}>Entrada</button> : null}
-                  <a className="link" href={`/staff/productos/${p.id}`}>Ver detalle</a>
                 </span>
                 {restockFor?.id === p.id ? (
                   <form className="stock-form" onSubmit={restock}>
