@@ -1,0 +1,17 @@
+{
+  "studioName": "Slou",
+  "googleClientId": "15613811518-7rf3cljgjg0l7srq0f7vh1d1lq9euv7q.apps.googleusercontent.com",
+  "googleRedirect": false,
+  "devLogin": true,
+  "googleIosClientId": null,
+  "stampsPerReward": 8,
+  "turnstileSiteKey": null,
+  "appSignup": "open",
+  "login": {
+    "email": true,
+    "phone": "dev",
+    "google": true,
+    "apple": false,
+    "appleWebClientId": null
+  }
+}

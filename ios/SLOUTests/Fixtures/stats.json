@@ -1,0 +1,76 @@
+{
+  "total": 0,
+  "days": 0,
+  "thisMonth": 0,
+  "last30": 0,
+  "streakWeeks": 0,
+  "bestStreakWeeks": 0,
+  "attendedThisWeek": false,
+  "week": [
+    {
+      "date": "2026-10-26",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-27",
+      "attended": false,
+      "booked": true
+    },
+    {
+      "date": "2026-10-28",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-29",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-30",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-31",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-11-01",
+      "attended": false,
+      "booked": false
+    }
+  ],
+  "months": [
+    {
+      "month": "2026-05",
+      "classes": 0
+    },
+    {
+      "month": "2026-06",
+      "classes": 0
+    },
+    {
+      "month": "2026-07",
+      "classes": 0
+    },
+    {
+      "month": "2026-08",
+      "classes": 0
+    },
+    {
+      "month": "2026-09",
+      "classes": 0
+    },
+    {
+      "month": "2026-10",
+      "classes": 0
+    }
+  ],
+  "favoriteWeekday": null,
+  "favoriteHour": null,
+  "firstClass": null,
+  "nextMilestone": 1
+}

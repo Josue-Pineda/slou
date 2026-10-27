@@ -1,0 +1,513 @@
+{
+  "today": "2026-10-27",
+  "week": {
+    "start": "2026-10-26",
+    "end": "2026-11-01",
+    "days": [
+      "2026-10-26",
+      "2026-10-27",
+      "2026-10-28",
+      "2026-10-29",
+      "2026-10-30",
+      "2026-10-31",
+      "2026-11-01"
+    ]
+  },
+  "teachers": [
+    {
+      "id": "4972dd8f-b2b4-4e9a-a066-106615c55e7b",
+      "name": "Jess mvqwwohg",
+      "partner": false,
+      "scheme": "weekly_fixed",
+      "perClassCents": null,
+      "days": [
+        {
+          "date": "2026-10-26",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-10-27",
+          "classes": 1,
+          "cancelled": 0,
+          "people": 4,
+          "cents": 355000,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": [
+            {
+              "time": "10:00",
+              "people": 4,
+              "cancelled": false,
+              "payCents": 355000,
+              "client": "Koltin",
+              "recorded": true
+            }
+          ]
+        },
+        {
+          "date": "2026-10-28",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-10-29",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-10-30",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-10-31",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-11-01",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        }
+      ],
+      "weekCents": 355000,
+      "paidCents": 0,
+      "pendingCents": 355000,
+      "earlierCents": 355000,
+      "upcoming": 0,
+      "lastMethod": "transfer",
+      "lastPaidFrom": "SLOU"
+    },
+    {
+      "id": "9e66f8f9-2cf0-4fc8-a1fb-b69fa586a4cb",
+      "name": "Meli mvqwwohg",
+      "partner": false,
+      "scheme": "per_class_tiered",
+      "perClassCents": null,
+      "days": [
+        {
+          "date": "2026-10-26",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-10-27",
+          "classes": 1,
+          "cancelled": 0,
+          "people": 3,
+          "cents": 20000,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": [
+            {
+              "time": "00:39",
+              "people": 3,
+              "cancelled": false,
+              "payCents": 20000,
+              "client": null,
+              "recorded": true
+            }
+          ]
+        },
+        {
+          "date": "2026-10-28",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 1,
+          "unrecorded": 0,
+          "items": [
+            {
+              "time": "00:39",
+              "people": null,
+              "cancelled": false,
+              "payCents": 0,
+              "client": null,
+              "recorded": false
+            }
+          ]
+        },
+        {
+          "date": "2026-10-29",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-10-30",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-10-31",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-11-01",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        }
+      ],
+      "weekCents": 20000,
+      "paidCents": 0,
+      "pendingCents": 20000,
+      "earlierCents": 20000,
+      "upcoming": 1,
+      "lastMethod": "transfer",
+      "lastPaidFrom": "SLOU"
+    },
+    {
+      "id": "232dc9bc-a16b-46d0-9247-3c8439d19381",
+      "name": "Sof mvqwwohg",
+      "partner": false,
+      "scheme": "per_class_flat",
+      "perClassCents": 20000,
+      "days": [
+        {
+          "date": "2026-10-26",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-10-27",
+          "classes": 1,
+          "cancelled": 0,
+          "people": 6,
+          "cents": 20000,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": [
+            {
+              "time": "21:15",
+              "people": 6,
+              "cancelled": false,
+              "payCents": 20000,
+              "client": null,
+              "recorded": true
+            }
+          ]
+        },
+        {
+          "date": "2026-10-28",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-10-29",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-10-30",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-10-31",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-11-01",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        }
+      ],
+      "weekCents": 20000,
+      "paidCents": 0,
+      "pendingCents": 20000,
+      "earlierCents": 20000,
+      "upcoming": 0,
+      "lastMethod": "transfer",
+      "lastPaidFrom": "SLOU"
+    },
+    {
+      "id": "991f278d-0fd5-4d7f-ace8-add1d783dd97",
+      "name": "Brania mvqwwohg",
+      "partner": true,
+      "scheme": "per_class_flat",
+      "perClassCents": 0,
+      "days": [
+        {
+          "date": "2026-10-26",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 2,
+          "items": [
+            {
+              "time": "07:00",
+              "people": null,
+              "cancelled": false,
+              "payCents": 0,
+              "client": null,
+              "recorded": false
+            },
+            {
+              "time": "08:00",
+              "people": null,
+              "cancelled": false,
+              "payCents": 0,
+              "client": null,
+              "recorded": false
+            }
+          ]
+        },
+        {
+          "date": "2026-10-27",
+          "classes": 1,
+          "cancelled": 0,
+          "people": 1,
+          "cents": 0,
+          "upcoming": 1,
+          "unrecorded": 0,
+          "items": [
+            {
+              "time": "10:00",
+              "people": 1,
+              "cancelled": false,
+              "payCents": 0,
+              "client": null,
+              "recorded": true
+            },
+            {
+              "time": "11:00",
+              "people": null,
+              "cancelled": false,
+              "payCents": 0,
+              "client": null,
+              "recorded": false
+            }
+          ]
+        },
+        {
+          "date": "2026-10-28",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 3,
+          "unrecorded": 0,
+          "items": [
+            {
+              "time": "07:00",
+              "people": null,
+              "cancelled": false,
+              "payCents": 0,
+              "client": null,
+              "recorded": false
+            },
+            {
+              "time": "08:00",
+              "people": null,
+              "cancelled": false,
+              "payCents": 0,
+              "client": null,
+              "recorded": false
+            },
+            {
+              "time": "21:00",
+              "people": null,
+              "cancelled": false,
+              "payCents": 0,
+              "client": null,
+              "recorded": false
+            }
+          ]
+        },
+        {
+          "date": "2026-10-29",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 2,
+          "unrecorded": 0,
+          "items": [
+            {
+              "time": "20:00",
+              "people": null,
+              "cancelled": false,
+              "payCents": 0,
+              "client": null,
+              "recorded": false
+            },
+            {
+              "time": "23:00",
+              "people": null,
+              "cancelled": false,
+              "payCents": 0,
+              "client": null,
+              "recorded": false
+            }
+          ]
+        },
+        {
+          "date": "2026-10-30",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 2,
+          "unrecorded": 0,
+          "items": [
+            {
+              "time": "07:00",
+              "people": null,
+              "cancelled": false,
+              "payCents": 0,
+              "client": null,
+              "recorded": false
+            },
+            {
+              "time": "08:00",
+              "people": null,
+              "cancelled": false,
+              "payCents": 0,
+              "client": null,
+              "recorded": false
+            }
+          ]
+        },
+        {
+          "date": "2026-10-31",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        },
+        {
+          "date": "2026-11-01",
+          "classes": 0,
+          "cancelled": 0,
+          "people": 0,
+          "cents": 0,
+          "upcoming": 0,
+          "unrecorded": 0,
+          "items": []
+        }
+      ],
+      "weekCents": 0,
+      "paidCents": 0,
+      "pendingCents": 0,
+      "earlierCents": 0,
+      "upcoming": 8,
+      "lastMethod": "transfer",
+      "lastPaidFrom": "SLOU"
+    }
+  ],
+  "recent": [
+    {
+      "id": "0e640114-9b27-4dd9-848c-87f90e4e0c69",
+      "teacherId": "9e66f8f9-2cf0-4fc8-a1fb-b69fa586a4cb",
+      "teacher": "Meli mvqwwohg",
+      "date": "1216-05-15",
+      "amountCents": 30000,
+      "method": "transfer",
+      "paidFrom": "SLOU",
+      "weekStart": "1216-05-09"
+    }
+  ],
+  "tiers": [
+    {
+      "minPeople": 0,
+      "rateCents": 10000
+    },
+    {
+      "minPeople": 1,
+      "rateCents": 20000
+    }
+  ]
+}

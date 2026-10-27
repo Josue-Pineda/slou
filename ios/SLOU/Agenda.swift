@@ -123,7 +123,8 @@ struct ClassCard: View {
                     .foregroundStyle(k.inBeds.count >= beds ? Color.danger : Color.ok)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                ForEach(1...max(beds, 1), id: \.self) { n in BedTile(bed: n, booking: k.inBeds.first { $0.bed == n }) }
+                let seats = k.seats(beds)
+                ForEach(seats.indices, id: \.self) { i in BedTile(bed: i + 1, booking: seats[i]) }
             }
             if k.waitlist > 0 { Label("\(k.waitlist) en lista de espera", systemImage: "hourglass").font(.caption).foregroundStyle(Color.muted) }
         }

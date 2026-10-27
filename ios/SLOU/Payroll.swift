@@ -37,14 +37,14 @@ private enum PayMethod {
     static let label = ["transfer": "Transferencia", "cash": "Efectivo"]
 }
 
-private enum PayDate {
+enum PayDate {
     static func iso(_ d: Date) -> String {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
         return f.string(from: d)
     }
     static func shift(_ iso: String, days: Int) -> String { Self.iso(Calendar.current.date(byAdding: .day, value: days, to: Fmt.day(iso)) ?? .now) }
     static func short(_ iso: String) -> String { Fmt.day(iso).formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "es_MX"))) }
-    static func shiftMonth(_ ym: String, by n: Int) -> String { String(shift("\(ym)-15", days: n * 30).prefix(7)) }
+    static func shiftMonth(_ ym: String, by n: Int) -> String { String(iso(Calendar.current.date(byAdding: .month, value: n, to: Fmt.day("\(ym)-15")) ?? .now).prefix(7)) }
 }
 
 // Semana / Mes, as the first row of either list so the large title stays.

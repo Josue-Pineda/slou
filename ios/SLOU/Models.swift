@@ -54,9 +54,13 @@ enum Fmt {
     static func weekday(_ iso: String) -> String { day(iso).formatted(.dateTime.weekday(.abbreviated).locale(mx)).firstUpper }
     static func dayNumber(_ iso: String) -> String { day(iso).formatted(.dateTime.day().locale(mx)) }
     static func long(_ iso: String) -> String { day(iso).formatted(.dateTime.weekday(.wide).day().month(.wide).locale(mx)).replacingOccurrences(of: ",", with: "").firstUpper }
+    /// "07:00" → "7:00 am". Also reads "7:00" and "7:00 pm" (rows imported from a
+    /// spreadsheet once had that), so a stray format never shows as "12:00 am am".
     static func time(_ hhmm: String) -> String {
-        let h = Int(hhmm.prefix(2)) ?? 0
-        return "\(h % 12 == 0 ? 12 : h % 12):\(hhmm.suffix(2)) \(h < 12 ? "am" : "pm")"
+        let parts = hhmm.lowercased().split(whereSeparator: { $0 == ":" || $0 == " " })
+        guard parts.count >= 2, var h = Int(parts[0]), let m = Int(parts[1].prefix(2)), (0..<24).contains(h), (0..<60).contains(m) else { return hhmm }
+        if parts.count > 2 { h = h % 12 + (parts[2].hasPrefix("p") ? 12 : 0) }
+        return "\(h % 12 == 0 ? 12 : h % 12):\(String(format: "%02d", m)) \(h < 12 ? "am" : "pm")"
     }
 }
 

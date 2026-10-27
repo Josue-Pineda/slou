@@ -1,0 +1,22 @@
+{
+  "user": {
+    "id": "bcd845cc-15d0-4330-874a-8747442f3c74",
+    "publicId": "ML6PdmwyWNbL_PMc5c4Ohg",
+    "email": "fixture-mvqx2kwg@slou.test",
+    "firstName": "Fixture",
+    "lastName": "mvqx2kwg",
+    "name": "Fixture mvqx2kwg",
+    "photoUrl": null,
+    "role": "customer"
+  },
+  "card": {
+    "balance": 0,
+    "rewardsAvailable": 0,
+    "progress": 0,
+    "stampsPerReward": 8
+  },
+  "history": {
+    "totalSmoothies": 0,
+    "visits": []
+  }
+}

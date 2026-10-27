@@ -142,9 +142,20 @@ struct Agenda: Decodable {
         let client: String?
         let started: Bool
         let bookings: [Booking]
-        var id: String { date + time }
+        // Two classes can share an hour (timetable + an extra), so the hour alone is not an id.
+        var id: String { "\(date) \(time) \(teacher) \(name)" }
         var inBeds: [Booking] { bookings.filter { $0.status != "waitlist" } }
         var waitlist: Int { bookings.filter { $0.status == "waitlist" }.count }
+        /// One entry per bed. Bookings without a bed (most platform ones) take the
+        /// free beds in order, so the tiles add up to the count, as on the web.
+        func seats(_ beds: Int) -> [Booking?] {
+            var map: [Booking?] = (1...max(beds, 1)).map { n in inBeds.first { $0.bed == n } }
+            for b in inBeds where b.bed == nil || !(1...max(beds, 1)).contains(b.bed!) {
+                guard let free = map.firstIndex(where: { $0 == nil }) else { break }
+                map[free] = b
+            }
+            return map
+        }
     }
     let from: String
     let to: String

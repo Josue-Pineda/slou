@@ -1,0 +1,101 @@
+{
+  "date": "2026-10-27",
+  "today": "2026-10-27",
+  "beds": 6,
+  "slots": [
+    {
+      "slotId": "7a651fc2-ca69-4581-99d7-a6143628bdc5",
+      "planId": null,
+      "time": "00:39",
+      "teacherId": "9e66f8f9-2cf0-4fc8-a1fb-b69fa586a4cb",
+      "teacher": "Meli mvqwwohg",
+      "regularTeacherId": "9e66f8f9-2cf0-4fc8-a1fb-b69fa586a4cb",
+      "regularTeacher": "Meli mvqwwohg",
+      "client": null,
+      "classId": "81ddb582-e54f-4c4f-8686-509e272f485e",
+      "people": 3,
+      "cancelled": 0,
+      "taughtById": "9e66f8f9-2cf0-4fc8-a1fb-b69fa586a4cb",
+      "taughtBy": "Meli mvqwwohg"
+    },
+    {
+      "slotId": "a2ba85ff-b2c4-48fc-af78-2f8200f6616a",
+      "planId": null,
+      "time": "10:00",
+      "teacherId": "4972dd8f-b2b4-4e9a-a066-106615c55e7b",
+      "teacher": "Jess mvqwwohg",
+      "regularTeacherId": "4972dd8f-b2b4-4e9a-a066-106615c55e7b",
+      "regularTeacher": "Jess mvqwwohg",
+      "client": "Koltin",
+      "classId": "4ac37a40-6d58-46a5-a43e-88a5e5b11355",
+      "people": 4,
+      "cancelled": 0,
+      "taughtById": "4972dd8f-b2b4-4e9a-a066-106615c55e7b",
+      "taughtBy": "Jess mvqwwohg"
+    },
+    {
+      "slotId": null,
+      "planId": "73d35349-338b-4cd3-aee7-c617696ba17d",
+      "time": "10:00",
+      "teacherId": "991f278d-0fd5-4d7f-ace8-add1d783dd97",
+      "teacher": "Brania mvqwwohg",
+      "regularTeacherId": "991f278d-0fd5-4d7f-ace8-add1d783dd97",
+      "regularTeacher": "Brania mvqwwohg",
+      "client": null,
+      "classId": "cb007196-4862-419f-a9a3-bde1290b3d3e",
+      "people": 1,
+      "cancelled": 0,
+      "taughtById": "991f278d-0fd5-4d7f-ace8-add1d783dd97",
+      "taughtBy": "Brania mvqwwohg"
+    },
+    {
+      "slotId": null,
+      "planId": "acd96a80-16f2-48c5-991f-ba7915d96390",
+      "time": "11:00",
+      "teacherId": "991f278d-0fd5-4d7f-ace8-add1d783dd97",
+      "teacher": "Brania mvqwwohg",
+      "regularTeacherId": "991f278d-0fd5-4d7f-ace8-add1d783dd97",
+      "regularTeacher": "Brania mvqwwohg",
+      "client": null,
+      "classId": null,
+      "people": null,
+      "cancelled": null,
+      "taughtById": null,
+      "taughtBy": null
+    },
+    {
+      "slotId": null,
+      "planId": "fe9fad00-476a-4a4a-951f-547a620b8331",
+      "time": "21:15",
+      "teacherId": "232dc9bc-a16b-46d0-9247-3c8439d19381",
+      "teacher": "Sof mvqwwohg",
+      "regularTeacherId": "232dc9bc-a16b-46d0-9247-3c8439d19381",
+      "regularTeacher": "Sof mvqwwohg",
+      "client": null,
+      "classId": "10b92eaa-07ba-494a-bf53-e6abdd741037",
+      "people": 6,
+      "cancelled": 0,
+      "taughtById": "232dc9bc-a16b-46d0-9247-3c8439d19381",
+      "taughtBy": "Sof mvqwwohg"
+    }
+  ],
+  "extras": [],
+  "teachers": [
+    {
+      "id": "991f278d-0fd5-4d7f-ace8-add1d783dd97",
+      "name": "Brania mvqwwohg"
+    },
+    {
+      "id": "4972dd8f-b2b4-4e9a-a066-106615c55e7b",
+      "name": "Jess mvqwwohg"
+    },
+    {
+      "id": "9e66f8f9-2cf0-4fc8-a1fb-b69fa586a4cb",
+      "name": "Meli mvqwwohg"
+    },
+    {
+      "id": "232dc9bc-a16b-46d0-9247-3c8439d19381",
+      "name": "Sof mvqwwohg"
+    }
+  ]
+}

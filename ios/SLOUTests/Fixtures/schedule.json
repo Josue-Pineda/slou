@@ -1,0 +1,22 @@
+{
+  "open": false,
+  "cancelHours": 12,
+  "weeklyLimit": 0,
+  "beds": 6,
+  "waiver": {
+    "accepted": false,
+    "text": "Declaro que estoy en condiciones de salud para hacer ejercicio y que informaré a la instructora de cualquier lesión, embarazo o condición médica. Entiendo que el pilates implica esfuerzo físico y participo bajo mi propia responsabilidad. Acepto el reglamento del estudio: llegar 5 minutos antes, usar calcetas antiderrapantes y cancelar con anticipación."
+  },
+  "packages": [],
+  "classes": [],
+  "bookings": [
+    {
+      "id": "3c3d23bd-c6e6-4b3a-b8bc-df181ec99596",
+      "date": "2026-10-27",
+      "time": "11:00",
+      "bed": 1,
+      "status": "booked",
+      "via": "courtesy"
+    }
+  ]
+}

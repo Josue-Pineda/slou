@@ -1,0 +1,65 @@
+{
+  "today": "2026-10-27",
+  "sales": {
+    "sales": 13,
+    "cents": 527000
+  },
+  "classes": {
+    "scheduled": 4,
+    "recorded": 3,
+    "overdue": 0
+  },
+  "alerts": [
+    {
+      "tone": "warn",
+      "text": "Renta de $22,480.80 venció el día 10",
+      "href": "/admin/finanzas/gastos?mes=2026-10",
+      "action": "Registrar pago"
+    },
+    {
+      "tone": "warn",
+      "text": "Gastos fijos sin registrar este mes: Luz, Renta, Software mvqwwohg",
+      "href": "/admin/finanzas/gastos?mes=2026-10",
+      "action": "Ir a gastos"
+    },
+    {
+      "tone": "info",
+      "text": "Por pagar a maestras: Jess mvqwwohg $7,100 y Meli mvqwwohg $400 y Sof mvqwwohg $400",
+      "href": "/admin/pagos",
+      "action": "Pagar"
+    },
+    {
+      "tone": "info",
+      "text": "4 clientas de First Time esperan su mensaje de seguimiento",
+      "href": "/staff/mensajes",
+      "action": "Escribir"
+    },
+    {
+      "tone": "info",
+      "text": "1 clienta tiene un smoothie gratis por canjear",
+      "href": "/admin/clientas?filtro=premio",
+      "action": "Canjear"
+    }
+  ],
+  "finance": {
+    "month": "2026-10",
+    "income": 535500,
+    "expenses": 313500,
+    "result": 222000,
+    "owed": 790000,
+    "fixedPending": [
+      {
+        "name": "Luz",
+        "lastCents": null
+      },
+      {
+        "name": "Renta",
+        "lastCents": 3800000
+      },
+      {
+        "name": "Software mvqwwohg",
+        "lastCents": null
+      }
+    ]
+  }
+}
