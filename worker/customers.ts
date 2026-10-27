@@ -150,7 +150,9 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
                 SUM(status = 'no_show') AS noShow, SUM(status = 'cancelled') AS cancelled,
                 MIN(CASE WHEN status = 'attended' THEN class_date END) AS firstClass,
                 MAX(CASE WHEN status = 'attended' THEN class_date END) AS lastClass,
-                MIN(CASE WHEN status = 'booked' AND class_date >= ?3 THEN class_date || ' ' || COALESCE(class_time, '') END) AS nextBooking
+                -- Her next class: a booking (app or brought from Fitune), else Fitune's contact report.
+                COALESCE((SELECT MIN(b.class_date || ' ' || b.class_time) FROM bookings b WHERE b.user_id = ?1 AND b.status = 'booked' AND b.class_date >= ?3),
+                         MIN(CASE WHEN status = 'booked' AND class_date >= ?3 THEN class_date || ' ' || COALESCE(class_time, '') END)) AS nextBooking
          FROM client_visits WHERE user_id = ?1`,
       ).bind(id, daysBefore(today, 30), today),
       db.prepare(

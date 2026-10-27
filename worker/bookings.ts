@@ -177,8 +177,9 @@ export async function syncFituneBookings(c: Ctx, items: FituneBooking[], staffId
       created++;
     }
   }
-  // Upcoming Fitune classes imported earlier as visits now live as bookings.
-  stmts.push(db.prepare("DELETE FROM client_visits WHERE source = 'fitune' AND status = 'booked' AND class_date >= ? AND class_time IS NOT NULL").bind(today));
+  // Upcoming Fitune classes imported earlier as visits (with a time, or the contact
+  // report's next booking without one) now live as bookings.
+  if (items.some((i) => !i.past)) stmts.push(db.prepare("DELETE FROM client_visits WHERE source = 'fitune' AND status = 'booked' AND class_date >= ?").bind(today));
   for (let n = 0; n < stmts.length; n += 50) await db.batch(stmts.slice(n, n + 50));
   return { created, updated, issues };
 }
