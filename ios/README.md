@@ -58,8 +58,10 @@ verifier against a real attestation.
 The app asks permission in Cuenta and sends its device token to
 `/api/me/push/ios`; the 15-minute cron sends the same reminders as Web Push, with
 the text in the push (`worker/apns.ts`). Tapping one opens Mis clases.
-APNs only speaks HTTP/2: deployed Workers reach it, `wrangler dev`/`vite` locally
-cannot (the push fails with "Network connection lost").
+APNs only speaks HTTP/2. Locally (`wrangler dev`/`vite`) the push fails with
+"Network connection lost" because workerd's fetch is HTTP/1.1; deployed Workers
+do reach APNs (bark-worker sends this way), but SLOU's own first real push is
+still to be seen once the key is in.
 
 ## Turning it on (needs the Apple Developer account)
 
