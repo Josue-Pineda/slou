@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { api, dateOf, itemsSummary, type Card, type Config, type History, type User } from "./api";
 import LoyaltyCard from "./LoyaltyCard";
+import { BookTab, MyClassesTab, ScheduleLoading, useSchedule } from "./Book";
 
 export const qrPayload = (publicId: string) => `SLOU:${publicId}`;
 
@@ -31,6 +32,9 @@ export default function CardPage(props: {
     try { localStorage.setItem("slou_home_hint", "no"); } catch { /* private mode */ }
   };
   const [qr, setQr] = useState<string>("");
+  // Tarjeta | Reservar | Mis clases. "?tab=reservar" opens straight on booking.
+  const [tab, setTab] = useState<"card" | "book" | "mine">(() => ({ reservar: "book", clases: "mine" } as const)[new URLSearchParams(location.search).get("tab") ?? ""] ?? "card");
+  const sched = useSchedule();
 
   useEffect(() => {
     QRCode.toString(qrPayload(user.publicId), { type: "svg", margin: 0, errorCorrectionLevel: "M" }).then(setQr);
@@ -71,6 +75,15 @@ export default function CardPage(props: {
   return (
     <main className="page">
       {first ? <p className="hello">Hola, {first}</p> : null}
+      <nav className="app-tabs" role="tablist" aria-label="Secciones">
+        {([["card", "Mi tarjeta"], ["book", "Reservar"], ["mine", "Mis clases"]] as const).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => { setTab(k); if (k !== "card") sched.load(); }}>
+            {label}{k === "mine" && sched.data?.bookings.length ? <span className="badge">{sched.data.bookings.length}</span> : null}
+          </button>
+        ))}
+      </nav>
+      {tab !== "card" ? (sched.data ? (tab === "book" ? <BookTab s={sched.data} reload={sched.load} /> : <MyClassesTab s={sched.data} reload={sched.load} />) : sched.error ? <p className="error">{sched.error}</p> : <ScheduleLoading />) : null}
+      {tab === "card" ? <>
       <LoyaltyCard card={card} studioName={config.studioName}>
         <div className="qr-box">
           <div className="qr" dangerouslySetInnerHTML={{ __html: qr }} />
@@ -101,6 +114,7 @@ export default function CardPage(props: {
           )}
         </section>
       ) : null}
+      </> : null}
       <nav className="links">
         <button className="link" onClick={onLogout}>Salir</button>
         <button className="link danger" onClick={deleteAccount}>Borrar cuenta</button>

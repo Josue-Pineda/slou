@@ -1,0 +1,99 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, ApiError, errorText, type Member } from "./api";
+import { BedMap } from "./Book";
+import { Loading, MemberSearch, Modal, useToast } from "./ui";
+
+// One class at the counter: who is in which bed, how she pays, check-in, no-show,
+// and booking someone in (with a package, a platform or as a courtesy).
+
+interface Row { id: string; userId: string; bed: number | null; via: string; status: string; name: string; phone: string | null; healthNotes: string | null; waiver: number; packageName: string | null }
+const VIA: Record<string, string> = { package: "Paquete", fitpass: "Fitpass", totalpass: "TotalPass", wellhub: "Wellhub", courtesy: "Cortesía" };
+const STATUS: Record<string, string> = { booked: "Reservada", attended: "Llegó", no_show: "No llegó", waitlist: "En espera" };
+const ERR: Record<string, string> = {
+  no_credits: "No tiene clases en su paquete para ese día. Véndele un paquete en Nueva venta o regístrala por plataforma.",
+  platform_full: "Ya no hay lugares para esa plataforma en esta clase.",
+  class_full: "La clase está llena: puedes ponerla en lista de espera.",
+  bed_taken: "Esa cama ya está ocupada.",
+  already_booked: "Ya está en esta clase.",
+  weekly_limit: "Llegó a su límite de clases de la semana.",
+};
+const hhmm = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}:${t.slice(3)} ${h < 12 ? "am" : "pm"}`; };
+
+export function Roster({ date, time, onClose, onChange }: { date: string; time: string; onClose: () => void; onChange: () => void }) {
+  const toast = useToast();
+  const [d, setD] = useState<{ class: { name: string; teacher: string } | null; beds: number; bookings: Row[] } | null>(null);
+  const [adding, setAdding] = useState<{ m: Member | null; via: string; bed: number | null } | null>(null);
+  const load = useCallback(() => { api<typeof d>(`/staff/bookings/roster?date=${date}&time=${encodeURIComponent(time)}`).then(setD).catch((e) => toast(errorText(e), "error")); }, [date, time]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [load]);
+
+  const act = async (r: Row, action: "checkin" | "noshow" | "cancel", label: string) => {
+    try { await api(`/staff/bookings/${r.id}/${action}`, { method: "POST", body: {} }); toast(`${r.name.split(" ")[0]}: ${label}`); load(); onChange(); }
+    catch (e) { toast(errorText(e), "error"); }
+  };
+  const add = async (waitlist = false) => {
+    if (!adding?.m) return;
+    try {
+      await api("/staff/bookings", { method: "POST", body: { publicId: adding.m.publicId, date, time, via: adding.via, bed: adding.bed, waitlist } });
+      toast(waitlist ? `${adding.m.name} quedó en lista de espera` : `${adding.m.name} reservada`);
+      setAdding(null); load(); onChange();
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : "";
+      if (code === "class_full" && window.confirm("La clase está llena. ¿La pongo en lista de espera?")) return add(true);
+      toast(ERR[code] ?? errorText(e), "error");
+    }
+  };
+
+  const inBeds = (d?.bookings ?? []).filter((b) => b.status !== "waitlist");
+  const waiting = (d?.bookings ?? []).filter((b) => b.status === "waitlist");
+  const checkedIn = inBeds.filter((b) => b.status === "attended").length;
+  return (
+    <Modal title={`${d?.class?.name ?? "Clase"} · ${hhmm(time)}`} onClose={onClose}>
+      {!d ? <Loading /> : (
+        <>
+          <p className="muted">{d.class ? `Con ${d.class.teacher} · ` : ""}{inBeds.length} de {d.beds} camas · {checkedIn} con check-in</p>
+          <BedMap beds={d.beds} taken={inBeds.map((b) => b.bed!).filter(Boolean)} picked={adding?.bed ?? null} onPick={adding ? (n) => setAdding({ ...adding, bed: n }) : undefined} />
+          {inBeds.length === 0 ? <p className="muted">Nadie ha reservado esta clase.</p> : (
+            <ul className="roster">
+              {inBeds.map((r) => (
+                <li key={r.id} className={`roster-row ${r.status}`}>
+                  <span className="roster-bed">{r.bed}</span>
+                  <span className="roster-who">
+                    <strong>{r.name || "Clienta"}</strong>
+                    <span className="muted small">{VIA[r.via]}{r.packageName ? ` · ${r.packageName}` : ""} · {STATUS[r.status]}</span>
+                    {r.healthNotes ? <span className="roster-health">⚠ {r.healthNotes}</span> : null}
+                    {!r.waiver ? <span className="muted small">Falta firmar el deslinde en su app</span> : null}
+                  </span>
+                  <span className="roster-actions">
+                    {r.status !== "attended" ? <button className="primary small" onClick={() => act(r, "checkin", "llegó")}>Llegó</button> : null}
+                    {r.status === "booked" ? <button className="small" onClick={() => act(r, "noshow", "no llegó")}>No llegó</button> : null}
+                    {r.status === "booked" ? <button className="link small" onClick={() => act(r, "cancel", "reserva cancelada")}>Cancelar</button> : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {waiting.length ? (
+            <>
+              <h3 className="tag">Lista de espera</h3>
+              <ul className="roster">{waiting.map((r, i) => (
+                <li key={r.id} className="roster-row"><span className="roster-bed">{i + 1}</span><span className="roster-who"><strong>{r.name}</strong><span className="muted small">{VIA[r.via]}</span></span>
+                  <span className="roster-actions"><button className="link small" onClick={() => act(r, "cancel", "salió de la lista")}>Quitar</button></span></li>
+              ))}</ul>
+            </>
+          ) : null}
+          {adding ? (
+            <div className="panel roster-add">
+              <h3 className="tag">Agregar a la clase</h3>
+              {adding.m ? <p><strong>{adding.m.name}</strong> <button className="link small" onClick={() => setAdding({ ...adding, m: null })}>Cambiar</button></p> : <MemberSearch autoFocus onPick={(m) => setAdding({ ...adding, m })} />}
+              <div className="seg kind" role="radiogroup" aria-label="Cómo paga">
+                {Object.entries(VIA).map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={adding.via === k} className={adding.via === k ? "on" : ""} onClick={() => setAdding({ ...adding, via: k })}>{label}</button>)}
+              </div>
+              <p className="muted small">{adding.bed ? `Cama ${adding.bed}` : "Toca una cama libre arriba, o se asigna la primera libre."}</p>
+              <div className="head-actions"><button className="primary" disabled={!adding.m} onClick={() => add()}>Reservar</button><button className="link" onClick={() => setAdding(null)}>Cancelar</button></div>
+            </div>
+          ) : <button className="secondary full" onClick={() => setAdding({ m: null, via: "package", bed: null })}>+ Agregar clienta a esta clase</button>}
+        </>
+      )}
+    </Modal>
+  );
+}

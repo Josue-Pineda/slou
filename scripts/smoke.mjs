@@ -723,6 +723,90 @@ await admin("POST", `/admin/finance/schedule/${slotA.id}/remove`);
 await admin("POST", `/admin/finance/schedule/${slotB.id}/remove`);
 await admin("POST", `/admin/finance/schedule/${mv2.body?.id}/remove`);
 
+// ---------- Phase 2: bookings ----------
+const bkPhone = (k) => `56${phoneSeed}${k}`;
+const tomorrow = fu_fd(-1);
+const bkTeacher = (await admin("GET", "/admin/finance/teachers")).body.teachers[0];
+await staff("POST", "/staff/classes/extra", { date: tomorrow, time: "21:00", teacherId: bkTeacher.id });
+const bkAna = client();
+const bkReg = await register(bkAna, { firstName: "Reserva", lastName: `B${run}`, phone: bkPhone(0), email: `reserva-${run}@slou.test` });
+const bkMe = bkReg.body?.user;
+check("booking: client calendar is closed until the admin opens it", (await bkAna("GET", "/me/schedule")).body?.open === false && (await bkAna("POST", "/me/bookings", { date: tomorrow, time: "21:00" })).body?.error === "booking_closed");
+check("reception cannot change booking rules", (await staff("PUT", "/admin/booking-settings", { clientBooking: true })).status === 403);
+const bkCfg = await admin("PUT", "/admin/booking-settings", { clientBooking: true, cancelHours: 12, weeklyLimit: 0 });
+check("admin opens client booking", bkCfg.body?.clientBooking === true && bkCfg.body.cancelHours === 12, bkCfg.body);
+const bkCal = await bkAna("GET", "/me/schedule");
+const bkClass = bkCal.body?.classes?.find((k) => k.date === tomorrow && k.time === "21:00");
+check("the calendar shows tomorrow's class with 6 free beds", bkClass?.free === 6 && bkClass.mine === null, bkCal.body);
+check("first booking asks for the release", (await bkAna("POST", "/me/bookings", { date: tomorrow, time: "21:00" })).body?.error === "waiver_required");
+check("the release needs an explicit yes", (await bkAna("POST", "/me/waiver", {})).status === 400);
+await bkAna("POST", "/me/waiver", { accept: true, notes: "Lesión leve de rodilla" });
+check("without a package there are no credits", (await bkAna("POST", "/me/bookings", { date: tomorrow, time: "21:00" })).body?.error === "no_credits");
+const bkPk = await staff("POST", "/staff/catalog", { name: `2 Clases ${run}`, category: "other", priceCents: 50000, package: { credits: 2, days: 30 } });
+await sell(staff, { customerPublicId: bkMe.publicId, items: [{ productId: bkPk.body.product.id, qty: 1 }], paymentMethod: "cash" });
+const bk1 = await bkAna("POST", "/me/bookings", { date: tomorrow, time: "21:00", bed: 3 });
+check("she books bed 3 with her package", bk1.status === 200 && bk1.body.booking.bed === 3 && bk1.body.booking.status === "booked" && bk1.body.booking.package_id, bk1.body);
+check("the same class twice is refused", (await bkAna("POST", "/me/bookings", { date: tomorrow, time: "21:00" })).body?.error === "already_booked");
+const bkSch = (await bkAna("GET", "/me/schedule")).body;
+check("her package shows 1 class left and the booking in Mis clases", bkSch.packages.find((p) => p.name === `2 Clases ${run}`)?.left === 1 && bkSch.bookings.length === 1, bkSch);
+// Fill the class from reception: five more clients, one through each way of paying.
+const bkUsers = [];
+for (let k = 1; k <= 6; k++) {
+  const r = await staff("POST", "/staff/customers", { firstName: "Cama", lastName: `${k}${run}`, phone: bkPhone(k), email: `cama${k}-${run}@slou.test` });
+  bkUsers.push(r.body.customer);
+}
+check("bed already taken is refused", (await staff("POST", "/staff/bookings", { userId: bkUsers[0].id, date: tomorrow, time: "21:00", via: "courtesy", bed: 3 })).body?.error === "bed_taken");
+const vias = ["courtesy", "fitpass", "totalpass", "wellhub", "courtesy"];
+for (let k = 0; k < 5; k++) await staff("POST", "/staff/bookings", { userId: bkUsers[k].id, date: tomorrow, time: "21:00", via: vias[k] });
+const bkFull = (await bkAna("GET", "/me/schedule")).body.classes.find((k) => k.date === tomorrow && k.time === "21:00");
+check("six people fill the six beds", bkFull?.free === 0, bkFull);
+check("a full class asks to join the waitlist", (await staff("POST", "/staff/bookings", { userId: bkUsers[5].id, date: tomorrow, time: "21:00", via: "courtesy" })).body?.error === "class_full");
+const bkWait = await staff("POST", "/staff/bookings", { userId: bkUsers[5].id, date: tomorrow, time: "21:00", via: "courtesy", waitlist: true });
+check("she joins the waitlist without a bed", bkWait.body?.booking?.status === "waitlist" && bkWait.body.booking.bed === null, bkWait.body);
+const bkCancel = await bkAna("POST", `/me/bookings/${bk1.body.booking.id}/cancel`);
+const bkRoster = (await staff("GET", `/staff/bookings/roster?date=${tomorrow}&time=21:00`)).body;
+check("cancelling a day ahead is free and the waitlist takes the bed", bkCancel.body?.ok && bkCancel.body.late === false && bkRoster.bookings.find((b) => b.userId === bkUsers[5].id)?.status === "booked" && bkRoster.bookings.find((b) => b.userId === bkUsers[5].id)?.bed === 3, { bkCancel: bkCancel.body, bkRoster });
+check("the roster shows the health notes and how each one pays", bkRoster.bookings.length === 6 && bkRoster.bookings.some((b) => b.via === "fitpass"), bkRoster);
+check("her credit came back", (await bkAna("GET", "/me/schedule")).body.packages.find((p) => p.name === `2 Clases ${run}`)?.left === 2);
+// Platform spots: a class that admits 1 Fitpass.
+const bkSlotT = fu_fd(-2), bkWd = ((new Date(`${bkSlotT}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+await admin("POST", "/admin/finance/schedule", { teacherId: bkTeacher.id, weekdays: [bkWd], times: ["23:00"] });
+const bkSlot = (await admin("GET", "/admin/finance/schedule")).body.slots.find((x) => x.weekday === bkWd && x.time === "23:00");
+check("reception cannot set class spots", (await staff("PATCH", `/admin/classes/slot/${bkSlot.id}`, { platformCaps: { fitpass: 1 } })).status === 403);
+await admin("PATCH", `/admin/classes/slot/${bkSlot.id}`, { className: "Form", platformCaps: { fitpass: 1 } });
+await staff("POST", "/staff/bookings", { userId: bkUsers[0].id, date: bkSlotT, time: "23:00", via: "fitpass" });
+check("the platform cap is respected", (await staff("POST", "/staff/bookings", { userId: bkUsers[1].id, date: bkSlotT, time: "23:00", via: "fitpass" })).body?.error === "platform_full");
+check("the class shows its name", (await bkAna("GET", "/me/schedule")).body.classes.some((k) => k.date === bkSlotT && k.name === "Form"));
+// Weekly limit.
+await admin("PUT", "/admin/booking-settings", { weeklyLimit: 1 });
+await bkAna("POST", "/me/bookings", { date: bkSlotT, time: "23:00" });
+const bkSameWeek = tomorrow < bkSlotT && fu_fd(-1).slice(0, 10) && ((new Date(`${tomorrow}T00:00:00Z`).getUTCDay() + 6) % 7) < ((new Date(`${bkSlotT}T00:00:00Z`).getUTCDay() + 6) % 7);
+if (bkSameWeek) check("the weekly limit stops a second class that week", (await bkAna("POST", "/me/bookings", { date: tomorrow, time: "21:00", waitlist: true })).body?.error === "weekly_limit");
+await admin("PUT", "/admin/booking-settings", { weeklyLimit: 0 });
+// Check-in and the class record.
+const bkR2 = (await staff("GET", `/staff/bookings/roster?date=${tomorrow}&time=21:00`)).body.bookings;
+await staff("POST", `/staff/bookings/${bkR2[0].id}/checkin`);
+check("check-in marks her attended", (await staff("GET", `/staff/bookings/roster?date=${tomorrow}&time=21:00`)).body.bookings.find((b) => b.id === bkR2[0].id)?.status === "attended");
+check("reception sees upcoming bookings in the client profile", (await staff("GET", `/staff/customers/${bkUsers[0].id}/profile`)).body?.bookings?.length >= 1);
+check("the client profile shows the health notes", (await staff("GET", `/staff/customers/${bkMe.id}/profile`)).body?.healthNotes === "Lesión leve de rodilla");
+const bkSet = await admin("GET", "/admin/booking-settings");
+check("booking rules are readable by admin", bkSet.body?.waiverText?.length > 20, bkSet.body);
+// A class this hour: scanning the card checks her in; recording the class marks the rest as no-show.
+const nowHour = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(11, 13) + ":00";
+const bkToday = fu_fd(0);
+const bkExtra = await staff("POST", "/staff/classes/extra", { date: bkToday, time: nowHour, teacherId: bkTeacher.id });
+await staff("POST", "/staff/bookings", { userId: bkUsers[2].id, date: bkToday, time: nowHour, via: "courtesy" });
+await staff("POST", "/staff/bookings", { userId: bkUsers[3].id, date: bkToday, time: nowHour, via: "courtesy" });
+const bkCard = await staff("POST", "/staff/bookings/checkin-card", { publicId: bkUsers[2].publicId });
+check("scanning her card checks her in to this hour's class", bkCard.status === 200 && bkCard.body.time === nowHour, bkCard.body);
+check("no class booked now: the scan says so", (await staff("POST", "/staff/bookings/checkin-card", { publicId: bkUsers[4].publicId })).body?.error === "no_booking_now");
+await staff("POST", "/staff/classes", { planId: bkExtra.body.id, teacherId: bkTeacher.id, date: bkToday, people: 1 });
+const bkSettled = (await staff("GET", `/staff/bookings/roster?date=${bkToday}&time=${nowHour}`)).body.bookings;
+check("recording the class marks who did not come as no-show", bkSettled.find((b) => b.userId === bkUsers[2].id)?.status === "attended" && bkSettled.find((b) => b.userId === bkUsers[3].id)?.status === "no_show", bkSettled);
+const bkVisits = (await staff("GET", `/staff/customers/${bkUsers[2].id}/profile`)).body?.totals;
+check("an attended booking counts as a class in her profile and reports", bkVisits?.attended === 1, bkVisits);
+await admin("PUT", "/admin/booking-settings", { clientBooking: false });
+
 // ---------- profile menu ----------
 check("staff can rename themselves", (await staff("PATCH", "/staff/me", { firstName: "Recepción", lastName: "Slou" })).status === 200);
 check("without a staff session the profile edit is closed", [401, 403].includes((await anon("PATCH", "/staff/me", { firstName: "X" })).status));

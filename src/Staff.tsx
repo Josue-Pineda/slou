@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
-import { api, errorText, mxn, PAYMENT_LABEL, type Member, type Product, type Sale, type User } from "./api";
+import { api, ApiError, errorText, mxn, PAYMENT_LABEL, type Member, type Product, type Sale, type User } from "./api";
 import Scanner from "./Scanner";
 import { Empty, Loading, MemberSearch, Modal, staffNav, useToast, WorkBar } from "./ui";
 import { CustomerForm } from "./CustomerAdmin";
@@ -139,6 +139,16 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
     }
   };
 
+  // Scanning her card also checks her in to the class she booked for now.
+  const checkIn = async () => {
+    if (!member) return;
+    try {
+      const r = await api<{ time: string; bed: number }>("/staff/bookings/checkin-card", { method: "POST", body: { publicId: member.publicId } });
+      toast(`Check-in listo: clase de las ${r.time}, cama ${r.bed}`);
+    } catch (e) {
+      toast(e instanceof ApiError && e.code === "no_booking_now" ? "No tiene reserva en la próxima hora. Agrégala en Clases y reservas." : errorText(e), "error");
+    }
+  };
   const showRecovery = async () => {
     if (!member) return;
     try {
@@ -265,7 +275,10 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
                   <button className="link" onClick={() => setRecovery(null)}>Ocultar</button>
                 </div>
               ) : (
-                <button className="link small" onClick={showRecovery}>¿Cambió de celular? Recuperar su tarjeta</button>
+                <>
+                  <button className="secondary small" onClick={checkIn}>Llegó a su clase (check-in)</button>
+                  <button className="link small" onClick={showRecovery}>¿Cambió de celular? Recuperar su tarjeta</button>
+                </>
               )
             ) : null}
           </div>

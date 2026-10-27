@@ -3,6 +3,7 @@ import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { now } from "./db";
 import { isDate, localToday, tz } from "./util";
+import { settleClass } from "./bookings";
 import { STUDIO_BEDS } from "./rules";
 
 // Studio bookkeeping (admin-only): teachers and their pay, income by platform,
@@ -218,7 +219,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   app.get("/admin/finance/schedule", admin, async (c) => {
     const { results } = await c.env.DB.prepare(
       `SELECT s.id, s.teacher_id AS teacherId, t.name AS teacher, s.weekday, s.class_time AS time, s.source_id AS sourceId, src.name AS client,
-              s.starts_on AS startsOn, s.ends_on AS endsOn
+              s.starts_on AS startsOn, s.ends_on AS endsOn, s.class_name AS className, s.platform_caps AS platformCaps
        FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id LEFT JOIN income_sources src ON src.id = s.source_id
        WHERE s.active = 1 AND (s.ends_on IS NULL OR s.ends_on >= ?) ORDER BY s.weekday, s.class_time, t.name`,
     ).bind(localToday(c.env)).all();
@@ -869,6 +870,8 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
     if (/UNIQUE/i.test(String(e))) return { error: "class_already_recorded", status: 409 };
     throw e;
   }
+  // Who was booked and did not check in missed it; a cancelled class gives the class back.
+  await settleClass(c, b.date, time, cancelled);
   return { id, payCents: pay };
 }
 

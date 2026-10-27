@@ -7,7 +7,7 @@ interface Visit { date: string; time: string | null; className: string | null; s
 interface Totals { attended: number; last30: number; noShow: number; cancelled: number; firstClass: string | null; lastClass: string | null; nextBooking: string | null; spentCents: number; sales: number }
 interface SaleRow { id: string; createdAt: string; totalCents: number; method: keyof typeof PAYMENT_LABEL; items: string }
 interface Message { createdAt: string; triggerKey: string | null; status: string; body: string; staffName: string | null }
-export interface Profile { packages: Pack[]; visits: Visit[]; totals: Totals; sales: SaleRow[]; messages: Message[] }
+export interface Profile { packages: Pack[]; visits: Visit[]; totals: Totals; sales: SaleRow[]; messages: Message[]; bookings?: { id: string; date: string; time: string; bed: number | null; status: string }[]; waiverAt?: string | null; healthNotes?: string | null }
 
 const STATUS: Record<string, string> = { attended: "Asistió", booked: "Reservada", cancelled: "Canceló", no_show: "No llegó" };
 const STATE: Record<Pack["state"], string> = { active: "Vigente", used: "Sin clases", expired: "Vencido" };
@@ -39,6 +39,15 @@ export function ClientProfile({ id }: { id: string }) {
         <div><dt>No llegó / canceló</dt><dd>{t.noShow} / {t.cancelled}</dd></div>
         <div><dt>Compras en mostrador</dt><dd>{mxn(t.spentCents)} <span className="muted">· {t.sales} {t.sales === 1 ? "venta" : "ventas"}</span></dd></div>
       </dl>
+
+      {data.healthNotes ? <p className="roster-health">⚠ Salud: {data.healthNotes}</p> : null}
+      {!data.waiverAt ? <p className="muted small">Todavía no firma el deslinde (se le pide en su primera reserva desde la app).</p> : null}
+      {data.bookings?.length ? (
+        <>
+          <h3 className="tag">Próximas reservas</h3>
+          <ul className="changes">{data.bookings.map((b) => <li key={b.id}>{day(b.date)} · {b.time} · {b.status === "waitlist" ? "lista de espera" : `cama ${b.bed}`}</li>)}</ul>
+        </>
+      ) : null}
 
       <h3 className="tag">Paquetes</h3>
       {packages.length === 0 ? <p className="muted">No tiene paquetes registrados.</p> : (

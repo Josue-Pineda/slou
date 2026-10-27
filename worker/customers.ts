@@ -6,6 +6,7 @@ import { cleanName, normalizeEmail, normalizePhone } from "./validate";
 import { CUSTOMER_SQL, type CustomerRow } from "./dashboard";
 import { STAMPS_PER_REWARD } from "./rules";
 import { localToday } from "./util";
+import { USED_SQL } from "./bookings";
 
 const daysBefore = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 
@@ -133,10 +134,10 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
     const id = c.req.param("id");
     const today = localToday(c.env);
     const db = c.env.DB;
-    const [packs, visits, totals, sales, spent, messages] = await db.batch([
+    const [packs, visits, totals, sales, spent, messages, upcoming, health] = await db.batch([
       db.prepare(
         `SELECT p.id, p.name, p.credits_total AS credits, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn,
-                (SELECT COUNT(*) FROM client_visits v WHERE v.package_id = p.id AND v.status = 'attended') AS used
+                ${USED_SQL()} AS used
          FROM client_packages p WHERE p.user_id = ? ORDER BY COALESCE(p.purchased_on, p.created_at) DESC LIMIT 20`,
       ).bind(id),
       db.prepare(
@@ -164,6 +165,11 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
          FROM message_log m LEFT JOIN users s ON s.id = m.sent_by
          WHERE m.user_id = ? AND m.voided_at IS NULL ORDER BY m.created_at DESC LIMIT 20`,
       ).bind(id),
+      db.prepare(
+        `SELECT b.id, b.class_date AS date, b.class_time AS time, b.bed, b.via, b.status FROM bookings b
+         WHERE b.user_id = ? AND b.class_date >= ? AND b.status IN ('booked', 'waitlist') ORDER BY b.class_date, b.class_time LIMIT 20`,
+      ).bind(id, today),
+      db.prepare("SELECT waiver_accepted_at AS waiverAt, health_notes AS healthNotes FROM users WHERE id = ?").bind(id),
     ]);
     const t = (totals.results[0] ?? {}) as Record<string, number | string | null>;
     const s = (spent.results[0] ?? {}) as { cents?: number; n?: number };
@@ -181,6 +187,8 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
       },
       sales: sales.results,
       messages: messages.results,
+      bookings: upcoming.results,
+      ...((health.results[0] ?? {}) as { waiverAt?: string | null; healthNotes?: string | null }),
     });
   });
 

@@ -219,7 +219,8 @@ export const staffNav = (isAdmin: boolean): NavItem[] => [
   ...(isAdmin ? [{ href: "/admin", label: "Inicio", section: "" }] : []),
   { href: "/staff", label: "Nueva venta", section: "Mostrador" },
   { href: "/staff/hoy", label: "Ventas del día", section: "Mostrador" },
-  { href: "/staff/clases", label: "Registrar clases", section: "Clases" },
+  { href: "/staff/clases", label: "Clases y reservas", section: "Clases" },
+  ...(isAdmin ? [{ href: "/admin/reservas", label: "Reglas de reserva", section: "Clases" }] : []),
   { href: isAdmin ? "/admin/clientas" : "/staff/clientas", label: "Clientas", section: "Clientas" },
   { href: "/staff/mensajes", label: "Seguimiento", section: "Clientas" },
   ...(isAdmin

@@ -1,0 +1,180 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, ApiError, errorText } from "./api";
+import { Loading, Modal } from "./ui";
+
+// The client's side of Phase 2: pick a day, a class and a bed; see and cancel
+// her classes. The first booking asks her to accept the studio's release.
+
+interface Klass { date: string; time: string; name: string; teacher: string; takenBeds: number[]; free: number; waitlist: number; started: boolean; mine: { id: string; bed: number | null; status: string } | null }
+interface Pack { id: string; name: string; credits: number | null; left: number | null; expiresOn: string | null }
+interface MyBooking { id: string; date: string; time: string; bed: number | null; status: string }
+export interface Schedule { open: boolean; cancelHours: number; beds: number; waiver: { accepted: boolean; text: string }; packages: Pack[]; classes: Klass[]; bookings: MyBooking[] }
+
+const WEEKDAY = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+const dayLabel = (d: string) => { const x = new Date(`${d}T12:00:00`); return { wd: WEEKDAY[x.getDay()], n: x.getDate() }; };
+const longDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
+const ampm = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}:${t.slice(3)} ${h < 12 ? "am" : "pm"}`; };
+const hoursTo = (d: string, t: string) => (new Date(`${d}T${t}:00`).getTime() - Date.now()) / 3_600_000;
+
+const MSG: Record<string, string> = {
+  no_credits: "No tienes clases disponibles para ese día. Compra un paquete en recepción.",
+  class_full: "La clase se llenó. Puedes unirte a la lista de espera.",
+  bed_taken: "Alguien acaba de tomar esa cama. Elige otra.",
+  weekly_limit: "Llegaste al límite de clases de esta semana.",
+  class_started: "Esa clase ya empezó.",
+  too_far_ahead: "Esa fecha todavía no está abierta.",
+  already_booked: "Ya estás en esa clase.",
+  booking_closed: "Las reservas en la app aún no están abiertas. Reserva en recepción.",
+};
+const say = (e: unknown) => (e instanceof ApiError && MSG[e.code]) || errorText(e);
+
+export function useSchedule() {
+  const [data, setData] = useState<Schedule | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => { api<Schedule>("/me/schedule").then(setData).catch((e) => setError(errorText(e))); }, []);
+  useEffect(load, [load]);
+  return { data, error, load };
+}
+
+// Six beds, as they stand in the studio: two rows of three.
+export function BedMap({ beds, taken, picked, mine, onPick }: { beds: number; taken: number[]; picked: number | null; mine?: number | null; onPick?: (n: number) => void }) {
+  return (
+    <div className="bed-map" role="radiogroup" aria-label="Elige tu cama">
+      {Array.from({ length: beds }, (_, i) => i + 1).map((n) => {
+        const isMine = mine === n, isTaken = taken.includes(n) && !isMine;
+        return (
+          <button key={n} type="button" role="radio" aria-checked={picked === n} disabled={isTaken || !onPick}
+            className={`bed${isTaken ? " taken" : ""}${picked === n ? " on" : ""}${isMine ? " mine" : ""}`} onClick={() => onPick?.(n)}>
+            <span className="bed-n">{n}</span><span className="bed-s">{isMine ? "Tú" : isTaken ? "Ocupada" : "Libre"}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
+  const days = useMemo(() => [...new Set(s.classes.map((k) => k.date))], [s.classes]);
+  const [day, setDay] = useState(days[0] ?? "");
+  const [open, setOpen] = useState<Klass | null>(null);
+  const [bed, setBed] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [waiver, setWaiver] = useState<{ notes: string; ok: boolean; waitlist: boolean } | null>(null);
+  useEffect(() => { if (!days.includes(day)) setDay(days[0] ?? ""); }, [days, day]);
+  if (!s.open) return <p className="muted center-note">Las reservas en la app abren pronto. Mientras tanto, reserva en recepción.</p>;
+  const list = s.classes.filter((k) => k.date === day);
+  const credits = s.packages.reduce((n, p) => (p.left == null || n == null ? null : n + p.left), 0 as number | null);
+
+  const confirm = async (waitlist: boolean, signed = false) => {
+    if (!open) return;
+    if (!s.waiver.accepted && !signed) return setWaiver({ notes: "", ok: false, waitlist });
+    setBusy(true); setMsg(null);
+    try {
+      await api("/me/bookings", { method: "POST", body: { date: open.date, time: open.time, bed: waitlist ? null : bed, waitlist } });
+      setOpen(null); setBed(null); reload();
+    } catch (e) { setMsg(say(e)); reload(); } finally { setBusy(false); }
+  };
+  const acceptWaiver = async () => {
+    if (!waiver?.ok) return;
+    await api("/me/waiver", { method: "POST", body: { accept: true, notes: waiver.notes } });
+    const waitlist = waiver.waitlist;
+    setWaiver(null);
+    await confirm(waitlist, true); // the booking she was making goes through
+  };
+
+  return (
+    <section className="book" aria-label="Reservar">
+      <p className="credits-line">{s.packages.length ? <>Te {credits === 1 ? "queda" : "quedan"} <strong>{credits == null ? "clases ilimitadas" : `${credits} ${credits === 1 ? "clase" : "clases"}`}</strong> · {s.packages[0].name}</> : <>No tienes clases disponibles. Compra un paquete en recepción.</>}</p>
+      <div className="day-strip" role="tablist" aria-label="Día">
+        {days.map((d) => { const l = dayLabel(d); return (
+          <button key={d} role="tab" aria-selected={d === day} className={d === day ? "day on" : "day"} onClick={() => setDay(d)}><span>{l.wd}</span><strong>{l.n}</strong></button>
+        ); })}
+      </div>
+      {list.length === 0 ? <p className="muted center-note">No hay clases este día.</p> : (
+        <ul className="class-list">
+          {list.map((k) => (
+            <li key={k.time}>
+              <button className="class-row" disabled={k.started} onClick={() => { setOpen(k); setBed(null); setMsg(null); }}>
+                <span className="class-time">{ampm(k.time)}</span>
+                <span className="class-info"><strong>{k.name}</strong><span className="muted">con {k.teacher}</span></span>
+                <span className={`class-spots${k.mine ? " mine" : k.free === 0 ? " full" : ""}`}>
+                  {k.mine ? (k.mine.status === "waitlist" ? "En espera" : `Tu cama ${k.mine.bed}`) : k.started ? "Empezó" : k.free === 0 ? "Llena" : `${k.free} ${k.free === 1 ? "lugar" : "lugares"}`}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {open ? (
+        <Modal title={`${open.name} · ${ampm(open.time)}`} onClose={() => setOpen(null)}>
+          <p className="muted">{longDay(open.date)} · con {open.teacher}</p>
+          {open.mine ? <p>Ya estás en esta clase{open.mine.bed ? `, cama ${open.mine.bed}` : " (lista de espera)"}. Puedes cancelar en Mis clases.</p> : open.free > 0 ? (
+            <>
+              <BedMap beds={s.beds} taken={open.takenBeds} picked={bed} onPick={setBed} />
+              <p className="muted small">Si no eliges, te damos la primera cama libre.</p>
+              {msg ? <p className="error">{msg}</p> : null}
+              <button className="primary" disabled={busy} onClick={() => confirm(false)}>{busy ? "Reservando…" : bed ? `Reservar cama ${bed}` : "Reservar"}</button>
+            </>
+          ) : (
+            <>
+              <p>La clase está llena{open.waitlist ? ` y hay ${open.waitlist} en espera` : ""}. Si alguien cancela, te damos su lugar y aparece en Mis clases.</p>
+              {msg ? <p className="error">{msg}</p> : null}
+              <button className="primary" disabled={busy} onClick={() => confirm(true)}>Unirme a la lista de espera</button>
+            </>
+          )}
+          <p className="muted small">Puedes cancelar sin costo hasta {s.cancelHours} h antes. Después, la clase se descuenta.</p>
+        </Modal>
+      ) : null}
+
+      {waiver ? (
+        <Modal title="Antes de tu primera clase" onClose={() => setWaiver(null)}>
+          <p className="waiver-text">{s.waiver.text}</p>
+          <label><span className="tag">¿Alguna lesión o condición que debamos saber? <span className="muted">(opcional)</span></span>
+            <textarea className="msg-text" rows={3} value={waiver.notes} onChange={(e) => setWaiver({ ...waiver, notes: e.target.value })} placeholder="Ej. dolor de espalda baja, embarazo de 4 meses" />
+          </label>
+          <label className="waiver-check"><input type="checkbox" checked={waiver.ok} onChange={(e) => setWaiver({ ...waiver, ok: e.target.checked })} /> Leí y acepto</label>
+          <button className="primary" disabled={!waiver.ok} onClick={acceptWaiver}>Aceptar y reservar</button>
+        </Modal>
+      ) : null}
+    </section>
+  );
+}
+
+export function MyClassesTab({ s, reload }: { s: Schedule; reload: () => void }) {
+  const [msg, setMsg] = useState<string | null>(null);
+  const cancel = async (b: MyBooking) => {
+    const late = b.status === "booked" && hoursTo(b.date, b.time) < s.cancelHours;
+    if (!window.confirm(late ? `Faltan menos de ${s.cancelHours} h: si cancelas, la clase se descuenta de tu paquete. ¿Cancelar de todos modos?` : "¿Cancelar esta clase?")) return;
+    try { await api(`/me/bookings/${b.id}/cancel`, { method: "POST" }); setMsg(late ? "Cancelada. Se descontó la clase por cancelar tarde." : "Cancelada. Tu clase regresó a tu paquete."); reload(); }
+    catch (e) { setMsg(say(e)); }
+  };
+  return (
+    <section className="my-classes" aria-label="Mis clases">
+      {msg ? <p className="notice">{msg}</p> : null}
+      {s.bookings.length === 0 ? <p className="muted center-note">No tienes clases reservadas.</p> : (
+        <ul className="class-list">
+          {s.bookings.map((b) => {
+            const k = s.classes.find((x) => x.date === b.date && x.time === b.time);
+            return (
+              <li key={b.id} className="my-class">
+                <div><strong>{k?.name ?? "Clase"} · {ampm(b.time)}</strong><span className="muted block">{longDay(b.date)}{k ? ` · con ${k.teacher}` : ""}</span>
+                  <span className="tag">{b.status === "waitlist" ? "Lista de espera" : `Cama ${b.bed}`}</span></div>
+                <button className="link danger" onClick={() => cancel(b)}>Cancelar</button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {s.packages.length ? (
+        <div className="my-packs">
+          <h2 className="tag">Tus paquetes</h2>
+          {s.packages.map((p) => <p key={p.id}><strong>{p.name}</strong> · {p.left == null ? "ilimitadas" : `${p.left} ${p.left === 1 ? "clase" : "clases"}`}{p.expiresOn ? ` · vence ${new Date(`${p.expiresOn}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" })}` : ""}</p>)}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export function ScheduleLoading() { return <Loading text="Cargando clases…" />; }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, errorText } from "./api";
-import { Loading, staffNav, useToast, WorkBar } from "./ui";
+import { Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 import type { User } from "./api";
 
 // The weekly timetable as a board, for admins. Drag a class to another day or
@@ -8,7 +8,7 @@ import type { User } from "./api";
 // hour to add a class, or drop a class on the bin. On the iPad the same works by
 // tapping: tap a class or a teacher, then tap where it goes.
 
-interface Slot { id: string; teacherId: string; teacher: string; weekday: number; time: string; sourceId: string | null; client: string | null; startsOn: string | null; endsOn: string | null }
+interface Slot { id: string; teacherId: string; teacher: string; weekday: number; time: string; sourceId: string | null; client: string | null; startsOn: string | null; endsOn: string | null; className?: string | null; platformCaps?: string | null }
 interface Client { id: string; name: string }
 interface TeacherLite { id: string; name: string }
 type Picked = { kind: "slot"; id: string } | { kind: "teacher"; id: string } | null;
@@ -27,6 +27,7 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
   const [from, setFrom] = useState(today());
   const [picked, setPicked] = useState<Picked>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Slot | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = () => api<{ slots: Slot[]; clients: Client[] }>("/admin/finance/schedule").then(setData).catch((e) => toast(errorText(e), "error"));
@@ -141,7 +142,9 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
                         {s ? (
                           <div className={`board-slot${picked?.kind === "slot" && picked.id === s.id ? " picked" : ""}`} style={{ background: color.get(s.teacherId) ?? "#eee" }}
                             onClick={(e) => { if (picked?.kind === "teacher") return; e.stopPropagation(); tapPick({ kind: "slot", id: s.id }); }} {...dragProps({ kind: "slot", id: s.id })}>
-                            <strong>{s.teacher}</strong>
+                            <span className="board-slot-top"><strong>{s.teacher}</strong>
+                              <button type="button" className="board-gear" aria-label={`Nombre y lugares de la clase de ${s.teacher}`} onClick={(e) => { e.stopPropagation(); setEditing(s); }}>⚙</button></span>
+                            {s.className ? <span className="small">{s.className}</span> : null}
                             {data.clients.length ? <button type="button" className={s.client ? "client-tag on" : "client-tag"} title="Cambiar grupo" onClick={(e) => { e.stopPropagation(); cycleClient(s); }}>{s.client ?? "Estudio"}</button> : null}
                             {s.startsOn && s.startsOn > today() ? <span className="small">desde {short(s.startsOn)}</span> : null}
                             {s.endsOn ? <span className="small">hasta {short(s.endsOn)}</span> : null}
@@ -156,6 +159,7 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
           </table>
         </div>
       )}
+      {editing ? <SlotSettings slot={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} /> : null}
       {picked ? <p className="board-picked">{picked.kind === "slot" ? "Clase seleccionada: toca otra hora para moverla o 🗑 para quitarla." : `${nameOf(picked.id)} seleccionada: toca una clase para dársela o una hora vacía para agregarle clase.`} <button className="link" onClick={() => setPicked(null)}>Cancelar</button></p> : null}
     </section>
   );
@@ -172,5 +176,34 @@ export default function SchedulePage({ user, onLogout }: { user: User; onLogout:
       <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
       {teachers ? <ScheduleBoard teachers={teachers} /> : <Loading />}
     </main>
+  );
+}
+
+// ⚙ on a class: the name clients see, and how many beds each platform may take.
+const PLATFORMS = [["fitpass", "Fitpass"], ["totalpass", "TotalPass"], ["wellhub", "Wellhub"]] as const;
+function SlotSettings({ slot, onClose, onSaved }: { slot: Slot; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const caps = (() => { try { return JSON.parse(slot.platformCaps ?? "{}") as Record<string, number>; } catch { return {}; } })();
+  const [name, setName] = useState(slot.className ?? "");
+  const [f, setF] = useState<Record<string, string>>(Object.fromEntries(PLATFORMS.map(([k]) => [k, caps[k] != null ? String(caps[k]) : ""])));
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api(`/admin/classes/slot/${slot.id}`, { method: "PATCH", body: { className: name, platformCaps: Object.fromEntries(PLATFORMS.map(([k]) => [k, f[k] === "" ? null : Number(f[k])])) } });
+      toast("Clase actualizada");
+      onSaved();
+    } catch (err) { toast(errorText(err), "error"); }
+  };
+  return (
+    <Modal title={`${DAYS[slot.weekday - 1]} ${ampm(slot.time)} · ${slot.teacher}`} onClose={onClose}>
+      <form className="product-form" onSubmit={save}>
+        <label><span className="tag">Nombre de la clase</span><input value={name} placeholder="Ej. Form, Morning Pulse" maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
+        <p className="tag">Lugares por plataforma <span className="muted">(vacío = sin tope, solo las 6 camas)</span></p>
+        <div className="form-row">
+          {PLATFORMS.map(([k, label]) => <label key={k}><span className="tag">{label}</span><input type="number" min={0} max={6} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>)}
+        </div>
+        <button type="submit" className="primary">Guardar</button>
+      </form>
+    </Modal>
   );
 }

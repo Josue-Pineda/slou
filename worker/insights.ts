@@ -3,6 +3,7 @@ import type { AppEnv, Env } from "./env";
 import { requireRole } from "./auth";
 import { localToday } from "./util";
 import { RETURNED_SQL } from "./messages";
+import { USED_SQL } from "./bookings";
 
 // "Clientas" on the home screen, kept to what matters most: who bought the
 // First Time package this month, renewals and phones. Who finished First Time
@@ -38,7 +39,7 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
   const [packs, contacted, recent, noPhone, toCheck, renew] = await db.batch([
     db.prepare(`SELECT u.id AS userId, u.first_name AS first, u.last_name AS last, u.phone, u.marketing_opt_in AS optIn,
                        p.id AS packageId, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn,
-                       (SELECT COUNT(*) FROM client_visits v WHERE v.package_id = p.id AND v.status = 'attended') AS used,
+                       ${USED_SQL()} AS used,
                        (SELECT MIN(v.class_date) FROM client_visits v WHERE v.package_id = p.id AND v.status = 'attended') AS firstClass,
                        (SELECT MAX(v.class_date) FROM client_visits v WHERE v.package_id = p.id AND v.status = 'attended') AS lastClass,
                        ${RETURNED_SQL} AS returned

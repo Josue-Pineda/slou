@@ -767,7 +767,62 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .insight-actions { flex-wrap: wrap; }
 /* Six bars fit any width: the First Time chart shrinks instead of scrolling. */
 .ft-chart .chart { min-width: 0; }
+
+/* ================= Phase 2: bookings ================= */
+.app-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--pass-mid); border: 1px solid var(--line); border-radius: 14px; padding: 4px; width: 100%; }
+.app-tabs button { min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font: inherit; font-weight: 700; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.app-tabs button.on { background: var(--ink); color: var(--pass-mid); }
+.app-tabs .badge { min-width: 20px; height: 20px; border-radius: 999px; background: var(--brand-primary); color: var(--ink); font-size: 12px; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; }
+.book, .my-classes { width: 100%; display: flex; flex-direction: column; gap: 12px; }
+.credits-line { margin: 0; }
+.center-note { text-align: center; padding: 24px 8px; }
+.day-strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.day-strip .day { flex: 0 0 56px; min-height: 60px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; }
+.day-strip .day span { font-size: 12px; text-transform: uppercase; color: var(--muted); }
+.day-strip .day strong { font-size: 18px; }
+.day-strip .day.on { background: var(--ink); border-color: var(--ink); color: var(--pass-mid); }
+.day-strip .day.on span { color: var(--pass-mid); }
+.class-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.class-row { width: 100%; display: grid; grid-template-columns: 76px 1fr auto; align-items: center; gap: 10px; padding: 12px 14px; min-height: 64px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; }
+.class-row:disabled { opacity: 0.55; }
+.class-time { font-weight: 700; }
+.class-info { display: flex; flex-direction: column; min-width: 0; }
+.class-spots { font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--pass-mid); white-space: nowrap; }
+.class-spots.full { background: #f1e1d6; color: #8a4b2c; }
+.class-spots.mine { background: var(--ink); color: var(--pass-mid); }
+.bed-map { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 6px 0; }
+.bed { min-height: 64px; border: 2px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; }
+.bed .bed-n { font-size: 20px; font-weight: 700; }
+.bed .bed-s { font-size: 12px; color: var(--muted); }
+.bed.taken { background: #ece6de; opacity: 0.7; }
+.bed.on { border-color: var(--ink); background: var(--brand-primary); }
+.bed.mine { border-color: var(--ink); }
+.my-class { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.my-packs p { margin: 4px 0; }
+.waiver-text { white-space: pre-wrap; line-height: 1.5; max-height: 40vh; overflow-y: auto; }
+.notice { background: var(--pass-mid); border-radius: 12px; padding: 10px 12px; margin: 0; }
+.book-chip { margin-left: auto; min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.roster { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.roster-row { display: grid; grid-template-columns: 36px 1fr; gap: 10px; align-items: start; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.roster-row.attended { border-color: #8fb996; background: #eef5ef; }
+.roster-row.no_show { opacity: 0.7; }
+.roster-bed { width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: var(--pass-mid); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
+.roster-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.roster-health { color: #8a4b2c; font-size: 13px; }
+.roster-actions { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; }
+.roster-add { gap: 10px; }
+.booking-switch { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; }
+.booking-switch h2 { margin: 0 0 4px; }
+.booking-switch.on { border-color: #8fb996; }
+.input-suffix { display: flex; align-items: center; gap: 8px; }
+.input-suffix input { width: 90px; }
+.board-slot-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+.board-gear { min-height: 0; padding: 0 4px; border: 0; background: transparent; font-size: 14px; color: var(--ink); cursor: pointer; }
 /* On a phone the bar labels wrap instead of hiding the end of the name. */
 @media (max-width: 480px) {
   .hbar-label { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
 }
+.waiver-check { display: flex; align-items: center; gap: 10px; font-weight: 600; min-height: 44px; }
+.waiver-check input { width: 22px; height: 22px; flex: none; margin: 0; }
+.app-tabs button { font-size: 14px; line-height: 1.1; }
+.page:has(> .app-tabs) { justify-content: flex-start; padding-top: calc(24px + env(safe-area-inset-top, 0px)); }

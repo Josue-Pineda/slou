@@ -1,0 +1,412 @@
+import type { Context, Hono } from "hono";
+import type { AppEnv, Env } from "./env";
+import { requireRole } from "./auth";
+import { customerByPublicId, now } from "./db";
+import { STUDIO_BEDS } from "./rules";
+import { isDate, localToday, offsetHours } from "./util";
+
+// Phase 2: classes booked in the app. A class is (date, time) because the studio
+// gives one class per hour. Bookings are the source of truth for who is in a
+// class; when one is attended or missed it is mirrored into client_visits so
+// retention, insights and the client profile keep reading one table.
+
+type Ctx = Context<AppEnv>;
+type Via = "package" | "fitpass" | "totalpass" | "wellhub" | "courtesy";
+export const VIAS: Via[] = ["package", "fitpass", "totalpass", "wellhub", "courtesy"];
+const PLATFORMS: Via[] = ["fitpass", "totalpass", "wellhub"];
+const LIVE = "('booked', 'attended', 'no_show')"; // holds a bed
+const TAKES_CREDIT = "('booked', 'attended', 'no_show', 'late_cancel')";
+
+// Classes a package has used: attendance imported from Fitune, plus every app
+// booking that holds or spent a credit. App attendance is mirrored into
+// client_visits with source 'slou', so it is left out of the first count.
+export const USED_SQL = (p = "p") => `(
+  (SELECT COUNT(*) FROM client_visits v WHERE v.package_id = ${p}.id AND v.status = 'attended' AND v.source <> 'slou')
+  + (SELECT COUNT(*) FROM bookings b WHERE b.package_id = ${p}.id AND b.status IN ${TAKES_CREDIT}))`;
+
+export interface Settings { clientBooking: boolean; cancelHours: number; bookingDays: number; weeklyLimit: number; waiverText: string }
+
+export async function settings(env: Env): Promise<Settings> {
+  const { results } = await env.DB.prepare("SELECT key, value FROM studio_settings").all<{ key: string; value: string }>();
+  const m = new Map(results.map((r) => [r.key, r.value]));
+  return {
+    clientBooking: m.get("client_booking") === "1",
+    cancelHours: Number(m.get("cancel_hours") ?? 12),
+    bookingDays: Number(m.get("booking_days") ?? 14),
+    weeklyLimit: Number(m.get("weekly_limit") ?? 0),
+    waiverText: m.get("waiver_text") ?? "",
+  };
+}
+
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const weekdayOf = (d: string) => ((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+// The studio's wall clock as "YYYY-MM-DD HH:MM".
+const localNow = (env: Env) => new Date(Date.now() + offsetHours(env) * 3_600_000).toISOString().slice(0, 16).replace("T", " ");
+// Hours from now until the class starts (negative once it started).
+const hoursUntil = (env: Env, date: string, time: string) =>
+  (Date.parse(`${date}T${time}:00Z`) - Date.parse(`${localNow(env).replace(" ", "T")}:00Z`)) / 3_600_000;
+const weekRange = (d: string) => { const mon = addDays(d, 1 - weekdayOf(d)); return [mon, addDays(mon, 6)] as const; };
+
+export interface ClassRow { date: string; time: string; name: string; teacher: string; scheduleId: string | null; planId: string | null; caps: Partial<Record<Via, number>> | null; client: string | null }
+
+// The classes given on each date: the timetable (with that day's teacher), plus
+// extras, minus classes recorded as cancelled. Client-only classes (Koltin) are
+// kept for reception but marked, so the public calendar can leave them out.
+export async function classesBetween(env: Env, from: string, to: string): Promise<ClassRow[]> {
+  const db = env.DB;
+  const dates: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+  const res = await db.batch(dates.flatMap((d) => [
+    db.prepare(
+      `SELECT ?1 AS date, s.class_time AS time, COALESCE(s.class_name, 'Pilates') AS name, COALESCE(ot.name, t.name) AS teacher,
+              s.id AS scheduleId, NULL AS planId, s.platform_caps AS caps, src.name AS client
+       FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id AND t.active = 1
+       LEFT JOIN class_day_plan o ON o.schedule_id = s.id AND o.class_date = ?1 AND o.kind = 'override' AND o.voided_at IS NULL
+       LEFT JOIN teachers ot ON ot.id = o.teacher_id
+       LEFT JOIN income_sources src ON src.id = s.source_id
+       WHERE s.active = 1 AND s.weekday = ?2 AND (s.starts_on IS NULL OR s.starts_on <= ?1) AND (s.ends_on IS NULL OR s.ends_on >= ?1)
+         AND NOT EXISTS (SELECT 1 FROM teacher_classes k WHERE k.schedule_id = s.id AND k.class_date = ?1 AND k.voided_at IS NULL AND k.cancelled = 1)`,
+    ).bind(d, weekdayOf(d)),
+    db.prepare(
+      `SELECT p.class_date AS date, p.class_time AS time, COALESCE(p.class_name, 'Pilates') AS name, t.name AS teacher,
+              NULL AS scheduleId, p.id AS planId, NULL AS caps, src.name AS client
+       FROM class_day_plan p JOIN teachers t ON t.id = p.teacher_id
+       LEFT JOIN income_sources src ON src.id = p.source_id
+       WHERE p.class_date = ?1 AND p.kind = 'extra' AND p.voided_at IS NULL AND p.class_time IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM teacher_classes k WHERE k.day_plan_id = p.id AND k.voided_at IS NULL AND k.cancelled = 1)`,
+    ).bind(d),
+  ]));
+  return res.flatMap((r) => r.results as (Omit<ClassRow, "caps"> & { caps: string | null })[])
+    .map((r) => ({ ...r, caps: r.caps ? safeCaps(r.caps) : null }))
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+}
+const safeCaps = (s: string) => { try { return JSON.parse(s) as Partial<Record<Via, number>>; } catch { return null; } };
+
+async function classAt(env: Env, date: string, time: string) {
+  return (await classesBetween(env, date, date)).find((k) => k.time === time) ?? null;
+}
+
+interface BookingRow { id: string; user_id: string; class_date: string; class_time: string; bed: number | null; via: Via; package_id: string | null; status: string; created_at: string }
+
+// The package a booking takes its credit from: valid on the class day, with a
+// class left, the one that expires first. "Morning" packages are for classes
+// before noon, like in Fitune. Imported packages without an expiry count for 62 days.
+async function pickPackage(env: Env, userId: string, date: string, time: string) {
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.name, p.credits_total AS credits, p.expires_on AS expiresOn, ${USED_SQL()} AS used
+     FROM client_packages p
+     WHERE p.user_id = ?1 AND COALESCE(p.purchased_on, '0000') <= ?2
+       AND (p.expires_on >= ?2 OR (p.expires_on IS NULL AND p.purchased_on >= ?3))
+     ORDER BY COALESCE(p.expires_on, '9999'), p.purchased_on`,
+  ).bind(userId, date, addDays(date, -62)).all<{ id: string; name: string; credits: number | null; expiresOn: string | null; used: number }>();
+  return results.find((p) => (p.credits == null || p.used < p.credits) && (!/morning/i.test(p.name) || time < "12:00")) ?? null;
+}
+
+type BookError = { error: string; status: 400 | 403 | 404 | 409 };
+
+// Every booking, from the app or from reception, goes through here.
+async function book(c: Ctx, o: { userId: string; date: string; time: string; via: Via; bed?: number | null; waitlist?: boolean; byClient: boolean }): Promise<BookError | { booking: BookingRow }> {
+  const env = c.env, db = env.DB, cfg = await settings(env);
+  if (!isDate(o.date) || typeof o.time !== "string" || !/^\d{2}:\d{2}$/.test(o.time)) return { error: "invalid_date", status: 400 };
+  if (!VIAS.includes(o.via)) return { error: "invalid_via", status: 400 };
+  const k = await classAt(env, o.date, o.time);
+  if (!k) return { error: "class_not_found", status: 404 };
+  const hours = hoursUntil(env, o.date, o.time);
+  if (o.byClient) {
+    if (!cfg.clientBooking) return { error: "booking_closed", status: 403 };
+    if (k.client) return { error: "class_not_found", status: 404 };
+    if (hours <= 0) return { error: "class_started", status: 409 };
+    if (o.date > addDays(localToday(env), cfg.bookingDays)) return { error: "too_far_ahead", status: 409 };
+    const u = await db.prepare("SELECT waiver_accepted_at FROM users WHERE id = ?").bind(o.userId).first<{ waiver_accepted_at: string | null }>();
+    if (!u?.waiver_accepted_at) return { error: "waiver_required", status: 409 };
+  }
+  const mine = await db.prepare(`SELECT 1 FROM bookings WHERE user_id = ? AND class_date = ? AND class_time = ? AND status IN ('booked', 'waitlist', 'attended', 'no_show')`)
+    .bind(o.userId, o.date, o.time).first();
+  if (mine) return { error: "already_booked", status: 409 };
+  const { results: inClass } = await db.prepare(`SELECT bed, via FROM bookings WHERE class_date = ? AND class_time = ? AND status IN ${LIVE}`)
+    .bind(o.date, o.time).all<{ bed: number; via: Via }>();
+  if (PLATFORMS.includes(o.via) && k.caps?.[o.via] != null && inClass.filter((b) => b.via === o.via).length >= k.caps[o.via]!) return { error: "platform_full", status: 409 };
+  if (cfg.weeklyLimit > 0 && o.via === "package") {
+    const [mon, sun] = weekRange(o.date);
+    const n = await db.prepare(`SELECT COUNT(*) AS n FROM bookings WHERE user_id = ? AND class_date BETWEEN ? AND ? AND status IN ${TAKES_CREDIT}`)
+      .bind(o.userId, mon, sun).first<{ n: number }>();
+    if ((n?.n ?? 0) >= cfg.weeklyLimit) return { error: "weekly_limit", status: 409 };
+  }
+  let packageId: string | null = null;
+  if (o.via === "package") {
+    const p = await pickPackage(env, o.userId, o.date, o.time);
+    if (!p) return { error: "no_credits", status: 409 };
+    packageId = p.id;
+  }
+  const taken = new Set(inClass.map((b) => b.bed));
+  const full = taken.size >= STUDIO_BEDS;
+  let bed: number | null = null;
+  if (full) {
+    if (!o.waitlist) return { error: "class_full", status: 409 };
+    packageId = null; // the credit is taken when she gets a bed
+  } else {
+    bed = o.bed ?? null;
+    if (bed != null && (!Number.isInteger(bed) || bed < 1 || bed > STUDIO_BEDS)) return { error: "invalid_bed", status: 400 };
+    if (bed != null && taken.has(bed)) return { error: "bed_taken", status: 409 };
+    bed = bed ?? Array.from({ length: STUDIO_BEDS }, (_, i) => i + 1).find((n) => !taken.has(n))!;
+  }
+  const id = crypto.randomUUID();
+  try {
+    await db.prepare(
+      `INSERT INTO bookings (id, user_id, class_date, class_time, schedule_id, day_plan_id, bed, via, package_id, status, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, o.userId, o.date, o.time, k.scheduleId, k.planId, bed, o.via, packageId, full ? "waitlist" : "booked", c.get("user").id, now()).run();
+  } catch (e) {
+    if (/UNIQUE/i.test(String(e))) return { error: "bed_taken", status: 409 }; // two people tapped the same bed
+    throw e;
+  }
+  return { booking: (await db.prepare("SELECT * FROM bookings WHERE id = ?").bind(id).first<BookingRow>())! };
+}
+
+// When a bed frees up, the first on the waitlist who still has a class left gets it.
+async function promoteWaitlist(c: Ctx, date: string, time: string) {
+  const db = c.env.DB;
+  const { results: wait } = await db.prepare("SELECT * FROM bookings WHERE class_date = ? AND class_time = ? AND status = 'waitlist' ORDER BY created_at")
+    .bind(date, time).all<BookingRow>();
+  for (const w of wait) {
+    const { results: inClass } = await db.prepare(`SELECT bed FROM bookings WHERE class_date = ? AND class_time = ? AND status IN ${LIVE}`).bind(date, time).all<{ bed: number }>();
+    const taken = new Set(inClass.map((b) => b.bed));
+    const bed = Array.from({ length: STUDIO_BEDS }, (_, i) => i + 1).find((n) => !taken.has(n));
+    if (!bed) return;
+    let packageId: string | null = null;
+    if (w.via === "package") {
+      const p = await pickPackage(c.env, w.user_id, date, time);
+      if (!p) continue;
+      packageId = p.id;
+    }
+    await db.prepare("UPDATE bookings SET status = 'booked', bed = ?, package_id = ?, updated_at = ? WHERE id = ? AND status = 'waitlist'")
+      .bind(bed, packageId, now(), w.id).run();
+  }
+}
+
+// Attended or missed: mirrored into client_visits for reports.
+function mirror(env: Env, b: BookingRow, status: "attended" | "no_show", className: string) {
+  return env.DB.prepare(
+    `INSERT INTO client_visits (id, user_id, package_id, source, external_id, class_date, class_time, class_name, status, created_at)
+     VALUES (?, ?, ?, 'slou', ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (source, external_id) WHERE external_id IS NOT NULL DO UPDATE SET status = excluded.status, package_id = excluded.package_id`,
+  ).bind(crypto.randomUUID(), b.user_id, b.package_id, b.id, b.class_date, b.class_time, className, status, now());
+}
+
+async function setStatus(c: Ctx, b: BookingRow, status: "attended" | "no_show" | "cancelled" | "late_cancel") {
+  const db = c.env.DB;
+  const stmts = [db.prepare("UPDATE bookings SET status = ?, bed = CASE WHEN ? IN ('cancelled', 'late_cancel') THEN NULL ELSE bed END, package_id = CASE WHEN ? = 'cancelled' THEN NULL ELSE package_id END, updated_by = ?, updated_at = ? WHERE id = ?")
+    .bind(status, status, status, c.get("user").id, now(), b.id)];
+  if (status === "attended" || status === "no_show") {
+    const k = await classAt(c.env, b.class_date, b.class_time);
+    stmts.push(mirror(c.env, b, status, k?.name ?? "Pilates"));
+  } else {
+    // A visit mirrored earlier (checked in by mistake, then cancelled) goes away.
+    stmts.push(db.prepare("DELETE FROM client_visits WHERE source = 'slou' AND external_id = ?").bind(b.id));
+  }
+  await db.batch(stmts);
+  if ((status === "cancelled" || status === "late_cancel") && b.status === "booked") await promoteWaitlist(c, b.class_date, b.class_time);
+}
+
+// Called when reception records a class: whoever was booked and did not check in
+// is a no-show; if the class was cancelled, everyone gets the class back.
+export async function settleClass(c: Ctx, date: string, time: string | null, cancelled: boolean) {
+  if (!time) return;
+  const { results } = await c.env.DB.prepare("SELECT * FROM bookings WHERE class_date = ? AND class_time = ? AND status IN ('booked', 'waitlist')")
+    .bind(date, time).all<BookingRow>();
+  for (const b of results) await setStatus(c, b, cancelled || b.status === "waitlist" ? "cancelled" : "no_show");
+}
+
+const err = (c: Ctx, e: BookError) => c.json({ error: e.error }, e.status);
+const loadBooking = (env: Env, id: string) => env.DB.prepare("SELECT * FROM bookings WHERE id = ?").bind(id).first<BookingRow>();
+
+// The calendar: each class with its free beds, waitlist and the viewer's own booking.
+async function calendar(env: Env, from: string, to: string, userId: string | null, publicOnly: boolean) {
+  const classes = (await classesBetween(env, from, to)).filter((k) => !publicOnly || !k.client);
+  const { results } = await env.DB.prepare(
+    `SELECT id, user_id AS userId, class_date AS date, class_time AS time, bed, status FROM bookings
+     WHERE class_date BETWEEN ? AND ? AND status IN ('booked', 'waitlist', 'attended', 'no_show')`,
+  ).bind(from, to).all<{ id: string; userId: string; date: string; time: string; bed: number | null; status: string }>();
+  const nowStamp = localNow(env);
+  return classes.map((k) => {
+    const here = results.filter((b) => b.date === k.date && b.time === k.time);
+    const taken = here.filter((b) => b.bed != null && b.status !== "waitlist").map((b) => b.bed!);
+    const mine = userId ? here.find((b) => b.userId === userId) : undefined;
+    return {
+      date: k.date, time: k.time, name: k.name, teacher: k.teacher.split(" ")[0], client: publicOnly ? undefined : k.client,
+      takenBeds: taken, free: STUDIO_BEDS - taken.length, waitlist: here.filter((b) => b.status === "waitlist").length,
+      started: `${k.date} ${k.time}` <= nowStamp,
+      mine: mine ? { id: mine.id, bed: mine.bed, status: mine.status } : null,
+    };
+  });
+}
+
+export function registerBookingRoutes(app: Hono<AppEnv>) {
+  const staff = requireRole("staff");
+  const customer = requireRole("customer");
+
+  // ---------- the client, in the installed app ----------
+
+  app.get("/me/schedule", customer, async (c) => {
+    const cfg = await settings(c.env);
+    const user = c.get("user");
+    const today = localToday(c.env);
+    const u = await c.env.DB.prepare("SELECT waiver_accepted_at FROM users WHERE id = ?").bind(user.id).first<{ waiver_accepted_at: string | null }>();
+    const { results: packs } = await c.env.DB.prepare(
+      `SELECT p.id, p.name, p.credits_total AS credits, p.expires_on AS expiresOn, ${USED_SQL()} AS used FROM client_packages p
+       WHERE p.user_id = ?1 AND (p.expires_on >= ?2 OR (p.expires_on IS NULL AND p.purchased_on >= ?3)) ORDER BY COALESCE(p.expires_on, '9999')`,
+    ).bind(user.id, today, addDays(today, -62)).all<{ id: string; name: string; credits: number | null; expiresOn: string | null; used: number }>();
+    const { results: mine } = await c.env.DB.prepare(
+      `SELECT id, class_date AS date, class_time AS time, bed, status, via FROM bookings
+       WHERE user_id = ? AND class_date >= ? AND status IN ('booked', 'waitlist') ORDER BY class_date, class_time`,
+    ).bind(user.id, today).all();
+    return c.json({
+      open: cfg.clientBooking, cancelHours: cfg.cancelHours, weeklyLimit: cfg.weeklyLimit, beds: STUDIO_BEDS,
+      waiver: { accepted: !!u?.waiver_accepted_at, text: cfg.waiverText },
+      packages: packs.map((p) => ({ ...p, left: p.credits == null ? null : Math.max(p.credits - p.used, 0) })).filter((p) => p.left !== 0),
+      classes: cfg.clientBooking ? await calendar(c.env, today, addDays(today, cfg.bookingDays), user.id, true) : [],
+      bookings: mine,
+    });
+  });
+
+  app.post("/me/waiver", customer, async (c) => {
+    const b = await c.req.json<{ accept?: boolean; notes?: string }>();
+    if (b.accept !== true) return c.json({ error: "waiver_required" }, 400);
+    const notes = typeof b.notes === "string" ? b.notes.trim().slice(0, 500) || null : null;
+    await c.env.DB.prepare("UPDATE users SET waiver_accepted_at = COALESCE(waiver_accepted_at, ?), health_notes = ? WHERE id = ?").bind(now(), notes, c.get("user").id).run();
+    return c.json({ ok: true });
+  });
+
+  app.post("/me/bookings", customer, async (c) => {
+    const b = await c.req.json<{ date?: string; time?: string; bed?: number | null; waitlist?: boolean }>();
+    const r = await book(c, { userId: c.get("user").id, date: b.date ?? "", time: b.time ?? "", via: "package", bed: b.bed ?? null, waitlist: b.waitlist === true, byClient: true });
+    return "error" in r ? err(c, r) : c.json({ booking: r.booking });
+  });
+
+  // Cancelling later than the studio's limit uses the class (cancelación tardía).
+  app.post("/me/bookings/:id/cancel", customer, async (c) => {
+    const b = await loadBooking(c.env, c.req.param("id"));
+    if (!b || b.user_id !== c.get("user").id) return c.json({ error: "not_found" }, 404);
+    if (b.status !== "booked" && b.status !== "waitlist") return c.json({ error: "cannot_cancel" }, 409);
+    const hours = hoursUntil(c.env, b.class_date, b.class_time);
+    if (hours <= 0) return c.json({ error: "class_started" }, 409);
+    const late = b.status === "booked" && b.via === "package" && hours < (await settings(c.env)).cancelHours;
+    await setStatus(c, b, late ? "late_cancel" : "cancelled");
+    return c.json({ ok: true, late });
+  });
+
+  // ---------- reception ----------
+
+  // The week (or any range) with each class's beds, for the Clases screen.
+  app.get("/staff/bookings/calendar", staff, async (c) => {
+    const from = isDate(c.req.query("from")) ? c.req.query("from")! : localToday(c.env);
+    const to = isDate(c.req.query("to")) && c.req.query("to")! >= from && c.req.query("to")! <= addDays(from, 31) ? c.req.query("to")! : from;
+    return c.json({ classes: await calendar(c.env, from, to, null, false) });
+  });
+
+  // Who is in one class: beds, how each one pays, health notes, waitlist.
+  app.get("/staff/bookings/roster", staff, async (c) => {
+    const date = c.req.query("date") ?? "", time = c.req.query("time") ?? "";
+    if (!isDate(date)) return c.json({ error: "invalid_date" }, 400);
+    const k = await classAt(c.env, date, time);
+    const { results } = await c.env.DB.prepare(
+      `SELECT b.id, b.user_id AS userId, b.bed, b.via, b.status, b.created_at AS createdAt,
+              TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name, u.phone, u.health_notes AS healthNotes,
+              u.waiver_accepted_at IS NOT NULL AS waiver, p.name AS packageName
+       FROM bookings b JOIN users u ON u.id = b.user_id LEFT JOIN client_packages p ON p.id = b.package_id
+       WHERE b.class_date = ? AND b.class_time = ? AND b.status IN ('booked', 'waitlist', 'attended', 'no_show')
+       ORDER BY b.status = 'waitlist', b.bed, b.created_at`,
+    ).bind(date, time).all();
+    return c.json({ class: k, beds: STUDIO_BEDS, bookings: results });
+  });
+
+  app.post("/staff/bookings", staff, async (c) => {
+    const b = await c.req.json<{ userId?: string; publicId?: string; date?: string; time?: string; via?: Via; bed?: number | null; waitlist?: boolean }>();
+    const userId = b.userId ?? (b.publicId ? (await customerByPublicId(c.env, b.publicId))?.id : undefined);
+    const u = userId ? await c.env.DB.prepare("SELECT id FROM users WHERE id = ? AND deleted_at IS NULL").bind(userId).first() : null;
+    if (!u) return c.json({ error: "member_not_found" }, 404);
+    const r = await book(c, { userId: userId!, date: b.date ?? "", time: b.time ?? "", via: b.via ?? "package", bed: b.bed ?? null, waitlist: b.waitlist === true, byClient: false });
+    return "error" in r ? err(c, r) : c.json({ booking: r.booking });
+  });
+
+  app.post("/staff/bookings/:id/:action{checkin|noshow|cancel|bed}", staff, async (c) => {
+    const b = await loadBooking(c.env, c.req.param("id"));
+    if (!b) return c.json({ error: "not_found" }, 404);
+    const action = c.req.param("action");
+    if (action === "bed") {
+      const { bed } = await c.req.json<{ bed?: number }>();
+      if (!Number.isInteger(bed) || bed! < 1 || bed! > STUDIO_BEDS || b.bed == null) return c.json({ error: "invalid_bed" }, 400);
+      try {
+        await c.env.DB.prepare("UPDATE bookings SET bed = ?, updated_by = ?, updated_at = ? WHERE id = ?").bind(bed, c.get("user").id, now(), b.id).run();
+      } catch (e) {
+        if (/UNIQUE/i.test(String(e))) return c.json({ error: "bed_taken" }, 409);
+        throw e;
+      }
+      return c.json({ ok: true });
+    }
+    if (b.status === "cancelled" || b.status === "late_cancel" || (b.status === "waitlist" && action !== "cancel")) return c.json({ error: "cannot_change" }, 409);
+    if (action === "cancel") {
+      const { late } = await c.req.json<{ late?: boolean }>().catch(() => ({ late: false }));
+      await setStatus(c, b, late && b.via === "package" ? "late_cancel" : "cancelled");
+    } else {
+      await setStatus(c, b, action === "checkin" ? "attended" : "no_show");
+    }
+    return c.json({ ok: true });
+  });
+
+  // Scanning her card at the counter checks her in to the class she is booked in
+  // now (from an hour before to an hour after it starts).
+  app.post("/staff/bookings/checkin-card", staff, async (c) => {
+    const { publicId } = await c.req.json<{ publicId?: string }>();
+    const m = publicId ? await customerByPublicId(c.env, publicId) : null;
+    if (!m) return c.json({ error: "member_not_found" }, 404);
+    const today = localToday(c.env);
+    const { results } = await c.env.DB.prepare("SELECT * FROM bookings WHERE user_id = ? AND class_date = ? AND status = 'booked' ORDER BY class_time")
+      .bind(m.id, today).all<BookingRow>();
+    const b = results.find((x) => Math.abs(hoursUntil(c.env, x.class_date, x.class_time)) <= 1);
+    if (!b) return c.json({ error: "no_booking_now" }, 404);
+    await setStatus(c, b, "attended");
+    return c.json({ ok: true, time: b.class_time, bed: b.bed });
+  });
+
+  // ---------- admin: booking rules ----------
+
+  app.get("/admin/booking-settings", requireRole("admin"), async (c) => c.json(await settings(c.env)));
+
+  app.put("/admin/booking-settings", requireRole("admin"), async (c) => {
+    const b = await c.req.json<Partial<Settings>>();
+    const rows: [string, string][] = [];
+    if (b.clientBooking !== undefined) rows.push(["client_booking", b.clientBooking ? "1" : "0"]);
+    const num = (v: unknown, min: number, max: number) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+    if (b.cancelHours !== undefined) { if (!num(b.cancelHours, 0, 72)) return c.json({ error: "invalid_setting" }, 400); rows.push(["cancel_hours", String(b.cancelHours)]); }
+    if (b.bookingDays !== undefined) { if (!num(b.bookingDays, 1, 60)) return c.json({ error: "invalid_setting" }, 400); rows.push(["booking_days", String(b.bookingDays)]); }
+    if (b.weeklyLimit !== undefined) { if (!num(b.weeklyLimit, 0, 21)) return c.json({ error: "invalid_setting" }, 400); rows.push(["weekly_limit", String(b.weeklyLimit)]); }
+    if (b.waiverText !== undefined) { const t = String(b.waiverText).trim(); if (t.length < 20 || t.length > 3000) return c.json({ error: "invalid_setting" }, 400); rows.push(["waiver_text", t]); }
+    if (rows.length) await c.env.DB.batch(rows.map(([k, v]) => c.env.DB.prepare("INSERT INTO studio_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").bind(k, v)));
+    return c.json(await settings(c.env));
+  });
+
+  // A class's public name and its spots per platform.
+  app.patch("/admin/classes/slot/:id", requireRole("admin"), async (c) => {
+    const b = await c.req.json<{ className?: string | null; platformCaps?: Partial<Record<Via, number | null>> | null }>();
+    const name = b.className === undefined ? undefined : b.className === null || b.className.trim() === "" ? null : b.className.trim().slice(0, 40);
+    let caps: string | null | undefined;
+    if (b.platformCaps !== undefined) {
+      if (b.platformCaps === null) caps = null;
+      else {
+        const clean: Partial<Record<Via, number>> = {};
+        for (const p of PLATFORMS) {
+          const v = b.platformCaps[p];
+          if (v == null) continue;
+          if (!Number.isInteger(v) || v < 0 || v > STUDIO_BEDS) return c.json({ error: "invalid_setting" }, 400);
+          clean[p] = v;
+        }
+        caps = Object.keys(clean).length ? JSON.stringify(clean) : null;
+      }
+    }
+    const res = await c.env.DB.prepare(
+      "UPDATE class_schedule SET class_name = CASE WHEN ?1 THEN ?2 ELSE class_name END, platform_caps = CASE WHEN ?3 THEN ?4 ELSE platform_caps END WHERE id = ?5 AND active = 1",
+    ).bind(name !== undefined ? 1 : 0, name ?? null, caps !== undefined ? 1 : 0, caps ?? null, c.req.param("id")).run();
+    return res.meta.changes ? c.json({ ok: true }) : c.json({ error: "not_found" }, 404);
+  });
+}

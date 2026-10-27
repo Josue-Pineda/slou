@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, type User } from "./api";
 import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
+import { Roster } from "./Roster";
 
 // Reception's view of the day: the weekly timetable (plus extras added for
 // that day) turned into a grid of classes. Tapping how many people came (0–6,
@@ -40,9 +41,16 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
   const [saving, setSaving] = useState(false);
   const [extra, setExtra] = useState(false);
 
+  // Bookings per class (beds taken, waitlist), and the class whose list is open.
+  const [beds, setBeds] = useState<Record<string, { taken: number; waitlist: number }>>({});
+  const [roster, setRoster] = useState<string | null>(null);
   const load = useCallback(() => {
     setError(null);
-    api<Day>(`/staff/classes/day${date ? `?date=${date}` : ""}`).then((d) => { setDay(d); setDate(d.date); }).catch((e) => setError(errorText(e)));
+    api<Day>(`/staff/classes/day${date ? `?date=${date}` : ""}`).then((d) => {
+      setDay(d); setDate(d.date);
+      api<{ classes: { time: string; takenBeds: number[]; waitlist: number }[] }>(`/staff/bookings/calendar?from=${d.date}&to=${d.date}`)
+        .then((r) => setBeds(Object.fromEntries(r.classes.map((k) => [k.time, { taken: k.takenBeds.length, waitlist: k.waitlist }])))).catch(() => setBeds({}));
+    }).catch((e) => setError(errorText(e)));
   }, [date]);
   useEffect(load, [load]);
 
@@ -143,6 +151,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
         </Empty>
       ) : null}
 
+      {roster && day ? <Roster date={day.date} time={roster} onClose={() => setRoster(null)} onChange={load} /> : null}
       {day ? (
         <div className="slot-grid">
           {day.slots.map((s) => {
@@ -151,6 +160,11 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
               <div className="slot-head">
                 <span className="slot-time">{hhmm(s.time)}{s.client ? <span className="client-tag on">{s.client}</span> : null}{s.planId ? <span className="client-tag">Extra</span> : null}</span>
                 {s.classId ? <span className={s.cancelled ? "slot-check off" : "slot-check"} aria-hidden>{s.cancelled ? "×" : "✓"}</span> : overdue(s) ? <span className="chip warn">Pendiente</span> : null}
+                {s.time && !s.cancelled ? (
+                  <button className="book-chip" onClick={() => setRoster(s.time)} aria-label={`Reservas de las ${hhmm(s.time)}`}>
+                    Reservas {beds[s.time]?.taken ?? 0}/{day!.beds}{beds[s.time]?.waitlist ? ` · ${beds[s.time].waitlist} en espera` : ""}
+                  </button>
+                ) : null}
               </div>
             );
             if (s.classId) {
