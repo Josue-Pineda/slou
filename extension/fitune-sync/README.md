@@ -1,6 +1,8 @@
 # Slou ← Fitune (extensión de Chrome)
 
-Cada 10 minutos lee en el admin de Fitune las clases de hoy y mañana con sus reservas (la semana completa una vez por hora) y las manda a Slou (`POST /api/fitune/live`). Usa el cliente de la propia página de Fitune: la sesión del estudio no sale de Fitune.
+Lee en el admin de Fitune las clases de hoy y mañana con sus reservas y las manda a Slou (`POST /api/fitune/live`). Usa el cliente de la propia página de Fitune: la sesión del estudio no sale de Fitune.
+
+**Frecuencia (hora de CDMX, en `when.js`):** cada 10 minutos de 7:00 a 11:59 y de 17:00 a 20:59; cada hora el resto del día; la semana completa (8 días) una vez cada domingo. "Sincronizar ahora" lee solo hoy y mañana.
 
 ## Instalar (una vez, en la Mac del estudio)
 1. Chrome → `chrome://extensions` → activar **Modo de desarrollador**.

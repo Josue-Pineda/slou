@@ -1,15 +1,16 @@
-// Every 10 minutes: read the next two days of classes in Fitune's admin (the
-// whole next week once an hour) and post their bookings to Slou.
+// Reads today's and tomorrow's classes in Fitune's admin and posts their
+// bookings to Slou; when.js decides how often (by class hours, week on Sunday).
+importScripts("when.js");
 const DEFAULT_BASE = "https://slou-loyalty.slou-loyalty.workers.dev";
 const ADMIN_URL = "https://admin.fitune.io/admin/app/calendar";
-const EVERY_MIN = 10, FULL_EVERY_MS = 60 * 60 * 1000;
+const EVERY_MIN = 10;
 
 const schedule = () => chrome.alarms.create("sync", { periodInMinutes: EVERY_MIN, delayInMinutes: 1 });
 chrome.runtime.onInstalled.addListener(schedule);
 chrome.runtime.onStartup.addListener(schedule);
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === "sync") sync(false); });
 chrome.runtime.onMessage.addListener((m, _s, send) => {
-  if (m?.type === "sync-now") { sync(true).then(send); return true; }
+  if (m?.type === "sync-now") { sync(true).then(send); return true; } // two days, right away
 });
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -44,16 +45,19 @@ async function save(status) {
 }
 
 let running = null;
-function sync(full) {
-  running ??= run(full).finally(() => { running = null; });
+function sync(manual) {
+  running ??= run(manual).finally(() => { running = null; });
   return running;
 }
 
-async function run(full) {
-  const { token, base, lastFull = 0 } = await chrome.storage.local.get(["token", "base", "lastFull"]);
+async function run(manual) {
+  const { token, base, lastRun = 0, lastFullDate = "" } = await chrome.storage.local.get(["token", "base", "lastRun", "lastFullDate"]);
   if (!token) return save({ ok: false, error: "Falta el token de Slou (abre la extensión y pégalo)." });
-  const wide = full || Date.now() - lastFull > FULL_EVERY_MS;
-  const days = wide ? 8 : 2;
+  const p = manual ? { days: 2, full: false } : plan(new Date(), lastRun, lastFullDate);
+  if (!p) return { skipped: true };
+  const { days } = p;
+  // Counted on every attempt, so an error outside class hours still waits an hour.
+  await chrome.storage.local.set({ lastRun: Date.now() });
   const tab = await adminTab();
   let res = await ask(tab.id, days);
   if (res?.error === "not_ready") {
@@ -76,6 +80,6 @@ async function run(full) {
   }
   const body = await r.json().catch(() => null);
   if (!r.ok) return save({ ok: false, error: r.status === 401 ? "Slou rechazó el token." : `Slou: ${body?.error ?? r.status}` });
-  if (wide) await chrome.storage.local.set({ lastFull: Date.now() });
+  if (p.full) await chrome.storage.local.set({ lastFullDate: p.date });
   return save({ ok: true, days, classes: res.scanned.length, rows: res.rows.length, cancelled: body.cancelled, issues: body.result?.issues ?? [] });
 }
