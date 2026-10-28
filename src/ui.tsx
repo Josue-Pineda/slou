@@ -177,6 +177,11 @@ function QuickFab() {
 // in landscape, a drawer behind ☰ on narrower screens.
 export interface NavItem { href: string; label: string; section: string }
 
+// One icon per menu section, the same family as the quick-access button.
+const SECTION_ICON: Record<string, string> = {
+  "Front Desk": "🛒", Clases: "🧘", Clientas: "👥", "Nómina": "💸", Tienda: "🛍️", Finanzas: "💰", Reportes: "📊",
+};
+
 // Pages reached from the profile menu, not the side menu: their name for the top bar.
 const OFF_MENU: Record<string, string> = { "/admin/equipo": "Equipo y accesos" };
 
@@ -190,6 +195,8 @@ function activeItem(nav: NavItem[]) {
 export function WorkBar({ title, user, nav, onLogout }: { title: string; user: string; nav: NavItem[]; onLogout?: () => void }) {
   const current = activeItem(nav);
   const [open, setOpen] = useState(false);
+  // The link just tapped, highlighted at once while the next page loads.
+  const [going, setGoing] = useState<string | null>(null);
   const home = nav.some((n) => n.href === "/admin") ? "/admin" : "/staff";
   const sections = [...new Set(nav.map((n) => n.section))];
   useEffect(() => {
@@ -211,10 +218,15 @@ export function WorkBar({ title, user, nav, onLogout }: { title: string; user: s
         <a href={home} className="sidebar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
         <nav className="sidebar-nav">
           {sections.map((sec) => (
-            <div key={sec || "top"} className="side-section">
-              {sec ? <span className="side-title">{sec}</span> : null}
+            <div key={sec || "top"} className={current?.section === sec && sec ? "side-section here" : "side-section"} role={sec ? "group" : undefined} aria-label={sec || undefined}>
+              {sec ? <span className="side-title"><span className="side-icon" aria-hidden="true">{SECTION_ICON[sec] ?? "•"}</span>{sec}</span> : null}
               {nav.filter((n) => n.section === sec).map((n) => (
-                <a key={n.href} href={n.href} className={current?.href === n.href ? "side-link on" : "side-link"} aria-current={current?.href === n.href ? "page" : undefined}>{n.label}</a>
+                <a key={n.href} href={n.href}
+                  className={`side-link${sec ? "" : " top"}${current?.href === n.href ? " on" : ""}${going === n.href ? " going" : ""}`}
+                  aria-current={current?.href === n.href ? "page" : undefined}
+                  onClick={() => { setGoing(n.href); setOpen(false); }}>
+                  {sec ? null : <span className="side-icon" aria-hidden="true">🏠</span>}{n.label}
+                </a>
               ))}
             </div>
           ))}

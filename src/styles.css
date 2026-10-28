@@ -589,8 +589,12 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .save-bar .primary { background: var(--page); color: var(--ink); min-height: 44px; }
 .slot-who .small-note { display: block; margin-top: 4px; }
 /* Pagar maestras: semana */
-.week-board { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); align-items: start; }
-.pay-days { display: flex; flex-direction: column; gap: 10px; }
+/* Cards in a row share one height: a long week scrolls inside its card and the
+   payment footer sits at the bottom, so totals and buttons line up. */
+.week-board { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); align-items: stretch; }
+.pay-days { display: flex; flex-direction: column; gap: 10px; flex: 1; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+.week-board .pay-row > .muted.small-note { flex: 1; }
+.pay-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
 .pay-day-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; text-transform: capitalize; margin-bottom: 4px; color: var(--ink-soft); }
 .pay-day.today .pay-day-head { color: var(--ink); }
 .pay-day.today .pay-classes { outline: 2px solid var(--ink); }
@@ -678,12 +682,34 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .sidebar { position: fixed; inset: 0 auto 0 0; width: 236px; z-index: 30; background: var(--pass-mid); border-right: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 10px; padding: calc(16px + env(safe-area-inset-top, 0px)) 12px calc(14px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
 .sidebar-logo { padding: 2px 10px 6px; text-decoration: none; }
-.sidebar-nav { display: flex; flex-direction: column; gap: 12px; flex: 1; }
-.side-section { display: flex; flex-direction: column; gap: 2px; }
-.side-title { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 4px 10px; }
-.side-link { display: flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 10px; text-decoration: none; color: var(--ink); font-weight: 600; font-size: 15px; }
-.side-link:hover { background: rgb(183 158 129 / 16%); }
+.sidebar-nav { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.side-section { display: flex; flex-direction: column; gap: 2px; padding-bottom: 8px; }
+.side-section + .side-section { border-top: 1px solid var(--line); padding-top: 10px; }
+/* Section headings read as headings: bigger, dark, with their icon; the
+   section holding the current page is marked. */
+.side-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; letter-spacing: 0.02em; color: var(--ink); padding: 4px 10px 6px; }
+.side-title .side-icon { font-size: 17px; width: 22px; text-align: center; }
+.side-section.here .side-title::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #b79e81; margin-left: auto; }
+.side-link { position: relative; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px 0 40px; border-radius: 10px; text-decoration: none; color: var(--ink-soft, var(--ink));
+  font-weight: 600; font-size: 15px; transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease; }
+.side-link.top { padding-left: 10px; font-weight: 800; color: var(--ink); }
+.side-link.top .side-icon { font-size: 17px; width: 22px; text-align: center; }
+.side-link:hover { background: rgb(183 158 129 / 18%); color: var(--ink); }
+.side-link:active { transform: scale(0.97); }
+.side-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .side-link.on { background: var(--ink); color: var(--pass-mid); }
+.side-link.on::before { content: ""; position: absolute; left: 22px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--pass-mid); }
+.side-link.top.on::before { display: none; }
+.side-link.going { background: rgb(183 158 129 / 30%); }
+/* Pages fade into each other instead of flashing white (Chrome, Safari 18.2+). */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.18s; }
+.sidebar { view-transition-name: side-menu; }
+@media (prefers-reduced-motion: reduce) {
+  .side-link { transition: none; }
+  .side-link:active { transform: none; }
+  @view-transition { navigation: none; }
+}
 .sidebar-foot { border-top: 1px solid var(--line); padding: 10px 10px 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .sidebar-foot .who { white-space: normal; }
 .topbar { display: none; }
