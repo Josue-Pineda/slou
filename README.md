@@ -5,7 +5,7 @@ Cada 8 smoothies, uno gratis. Las clientas se registran con nombre, apellido, te
 - **App:** React (Vite), servida como Static Assets de Cloudflare.
 - **API:** Worker con Hono en `/api/*` (`worker/`).
 - **Base de datos:** Cloudflare D1 (SQLite), esquema en `migrations/`.
-- **Diseño y porqués:** ver `diseno.md` en el proyecto del Executive Assistant.
+- **Diseño y porqués:** ver `~/Documents/Slou/diseno.md`.
 
 ## Correr local
 
