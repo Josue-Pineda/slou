@@ -994,6 +994,34 @@ await admin("PATCH", `/admin/invoices/${iv.body.id}`, { paidOn: fu_fd(0), uuid: 
 await admin("POST", `/admin/invoices/${iv2.body.id}/void`);
 const inv_list = (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.invoices;
 check("the month lists them: paid with its folio, the cancelled one marked", inv_list.find((i) => i.id === iv.body.id)?.paidOn === fu_fd(0) && inv_list.find((i) => i.id === iv.body.id).uuid === "ABC-123" && inv_list.find((i) => i.id === iv2.body.id)?.voidedAt, inv_list);
+// Facturas v2: customers with their SAT data, cash-basis taxes, collection into Ingresos.
+const iv_next = (() => { const [y, m] = inv_month.split("-").map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; })();
+const iv_m0 = (await admin("GET", `/admin/invoices?month=${inv_month}`)).body;
+const iv_kol = iv_m0.customers?.find((k) => k.id === "txc-koltin");
+check("Koltin is a customer that withholds ISR but not VAT, with its SAT data", iv_kol?.kind === "moral" && iv_kol.retainsVat === 0 && iv_kol.rfc === "AGE180417PU1" && iv_kol.regime === "601" && iv_m0.issuer?.regime === "626", iv_m0.customers);
+const iv5 = await admin("POST", "/admin/invoices", { customerId: "txc-koltin", issuedOn: fu_fd(0), period: inv_month, concept: "SLOU-Prueba", subtotalCents: 2_550_000 });
+check("an invoice from a customer takes its withholdings: Koltin October is 29,261.25", iv5.body?.total === 2_926_125 && iv5.body.isrRet === 31_875 && iv5.body.vatRet === 0, iv5.body);
+await admin("PATCH", `/admin/invoices/${iv5.body.id}`, { uuid: "kol-uuid-1" });
+check("a stamped invoice cannot change its amount", (await admin("PATCH", `/admin/invoices/${iv5.body.id}`, { subtotalCents: 100 })).body?.error === "already_stamped");
+const iv_before = (await admin("GET", `/admin/invoices?month=${iv_next}`)).body.taxes;
+await admin("PATCH", `/admin/invoices/${iv5.body.id}`, { paidOn: `${iv_next}-03`, createIncome: true });
+const iv_m1 = (await admin("GET", `/admin/invoices?month=${iv_next}`)).body;
+check("collected next month, it counts in next month's taxes (cash basis)", iv_m1.taxes.subtotal - iv_before.subtotal === 2_550_000 && iv_m1.taxes.isrRet - iv_before.isrRet === 31_875 && iv_m1.taxes.deadline === `${(() => { const [y, m] = iv_next.split("-").map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; })()}-17`, iv_m1.taxes);
+check("and shows in that month's list", iv_m1.invoices.some((i) => i.id === iv5.body.id && i.incomeEntryId), iv_m1.invoices.map((i) => i.id));
+const iv_inc = (await admin("GET", `/admin/finance/income?month=${inv_month}`)).body.entries;
+check("collecting it put the deposit in Ingresos, in the invoice's month", iv_inc.some((e) => e.sourceId === "src-koltin" && e.amountCents === 2_926_125 && e.receivedOn === `${iv_next}-03`), iv_inc);
+const iv_m0b = (await admin("GET", `/admin/invoices?month=${inv_month}`)).body;
+check("a month's taxes only count what was collected in it", iv_m0b.taxes.subtotal === iv_m0.taxes.subtotal, { before: iv_m0.taxes, after: iv_m0b.taxes });
+const iv_exp = await admin("POST", "/admin/finance/expenses", { category: "Insumos smoothies", concept: `Factura ${run}`, period: iv_next, spentOn: `${iv_next}-04`, amountCents: 116_000, paidFrom: "SLOU", vatCents: 16_000 });
+const iv_m1b = (await admin("GET", `/admin/invoices?month=${iv_next}`)).body.taxes;
+check("VAT on an invoiced expense is credited in the month it was paid", iv_exp.status === 200 && iv_m1b.vatCredit - iv_m1.taxes.vatCredit === 16_000, iv_m1b);
+await admin("POST", `/admin/finance/expenses/${iv_exp.body.id}/vat`, { vatCents: null });
+check("and can be taken back", (await admin("GET", `/admin/invoices?month=${iv_next}`)).body.taxes.vatCredit === iv_m1.taxes.vatCredit);
+check("a customer with a bad RFC is refused", (await admin("POST", "/admin/invoices/customers", { name: "X", rfc: "NOPE", kind: "moral" })).body?.error === "invalid_rfc");
+const iv_c = await admin("POST", "/admin/invoices/customers", { name: `Cliente ${run}`, rfc: "ABC010101AB1", kind: "moral", retainsVat: true, regime: "601", zip: "06700", cfdiUse: "G03" });
+const iv6 = await admin("POST", "/admin/invoices", { customerId: iv_c.body.id, issuedOn: fu_fd(0), period: inv_month, subtotalCents: 100_000 });
+check("a new customer that withholds VAT gets both withholdings", iv6.body?.vatRet === 10_667 && iv6.body.isrRet === 1_250, iv6.body);
+check("reception cannot edit fiscal customers", (await staff("POST", "/admin/invoices/customers", { name: "X", kind: "general" })).status === 403);
 
 // ---------- Public website ----------
 const st_pk = await staff("POST", "/staff/catalog", { name: `Sitio ${run}`, category: "other", priceCents: 33500, package: { credits: 1, days: 30 } });

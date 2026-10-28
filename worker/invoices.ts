@@ -2,17 +2,37 @@ import type { Context, Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { now } from "./db";
-import { isMonth } from "./finance";
-import { invoiceMath, ratesFor, type InvoiceKind } from "./tax";
-import { isDate, localToday } from "./util";
+import { isMonth, shiftMonth } from "./finance";
+import { invoiceMath, monthTaxes, ratesFor, type InvoiceKind } from "./tax";
+import { isDate, localToday, tz } from "./util";
 
 // Finanzas → Facturas (invoices the studio issued, with their taxes) and
 // Finanzas → Plataformas (visits per platform against what each one paid).
 
 type Ctx = Context<AppEnv>;
-const bad = (c: Ctx, error: string, status: 400 | 404 = 400) => c.json({ error }, status);
+const bad = (c: Ctx, error: string, status: 400 | 404 | 409 = 400) => c.json({ error }, status);
 const monthOf = (c: Ctx) => { const m = c.req.query("month"); return isMonth(m) ? m : localToday(c.env).slice(0, 7); };
 const RFC = /^[A-ZÑ&]{3,4}\d{6}[A-Z\d]{3}$/;
+const CODE = /^[A-Z\d]{2,8}$/;   // SAT catalog keys: régimen, uso CFDI, clave de unidad...
+const ZIP = /^\d{5}$/;
+export const GLOBAL_CUSTOMER = "txc-publico";
+const RESICO_YEAR_LIMIT = 350_000_000;   // LISR 113-E: 3.5 million a year
+const validAmount = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) <= 100_000_000;
+const cleanUuid = (v: unknown) => (typeof v === "string" ? v.trim().toUpperCase().slice(0, 36) : "") || null;
+const opt = (v: unknown, re: RegExp) => (typeof v === "string" && v.trim() ? (re.test(v.trim().toUpperCase()) ? v.trim().toUpperCase() : undefined) : null);
+
+function customerInput(b: Record<string, unknown>) {
+  const name = typeof b.name === "string" ? b.name.trim().toUpperCase().slice(0, 120) : "";
+  if (!name) return { error: "invalid_name" } as const;
+  const rfc = opt(b.rfc, RFC);
+  if (rfc === undefined) return { error: "invalid_rfc" } as const;
+  if (b.kind !== "moral" && b.kind !== "general") return { error: "invalid_kind" } as const;
+  const [regime, cfdiUse, productKey, unitKey, zip] = [opt(b.regime, CODE), opt(b.cfdiUse, CODE), opt(b.productKey, CODE), opt(b.unitKey, CODE), opt(b.zip, ZIP)];
+  if ([regime, cfdiUse, productKey, unitKey, zip].includes(undefined)) return { error: "invalid_code" } as const;
+  const concept = typeof b.concept === "string" ? b.concept.trim().slice(0, 200) || null : null;
+  const sourceId = typeof b.sourceId === "string" && b.sourceId ? b.sourceId : null;
+  return { name, rfc, kind: b.kind, retainsVat: b.kind === "moral" && b.retainsVat ? 1 : 0, regime, zip, cfdiUse, productKey, unitKey, concept, sourceId };
+}
 
 // The platforms a visit can come through, and the income source each one pays into.
 const PLATFORM_NAMES: Record<string, string> = { fitpass: "Fitpass", totalpass: "TotalPass", wellhub: "Wellhub", classpass: "ClassPass", koltin: "Koltin" };
@@ -20,21 +40,90 @@ const PLATFORM_NAMES: Record<string, string> = { fitpass: "Fitpass", totalpass: 
 export function registerInvoiceRoutes(app: Hono<AppEnv>) {
   const admin = requireRole("admin");
 
+  // The month as the SAT sees it (RESICO, cash basis): ISR and VAT are paid on
+  // invoices collected in the month (LISR 113-E, LIVA 1o.-B and 5-D), so the
+  // list shows the month's invoices plus whatever is still open from before.
   app.get("/admin/invoices", admin, async (c) => {
     const month = monthOf(c);
-    const { results } = await c.env.DB.prepare(
-      `SELECT i.id, i.issued_on AS issuedOn, i.period, i.customer, i.rfc, i.kind, i.source_id AS sourceId, s.name AS source, i.concept,
-              i.subtotal_cents AS subtotalCents, i.vat_ppm AS vatPpm, i.isr_ret_ppm AS isrRetPpm, i.vat_ret_ppm AS vatRetPpm,
-              i.uuid, i.paid_on AS paidOn, i.note, i.voided_at AS voidedAt
-       FROM invoices i LEFT JOIN income_sources s ON s.id = i.source_id
-       WHERE i.period = ? ORDER BY i.issued_on, i.created_at`,
-    ).bind(month).all();
-    return c.json({ month, invoices: results });
+    const db = c.env.DB;
+    const off = tz(c.env);
+    const year = month.slice(0, 4);
+    const [list, customers, issuer, collected, credit, ytd, counter, globals, openIncome] = await db.batch([
+      db.prepare(
+        `SELECT i.id, i.issued_on AS issuedOn, i.period, i.customer, i.rfc, i.kind, i.customer_id AS customerId, i.source_id AS sourceId, s.name AS source, i.concept,
+                i.subtotal_cents AS subtotalCents, i.vat_ppm AS vatPpm, i.isr_ret_ppm AS isrRetPpm, i.vat_ret_ppm AS vatRetPpm,
+                i.uuid, i.paid_on AS paidOn, i.income_entry_id AS incomeEntryId, i.note, i.voided_at AS voidedAt
+         FROM invoices i LEFT JOIN income_sources s ON s.id = i.source_id
+         WHERE i.period = ?1 OR substr(i.paid_on, 1, 7) = ?1 OR (i.paid_on IS NULL AND i.voided_at IS NULL AND i.period < ?1)
+         ORDER BY i.period, i.issued_on, i.created_at`,
+      ).bind(month),
+      db.prepare(
+        `SELECT id, name, rfc, kind, retains_vat AS retainsVat, regime, zip, cfdi_use AS cfdiUse, product_key AS productKey, unit_key AS unitKey,
+                concept, source_id AS sourceId, active FROM tax_customers ORDER BY active DESC, kind DESC, name`,
+      ),
+      db.prepare("SELECT value FROM studio_settings WHERE key = 'tax_issuer'"),
+      db.prepare(
+        `SELECT subtotal_cents AS subtotalCents, vat_ppm AS vatPpm, isr_ret_ppm AS isrRetPpm, vat_ret_ppm AS vatRetPpm
+         FROM invoices WHERE voided_at IS NULL AND substr(paid_on, 1, 7) = ?`,
+      ).bind(month),
+      // Creditable VAT: what the studio paid this month on its own invoiced expenses.
+      db.prepare(
+        `SELECT COALESCE(SUM(vat_cents), 0) AS cents, COUNT(vat_cents) AS n FROM expenses
+         WHERE voided_at IS NULL AND vat_cents IS NOT NULL AND COALESCE(substr(spent_on, 1, 7), period) = ?`,
+      ).bind(month),
+      db.prepare(
+        `SELECT COALESCE(SUM(subtotal_cents), 0) AS cents FROM invoices
+         WHERE voided_at IS NULL AND substr(paid_on, 1, 4) = ? AND substr(paid_on, 1, 7) <= ?`,
+      ).bind(year, month),
+      db.prepare(
+        `SELECT COALESCE(SUM(total_cents), 0) AS cents, COUNT(*) AS n FROM sales
+         WHERE voided_at IS NULL AND total_cents > 0 AND strftime('%Y-%m', created_at, '${off}') = ?`,
+      ).bind(month),
+      db.prepare(
+        `SELECT subtotal_cents AS subtotalCents, vat_ppm AS vatPpm FROM invoices
+         WHERE voided_at IS NULL AND customer_id = '${GLOBAL_CUSTOMER}' AND period = ?`,
+      ).bind(month),
+      // Income already recorded that an open invoice can be matched to.
+      db.prepare(
+        `SELECT e.id, e.source_id AS sourceId, e.period, e.received_on AS receivedOn, e.amount_cents AS amountCents
+         FROM income_entries e
+         WHERE e.voided_at IS NULL AND e.period >= ?
+           AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.income_entry_id = e.id AND i.voided_at IS NULL)
+         ORDER BY e.period, e.received_on`,
+      ).bind(shiftMonth(month, -3)),
+    ]);
+    type R = { subtotalCents: number; vatPpm: number; isrRetPpm: number; vatRetPpm: number };
+    const sums = (collected.results as R[]).reduce((t, r) => {
+      const m = invoiceMath(r.subtotalCents, { vat: r.vatPpm, isrRet: r.isrRetPpm, vatRet: r.vatRetPpm });
+      return { subtotal: t.subtotal + m.subtotal, vat: t.vat + m.vat, isrRet: t.isrRet + m.isrRet, vatRet: t.vatRet + m.vatRet, count: t.count + 1 };
+    }, { subtotal: 0, vat: 0, isrRet: 0, vatRet: 0, count: 0 });
+    const cr = credit.results[0] as { cents: number; n: number };
+    // The bracket is picked by the month's collected income without VAT (LISR 113-E).
+    const taxes = monthTaxes({ ...sums, vatCredit: cr.cents });
+    const ct = counter.results[0] as { cents: number; n: number };
+    const globalCents = (globals.results as { subtotalCents: number; vatPpm: number }[]).reduce((t, g) => t + g.subtotalCents + Math.round((g.subtotalCents * g.vatPpm) / 1_000_000), 0);
+    const iss = issuer.results[0] as { value: string } | undefined;
+    return c.json({
+      month,
+      invoices: list.results,
+      customers: customers.results,
+      issuer: iss ? JSON.parse(iss.value) : null,
+      taxes: { ...sums, ...taxes, vatCredit: cr.cents, vatCreditCount: cr.n, deadline: `${shiftMonth(month, 1)}-17` },
+      year: { collectedCents: (ytd.results[0] as { cents: number }).cents, limitCents: RESICO_YEAR_LIMIT },
+      counter: { salesCents: ct.cents, sales: ct.n, globalCents },
+      openIncome: openIncome.results,
+    });
   });
 
   app.post("/admin/invoices", admin, async (c) => {
-    const b = await c.req.json<{ issuedOn?: string; period?: string; customer?: string; rfc?: string | null; kind?: InvoiceKind; sourceId?: string | null;
+    const b = await c.req.json<{ issuedOn?: string; period?: string; customerId?: string | null; customer?: string; rfc?: string | null; kind?: InvoiceKind; sourceId?: string | null;
       concept?: string; subtotalCents?: number; retainsVat?: boolean; uuid?: string | null; paidOn?: string | null; note?: string }>();
+    if (b.customerId) {
+      const t = await c.env.DB.prepare("SELECT name, rfc, kind, retains_vat AS retainsVat, source_id AS sourceId FROM tax_customers WHERE id = ?").bind(b.customerId)
+        .first<{ name: string; rfc: string | null; kind: InvoiceKind; retainsVat: number; sourceId: string | null }>();
+      if (!t) return bad(c, "customer_not_found", 404);
+      Object.assign(b, { customer: t.name, rfc: t.rfc, kind: t.kind, sourceId: b.sourceId ?? t.sourceId, retainsVat: b.retainsVat ?? !!t.retainsVat });
+    }
     if (!isDate(b.issuedOn)) return bad(c, "invalid_date");
     if (!isMonth(b.period)) return bad(c, "invalid_period");
     const customer = (b.customer ?? "").trim().slice(0, 120);
@@ -42,28 +131,68 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
     const rfc = (b.rfc ?? "").trim().toUpperCase() || null;
     if (rfc && !RFC.test(rfc)) return bad(c, "invalid_rfc");
     if (b.kind !== "moral" && b.kind !== "general") return bad(c, "invalid_kind");
-    if (!Number.isInteger(b.subtotalCents) || b.subtotalCents! <= 0 || b.subtotalCents! > 100_000_000) return bad(c, "invalid_amount");
+    if (!validAmount(b.subtotalCents)) return bad(c, "invalid_amount");
     if (b.paidOn && !isDate(b.paidOn)) return bad(c, "invalid_date");
     if (b.sourceId && !(await c.env.DB.prepare("SELECT 1 FROM income_sources WHERE id = ?").bind(b.sourceId).first())) return bad(c, "source_not_found", 404);
     const id = crypto.randomUUID();
     const rates = ratesFor(b.kind, b.retainsVat !== false);
     await c.env.DB.prepare(
-      `INSERT INTO invoices (id, issued_on, period, customer, rfc, kind, source_id, concept, subtotal_cents, vat_ppm, isr_ret_ppm, vat_ret_ppm, uuid, paid_on, note, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, b.issuedOn, b.period, customer, rfc, b.kind, b.sourceId || null, (b.concept ?? "").trim().slice(0, 200) || null, b.subtotalCents,
+      `INSERT INTO invoices (id, issued_on, period, customer, rfc, kind, customer_id, source_id, concept, subtotal_cents, vat_ppm, isr_ret_ppm, vat_ret_ppm, uuid, paid_on, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, b.issuedOn, b.period, customer, rfc, b.kind, b.customerId || null, b.sourceId || null, (b.concept ?? "").trim().slice(0, 200) || null, b.subtotalCents,
       rates.vat, rates.isrRet, rates.vatRet,
-      (b.uuid ?? "").trim().toUpperCase().slice(0, 36) || null, b.paidOn || null, (b.note ?? "").trim().slice(0, 200) || null, c.get("user").id, now()).run();
+      cleanUuid(b.uuid), b.paidOn || null, (b.note ?? "").trim().slice(0, 200) || null, c.get("user").id, now()).run();
     return c.json({ id, ...invoiceMath(b.subtotalCents!, rates) });
   });
 
-  // Paid, or its folio fiscal once stamped.
+  // Edit an invoice: its folio fiscal once stamped, when it was collected (and
+  // into which income entry), or, while still unstamped, its date, concept and amount.
   app.patch("/admin/invoices/:id", admin, async (c) => {
-    const b = await c.req.json<{ paidOn?: string | null; uuid?: string | null }>();
+    const b = await c.req.json<{ paidOn?: string | null; uuid?: string | null; issuedOn?: string; concept?: string | null; subtotalCents?: number;
+      retainsVat?: boolean; incomeEntryId?: string | null; createIncome?: boolean }>();
+    const db = c.env.DB;
+    const inv = await db.prepare(
+      `SELECT id, period, kind, source_id AS sourceId, concept, subtotal_cents AS subtotalCents, vat_ppm AS vatPpm, isr_ret_ppm AS isrRetPpm, vat_ret_ppm AS vatRetPpm, uuid
+       FROM invoices WHERE id = ? AND voided_at IS NULL`,
+    ).bind(c.req.param("id")).first<{ id: string; period: string; kind: InvoiceKind; sourceId: string | null; concept: string | null; subtotalCents: number; vatPpm: number; isrRetPpm: number; vatRetPpm: number; uuid: string | null }>();
+    if (!inv) return bad(c, "not_found", 404);
     if (b.paidOn && !isDate(b.paidOn)) return bad(c, "invalid_date");
-    const res = await c.env.DB.prepare(
-      `UPDATE invoices SET paid_on = CASE WHEN ?1 THEN ?2 ELSE paid_on END, uuid = CASE WHEN ?3 THEN ?4 ELSE uuid END WHERE id = ?5 AND voided_at IS NULL`,
-    ).bind(b.paidOn !== undefined ? 1 : 0, b.paidOn || null, b.uuid !== undefined ? 1 : 0, (b.uuid ?? "").trim().toUpperCase().slice(0, 36) || null, c.req.param("id")).run();
-    return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+    if (b.issuedOn !== undefined && !isDate(b.issuedOn)) return bad(c, "invalid_date");
+    if (b.subtotalCents !== undefined && !validAmount(b.subtotalCents)) return bad(c, "invalid_amount");
+    const reshape = b.subtotalCents !== undefined || b.retainsVat !== undefined;
+    if (reshape && inv.uuid && b.uuid === undefined) return bad(c, "already_stamped", 409);
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    const set = (col: string, v: unknown) => { sets.push(`${col} = ?`); vals.push(v); };
+    if (b.uuid !== undefined) set("uuid", cleanUuid(b.uuid));
+    if (b.issuedOn !== undefined) set("issued_on", b.issuedOn);
+    if (b.concept !== undefined) set("concept", (b.concept ?? "").trim().slice(0, 200) || null);
+    if (b.subtotalCents !== undefined) set("subtotal_cents", b.subtotalCents);
+    if (b.retainsVat !== undefined) set("vat_ret_ppm", ratesFor(inv.kind, b.retainsVat).vatRet);
+    const stmts = [];
+    if (b.paidOn !== undefined) {
+      set("paid_on", b.paidOn || null);
+      if (!b.paidOn) set("income_entry_id", null);
+      else if (b.incomeEntryId) {
+        const e = await db.prepare("SELECT 1 FROM income_entries WHERE id = ? AND voided_at IS NULL").bind(b.incomeEntryId).first();
+        if (!e) return bad(c, "income_not_found", 404);
+        set("income_entry_id", b.incomeEntryId);
+      } else if (b.createIncome) {
+        // Collected money goes into Ingresos too, as the deposit (total after withholdings).
+        if (!inv.sourceId) return bad(c, "no_source");
+        const sub = b.subtotalCents ?? inv.subtotalCents;
+        const total = invoiceMath(sub, { vat: inv.vatPpm, isrRet: inv.isrRetPpm, vatRet: b.retainsVat === undefined ? inv.vatRetPpm : ratesFor(inv.kind, b.retainsVat).vatRet }).total;
+        const eid = crypto.randomUUID();
+        stmts.push(db.prepare(
+          `INSERT INTO income_entries (id, source_id, period, received_on, amount_cents, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(eid, inv.sourceId, inv.period, b.paidOn, total, `Factura${inv.concept ? ` ${inv.concept}` : ""}`.slice(0, 200), c.get("user").id, now()));
+        set("income_entry_id", eid);
+      }
+    }
+    if (!sets.length) return bad(c, "nothing_to_change");
+    stmts.push(db.prepare(`UPDATE invoices SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, inv.id));
+    await db.batch(stmts);
+    return c.json({ ok: true });
   });
 
   app.post("/admin/invoices/:id/void", admin, async (c) => {
@@ -73,6 +202,40 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
   app.post("/admin/invoices/:id/restore", admin, async (c) => {
     const res = await c.env.DB.prepare("UPDATE invoices SET voided_at = NULL WHERE id = ?").bind(c.req.param("id")).run();
     return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+  });
+
+  // Customers the studio invoices, with what the SAT portal asks for.
+  app.post("/admin/invoices/customers", admin, async (c) => {
+    const v = customerInput(await c.req.json());
+    if ("error" in v) return bad(c, v.error as string);
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare(
+      `INSERT INTO tax_customers (id, name, rfc, kind, retains_vat, regime, zip, cfdi_use, product_key, unit_key, concept, source_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, v.name, v.rfc, v.kind, v.retainsVat, v.regime, v.zip, v.cfdiUse, v.productKey, v.unitKey, v.concept, v.sourceId, now()).run();
+    return c.json({ id });
+  });
+  app.patch("/admin/invoices/customers/:id", admin, async (c) => {
+    const body = await c.req.json<Record<string, unknown>>();
+    const v = customerInput(body);
+    if ("error" in v) return bad(c, v.error as string);
+    const res = await c.env.DB.prepare(
+      `UPDATE tax_customers SET name = ?, rfc = ?, kind = ?, retains_vat = ?, regime = ?, zip = ?, cfdi_use = ?, product_key = ?, unit_key = ?, concept = ?, source_id = ?,
+              active = ? WHERE id = ?`,
+    ).bind(v.name, v.rfc, v.kind, v.retainsVat, v.regime, v.zip, v.cfdiUse, v.productKey, v.unitKey, v.concept, v.sourceId, body.active === false ? 0 : 1, c.req.param("id")).run();
+    return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+  });
+
+  app.put("/admin/invoices/issuer", admin, async (c) => {
+    const b = await c.req.json<{ name?: string; rfc?: string; regime?: string; zip?: string }>();
+    const name = (b.name ?? "").trim().toUpperCase().slice(0, 120);
+    const rfc = (b.rfc ?? "").trim().toUpperCase();
+    if (!name) return bad(c, "invalid_name");
+    if (!RFC.test(rfc)) return bad(c, "invalid_rfc");
+    if (!CODE.test(b.regime ?? "") || !ZIP.test(b.zip ?? "")) return bad(c, "invalid_code");
+    const value = JSON.stringify({ name, rfc, regime: b.regime, zip: b.zip });
+    await c.env.DB.prepare("INSERT INTO studio_settings (key, value) VALUES ('tax_issuer', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").bind(value).run();
+    return c.json({ ok: true });
   });
 
   // Platform check: classes taken through each platform in the month (from the

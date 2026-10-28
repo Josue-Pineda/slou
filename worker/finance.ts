@@ -557,7 +557,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       ).bind(month),
       db.prepare(
         `SELECT id, kind, recurring_id AS recurringId, category, concept, period, spent_on AS spentOn, amount_cents AS amountCents,
-                paid_from AS paidFrom, note, voided_at AS voidedAt
+                paid_from AS paidFrom, note, vat_cents AS vatCents, voided_at AS voidedAt
          FROM expenses WHERE period = ? ORDER BY kind, COALESCE(spent_on, period) DESC, created_at DESC`,
       ).bind(month),
       db.prepare("SELECT DISTINCT category FROM expenses WHERE kind = 'variable' ORDER BY category"),
@@ -573,8 +573,9 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   });
 
   app.post("/admin/finance/expenses", admin, async (c) => {
-    const b = await c.req.json<{ recurringId?: string; category?: string; concept?: string; period?: string; spentOn?: string | null; amountCents?: number; paidFrom?: string; note?: string }>();
+    const b = await c.req.json<{ recurringId?: string; category?: string; concept?: string; period?: string; spentOn?: string | null; amountCents?: number; paidFrom?: string; note?: string; vatCents?: number | null }>();
     if (!isMonth(b.period)) return bad(c, "invalid_period");
+    if (b.vatCents !== undefined && b.vatCents !== null && !isCents(b.vatCents)) return bad(c, "invalid_amount");
     if (b.spentOn && !isDate(b.spentOn)) return bad(c, "invalid_date");
     if (!isCents(b.amountCents, 1)) return bad(c, "invalid_amount");
     const paidFrom = text(b.paidFrom, 40);
@@ -591,10 +592,10 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (!concept) return bad(c, "invalid_concept");
     const id = crypto.randomUUID();
     await c.env.DB.prepare(
-      `INSERT INTO expenses (id, kind, recurring_id, category, concept, period, spent_on, amount_cents, paid_from, note, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO expenses (id, kind, recurring_id, category, concept, period, spent_on, amount_cents, paid_from, note, vat_cents, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(id, kind, recurringId, category, concept, b.period, b.spentOn || null, b.amountCents, paidFrom, optText(b.note, 200), c.get("user").id, now())
+      .bind(id, kind, recurringId, category, concept, b.period, b.spentOn || null, b.amountCents, paidFrom, optText(b.note, 200), b.vatCents ?? null, c.get("user").id, now())
       .run();
     return c.json({ id });
   });
@@ -649,6 +650,15 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const date = b.date ?? localToday(c.env);
     if (!isDate(date)) return bad(c, "invalid_date");
     const res = await c.env.DB.prepare("UPDATE expenses SET spent_on = ? WHERE id = ? AND voided_at IS NULL").bind(date, c.req.param("id")).run();
+    if (!res.meta.changes) return bad(c, "not_found", 404);
+    return c.json({ ok: true });
+  });
+
+  // The VAT on the expense's own invoice (creditable in Facturas); null = no invoice.
+  app.post("/admin/finance/expenses/:id/vat", admin, async (c) => {
+    const b = await c.req.json<{ vatCents?: number | null }>();
+    if (b.vatCents !== null && !isCents(b.vatCents)) return bad(c, "invalid_amount");
+    const res = await c.env.DB.prepare("UPDATE expenses SET vat_cents = ? WHERE id = ? AND voided_at IS NULL").bind(b.vatCents, c.req.param("id")).run();
     if (!res.meta.changes) return bad(c, "not_found", 404);
     return c.json({ ok: true });
   });
