@@ -51,6 +51,13 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(Platform.label(via: "courtesy", platform: "classpass"), "ClassPass")
         XCTAssertEqual(Platform.label(via: "courtesy", platform: nil), "Cortesía")
     }
+
+    func testGoogleTokenResponse() {
+        // The shape Google's token endpoint returns: numbers next to strings.
+        let body = #"{"access_token":"ya29.x","expires_in":3599,"scope":"openid email profile","token_type":"Bearer","id_token":"eyJ.abc.def"}"#
+        XCTAssertEqual(GoogleSignIn.idToken(from: Data(body.utf8)), "eyJ.abc.def")
+        XCTAssertNil(GoogleSignIn.idToken(from: Data(#"{"error":"invalid_grant"}"#.utf8)))
+    }
 }
 
 final class AgendaSeatsTests: XCTestCase {

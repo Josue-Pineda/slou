@@ -62,10 +62,15 @@ final class GoogleSignIn: NSObject, ASWebAuthenticationPresentationContextProvid
         ]
         request.httpBody = form.percentEncodedQuery?.data(using: .utf8)
         let (data, _) = try await URLSession.shared.data(for: request)
-        guard let token = (try? JSONDecoder().decode([String: String?].self, from: data))?["id_token"] ?? nil else {
-            throw APIError(status: 0, code: "google_failed")
-        }
+        guard let token = Self.idToken(from: data) else { throw APIError(status: 0, code: "google_failed") }
         return token
+    }
+
+    /// The token endpoint answers with numbers too ("expires_in": 3599), so only
+    /// the one field is decoded, never the whole body as strings.
+    nonisolated static func idToken(from data: Data) -> String? {
+        struct TokenResponse: Decodable { let id_token: String? }
+        return (try? JSONDecoder().decode(TokenResponse.self, from: data))?.id_token
     }
 
     private static func base64url(_ d: Data) -> String {
