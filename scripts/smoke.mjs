@@ -950,6 +950,27 @@ await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [{ ...fb
 const fb_prof = (await staff("GET", `/staff/customers/${fb_rA.userId}/profile`)).body;
 check("checked in here and reported by Fitune: one class used, one visit", fb_prof.packages.find((p) => p.name === "8 Clases")?.used === 1 && fb_prof.visits.filter((v) => v.date === fb_day).length === 1, fb_prof);
 
+
+// ---------- Live bookings from Fitune (Chrome extension) ----------
+const lv_post = (body, token = "dev-fitune-token") => fetch(`${BASE}/api/fitune/live`, { method: "POST", headers: { "Content-Type": "application/json", Origin: "chrome-extension://slou", Authorization: `Bearer ${token}` }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+const lv_day = fu_fd(-3);
+await staff("POST", "/staff/classes/extra", { date: lv_day, time: "20:00", teacherId: bkTeacher.id });
+const lv_rows = [
+  { email: `lv-a-${run}@slou.test`, name: `Vivo A${run}`, classDate: lv_day, classTime: "20:00", className: "Pulse", status: "booked", payment: "fitpass" },
+  { fituneUserId: 900000 + Number(phoneSeed.slice(-5)), name: "", classDate: lv_day, classTime: "20:00", className: "Pulse", status: "booked", payment: "wellhub" },
+];
+const lv_scanned = [`${lv_day} 20:00`];
+check("the extension needs the token", (await lv_post({ rows: lv_rows, scanned: lv_scanned }, "wrong")).status === 401);
+const lv_1 = await lv_post({ rows: lv_rows, scanned: lv_scanned });
+const lv_roster = async () => (await staff("GET", `/staff/bookings/roster?date=${lv_day}&time=20:00`)).body?.bookings ?? [];
+const lv_r1 = await lv_roster();
+check("live Fitune bookings land in the class, someone without email as 'Persona Fitune'",
+  lv_1.status === 200 && lv_r1.length === 2 && lv_r1.some((b) => b.name === `Vivo A${run}` && b.via === "fitpass") && lv_r1.some((b) => /Persona Fitune/.test(b.name) && b.via === "wellhub"), { lv_1: lv_1.body, lv_r1 });
+const lv_2 = await lv_post({ rows: [lv_rows[0]], scanned: lv_scanned });
+const lv_r2 = await lv_roster();
+check("a booking gone from Fitune is cancelled here", lv_2.body?.cancelled === 1 && lv_r2.length === 1 && lv_r2[0].name === `Vivo A${run}`, { lv_2: lv_2.body, lv_r2 });
+const lv_status = (await staff("GET", "/staff/fitune/live")).body;
+check("reception sees when Fitune last synced", typeof lv_status?.at === "string" && lv_status.classes === 1, lv_status);
 // ---------- Platform check ----------
 check("reception cannot see the platform check", (await staff("GET", "/admin/finance/platforms")).status === 403);
 const pl_month = fu_fd(2).slice(0, 7);

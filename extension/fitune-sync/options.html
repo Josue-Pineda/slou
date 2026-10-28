@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Slou ← Fitune</title>
+<style>
+  body { font: 14px/1.4 -apple-system, system-ui, sans-serif; margin: 16px; width: 340px; color: #222; }
+  h1 { font-size: 16px; margin: 0 0 12px; }
+  label { display: block; margin: 10px 0 4px; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #ccc; border-radius: 6px; }
+  button { margin-top: 12px; padding: 7px 12px; border: 0; border-radius: 6px; background: #222; color: #fff; cursor: pointer; }
+  button.secondary { background: #eee; color: #222; }
+  #status { margin-top: 14px; padding: 8px; border-radius: 6px; background: #f4f4f4; white-space: pre-wrap; }
+  #status.bad { background: #fdecea; color: #b3261e; }
+  small { color: #666; }
+</style>
+</head>
+<body>
+  <h1>Slou ← Fitune</h1>
+  <small>Cada 10 minutos lee las reservas de Fitune (con la sesión del estudio en admin.fitune.io) y las manda a Slou.</small>
+  <label for="token">Token de Slou</label>
+  <input id="token" type="password" autocomplete="off">
+  <label for="base">Dirección de Slou</label>
+  <input id="base" placeholder="https://slou-loyalty.slou-loyalty.workers.dev">
+  <button id="save">Guardar</button>
+  <button id="now" class="secondary">Sincronizar ahora</button>
+  <div id="status">Sin sincronizar todavía.</div>
+  <script src="options.js"></script>
+</body>
+</html>

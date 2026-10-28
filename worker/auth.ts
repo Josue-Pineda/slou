@@ -90,7 +90,8 @@ export function requireRole(min: Role): MiddlewareHandler<AppEnv> {
 export const sameOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
   // Google's redirect sign-in posts from accounts.google.com; it carries its own
   // double-submit CSRF token instead (checked in the route).
-  if (c.req.method !== "GET" && c.req.method !== "HEAD" && !c.req.path.endsWith("/auth/google/redirect")) {
+  // The Fitune extension posts from chrome-extension://; it uses a bearer token, never cookies.
+  if (c.req.method !== "GET" && c.req.method !== "HEAD" && !c.req.path.endsWith("/auth/google/redirect") && !c.req.path.endsWith("/fitune/live")) {
     const origin = c.req.header("Origin");
     if (!origin || origin !== new URL(c.req.url).origin) return c.json({ error: "bad_origin" }, 403);
   }

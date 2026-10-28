@@ -44,6 +44,8 @@ export interface Env {
   // the Services ID the web button uses; its return URL is <site>/api/auth/apple/redirect.
   APPLE_CLIENT_IDS?: string;
   APPLE_WEB_CLIENT_ID?: string;
+  // Live bookings from Fitune: the bearer token the studio's Chrome extension sends (secret).
+  FITUNE_SYNC_TOKEN?: string;
 }
 
 export type Role = "customer" | "staff" | "admin";

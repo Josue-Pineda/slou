@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Slou ← Fitune",
+  "version": "1.0.0",
+  "description": "Trae las reservas de Fitune a Slou cada 10 minutos, con la sesión del estudio en Fitune.",
+  "permissions": ["alarms", "storage", "tabs"],
+  "host_permissions": [
+    "https://admin.fitune.io/*",
+    "https://slou-loyalty.slou-loyalty.workers.dev/*",
+    "http://localhost:5173/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://admin.fitune.io/*"], "js": ["hook.js"], "world": "MAIN", "run_at": "document_idle" },
+    { "matches": ["https://admin.fitune.io/*"], "js": ["bridge.js"], "run_at": "document_idle" }
+  ],
+  "action": { "default_title": "Slou ← Fitune", "default_popup": "options.html" },
+  "options_page": "options.html"
+}

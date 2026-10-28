@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
-import type { AppEnv, Env } from "./env";
+import type { AppEnv, Env, SessionUser } from "./env";
 import { requireRole } from "./auth";
-import { now, randomToken } from "./db";
+import { now, randomToken, sha256 } from "./db";
 import { syncFituneBookings, type FituneBooking } from "./bookings";
 import { localToday, normalizeTime } from "./util";
 import { normalizeEmail, normalizePhone } from "./validate";
@@ -456,6 +456,59 @@ export function registerMessageRoutes(app: Hono<AppEnv>) {
     if (!Array.isArray(b.rows) || !b.rows.length) return bad(c, "empty_import");
     if (b.rows.length > MAX_ROWS) return bad(c, "import_too_large");
     return c.json(await importFitune(c, b.kind, b.rows, b.commit === true));
+  });
+
+  // ---------- Live bookings from Fitune ----------
+  // Fitune has no API and its admin sits behind a bot check, so the server cannot
+  // read it. A Chrome extension on the studio's computer, signed in to Fitune's
+  // admin, posts every class's bookings here every few minutes as attendance rows:
+  // they go through the same import as the CSV report, with the same keys, so the
+  // report later only confirms them. Classes it read whose Fitune booking is gone
+  // (moved or deleted) are cancelled here too.
+  app.post("/fitune/live", async (c) => {
+    const want = c.env.FITUNE_SYNC_TOKEN;
+    const got = (c.req.header("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+    if (!want || !got || (await sha256(got)) !== (await sha256(want))) return c.json({ error: "not_authenticated" }, 401);
+    const b = await c.req.json<{ rows?: unknown[]; scanned?: unknown[] }>().catch(() => ({}) as { rows?: unknown[]; scanned?: unknown[] });
+    if (!Array.isArray(b.rows) || !Array.isArray(b.scanned)) return bad(c, "empty_import");
+    if (b.rows.length > MAX_ROWS) return bad(c, "import_too_large");
+    const admins = c.env.ADMIN_EMAILS.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+    const owner = await c.env.DB.prepare("SELECT id FROM users WHERE lower(email) IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL ORDER BY created_at LIMIT 1")
+      .bind(JSON.stringify(admins)).first<{ id: string }>();
+    if (!owner) return c.json({ error: "no_admin" }, 500);
+    // The import records who brought the rows; only the id is read.
+    c.set("user", { id: owner.id } as SessionUser);
+
+    // Someone Fitune shows without an email (a platform user) still takes a bed:
+    // a generic contact per Fitune account until the report says who she is.
+    const rows = b.rows.map((r) => {
+      const row = { ...(r as Record<string, unknown>) };
+      if (!normalizeEmail(row.email) && typeof row.fituneUserId === "number") {
+        row.email = `fitune-${row.fituneUserId}@sin-correo.invalid`;
+        row.name = (typeof row.name === "string" && row.name.trim()) || "Persona Fitune";
+      }
+      return row;
+    });
+    const result = rows.length ? await importFitune(c, "attendance", rows, true) : { bookings: 0, issues: [] as string[] };
+
+    const scanned = b.scanned.filter((k): k is string => typeof k === "string" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(k));
+    const exts = rows.map((r) => `${normalizeEmail(r.email)}|${r.classDate}T${normalizeTime(r.classTime) ?? ""}`);
+    const gone = scanned.length ? await c.env.DB.prepare(
+      `UPDATE bookings SET status = 'cancelled', bed = NULL, package_id = NULL, updated_at = ?1
+       WHERE source = 'fitune' AND status = 'booked' AND class_date || ' ' || class_time IN (SELECT value FROM json_each(?2))
+         AND external_id NOT IN (SELECT value FROM json_each(?3))`,
+    ).bind(now(), JSON.stringify(scanned), JSON.stringify(exts)).run() : null;
+
+    const status = { at: now(), classes: scanned.length, rows: rows.length, cancelled: gone?.meta.changes ?? 0, result };
+    await c.env.DB.prepare("INSERT INTO studio_settings (key, value) VALUES ('fitune_live', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+      .bind(JSON.stringify(status)).run();
+    return c.json(status);
+  });
+
+  // When the extension last brought Fitune's bookings, for the staff screens.
+  app.get("/staff/fitune/live", staff, async (c) => {
+    const r = await c.env.DB.prepare("SELECT value FROM studio_settings WHERE key = 'fitune_live'").first<{ value: string }>();
+    return c.json(r ? JSON.parse(r.value) : { at: null });
   });
 
   // Cloud API delivery receipts (option B). Meta calls this once the webhook is set up.

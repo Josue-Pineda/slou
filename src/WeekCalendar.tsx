@@ -52,12 +52,15 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void 
   const [week, setWeek] = useState<Agenda | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ date: string; time: string } | null>(null);
+  const [live, setLive] = useState<{ at: string | null } | null>(null);
 
   const load = useCallback(() => {
     setError(null);
     api<Agenda>(`/staff/bookings/agenda?from=${from}&to=${shiftDay(from, 6)}`).then(setWeek).catch((e) => setError(errorText(e)));
   }, [from]);
   useEffect(load, [load]);
+  // When the Chrome extension last brought Fitune's bookings (see extension/fitune-sync).
+  useEffect(() => { api<{ at: string | null }>("/staff/fitune/live").then(setLive).catch(() => setLive(null)); }, [from]);
 
   const days = Array.from({ length: 7 }, (_, i) => shiftDay(from, i));
   const today = week?.today ?? localToday();
@@ -74,6 +77,7 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void 
           {from !== mondayOf(today) ? <button className="link small" onClick={() => setFrom(mondayOf(today))}>Hoy</button> : null}
         </div>
         {totals && totals.seats ? <p className="muted">{totals.taken} de {totals.seats} lugares reservados</p> : null}
+        {live?.at ? <p className={minutesAgo(live.at) > 30 ? "error small" : "muted small"}>Fitune en vivo: {agoText(live.at)}</p> : null}
       </div>
       <ul className="platform-legend" aria-label="Plataformas">
         {PLATFORMS.map((p) => <li key={p.via}><i style={{ background: p.color }} />{p.label}</li>)}
@@ -131,4 +135,10 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void 
       {open ? <Roster date={open.date} time={open.time} onClose={() => setOpen(null)} onChange={load} /> : null}
     </section>
   );
+}
+
+const minutesAgo = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+function agoText(iso: string) {
+  const m = minutesAgo(iso);
+  return m < 1 ? "al día" : m < 60 ? `hace ${m} min` : m < 48 * 60 ? `hace ${Math.round(m / 60)} h` : "sin datos recientes";
 }

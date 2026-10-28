@@ -1,0 +1,110 @@
+// Runs inside Fitune's admin page (signed in as the studio) and reads classes and
+// their bookings through the page's own GraphQL client: the studio's session never
+// leaves Fitune. bridge.js asks for it; background.js posts the result to Slou.
+// Fitune has no API and its servers sit behind a bot check, so this is the only
+// place the data can be read from.
+(() => {
+  const OFFSET_HOURS = 6; // Mexico City, UTC-6 all year (no DST since 2022)
+  let tools = null;
+
+  // The page's Apollo client (Vue 2 root) and its gql tag, found by shape rather
+  // than by module id, which changes with every Fitune deploy.
+  function findTools() {
+    if (tools) return tools;
+    let vm = null;
+    for (const el of document.querySelectorAll("body *")) if (el.__vue__) { vm = el.__vue__.$root; break; }
+    const client = vm && (vm.$apolloProvider || vm.$options.apolloProvider)?.defaultClient;
+    const chunks = window.webpackChunkfitu_trainers;
+    if (!client || !chunks) return null;
+    let req = null;
+    chunks.push([["slou-fitune-" + Date.now()], {}, (r) => { req = r; }]);
+    if (!req) return null;
+    for (const entry of chunks) {
+      for (const id in entry[1] || {}) {
+        if (!/Unexpected character|graphql-tag/.test(String(entry[1][id]))) continue;
+        const m = req(id);
+        for (const k of Object.keys(m)) {
+          try {
+            if (typeof m[k] === "function" && m[k](["query t { __typename }"])?.kind === "Document") return (tools = { client, gql: m[k] });
+          } catch { /* not the tag */ }
+        }
+      }
+    }
+    return null;
+  }
+
+  const pad = (n) => String(n).padStart(2, "0");
+  // "2026-10-29 13:00:00" (UTC, as Fitune sends it) → studio date and time.
+  function local(startAt) {
+    const d = new Date(new Date(startAt.replace(" ", "T") + "Z").getTime() - OFFSET_HOURS * 3_600_000);
+    return { date: `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`, time: `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` };
+  }
+  // Studio day n days from today, as the UTC instant Fitune filters by.
+  function dayStartUtc(n) {
+    const d = new Date(Date.now() - OFFSET_HOURS * 3_600_000);
+    d.setUTCHours(OFFSET_HOURS, 0, 0, 0);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d;
+  }
+  const fmt = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+  const PLATFORM = /fitpass|wellhub|gympass|total\s*pass|classpass/i;
+
+  async function collect(days) {
+    const t = findTools();
+    if (!t) return { error: "not_ready" };
+    const { client, gql } = t;
+    const SCHEDULES = gql`query slouSchedules($from: DateTime, $to: DateTime, $page: Int, $limit: Int) {
+      branchSchedules(filter: { startAtGteq: $from, startAtLteq: $to, statusIn: [active] }, page: $page, limit: $limit) {
+        collection { id startAt klass { title } } metadata { totalPages } } }`;
+    const BOOKINGS = gql`query slouBookings($id: Int!) {
+      bookings(filter: { branchScheduleIdEq: $id }, page: 1, limit: 60) { collection {
+        id status attendance paymentMethod
+        user { id fullname email partnersCustomer { personalDetails { phoneNumber } } }
+        sourceable { __typename ... on TrainerUserSubscriptionType { providerPlan { name } } } } } }`;
+    const from = fmt(dayStartUtc(0)), to = fmt(new Date(dayStartUtc(days).getTime() - 1000));
+
+    const classes = [];
+    for (let page = 1; page <= 10; page++) {
+      const r = await client.query({ query: SCHEDULES, variables: { from, to, page, limit: 100 }, fetchPolicy: "network-only" });
+      classes.push(...r.data.branchSchedules.collection);
+      if (page >= (r.data.branchSchedules.metadata?.totalPages ?? 1)) break;
+    }
+
+    const rows = [], scanned = [];
+    for (const k of classes) {
+      const { date, time } = local(k.startAt);
+      const started = new Date(k.startAt.replace(" ", "T") + "Z").getTime() <= Date.now();
+      const r = await client.query({ query: BOOKINGS, variables: { id: Number(k.id) }, fetchPolicy: "network-only" });
+      for (const b of r.data.bookings.collection) {
+        const st = String(b.status || "");
+        const status = /cancel/.test(st) ? "cancelled"
+          : st !== "booked" ? null
+          : b.attendance === true ? "attended"
+          : b.attendance === false && started ? "no_show"
+          : "booked";
+        if (!status || !b.user) continue;
+        const plan = b.sourceable?.providerPlan?.name;
+        rows.push({
+          email: b.user.email || undefined,
+          fituneUserId: Number(b.user.id),
+          name: b.user.fullname || "",
+          phone: b.user.partnersCustomer?.personalDetails?.phoneNumber || "",
+          classDate: date, classTime: time, className: k.klass?.title || "",
+          status,
+          payment: plan || (PLATFORM.test(b.paymentMethod || "") ? b.paymentMethod : undefined),
+        });
+      }
+      scanned.push(`${date} ${time}`);
+      await new Promise((ok) => setTimeout(ok, 150)); // gentle on Fitune
+    }
+    return { rows, scanned, classes: classes.length };
+  }
+
+  window.addEventListener("message", async (e) => {
+    if (e.source !== window || e.data?.slouFitune !== "collect") return;
+    let out;
+    try { out = await collect(Math.min(Math.max(Number(e.data.days) || 2, 1), 14)); }
+    catch (err) { out = { error: String(err?.message || err).slice(0, 200) }; }
+    window.postMessage({ slouFitune: "result", id: e.data.id, ...out }, location.origin);
+  });
+})();
