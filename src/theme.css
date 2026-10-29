@@ -337,3 +337,7 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
   .work .hbars li { grid-template-columns: minmax(88px, 38%) minmax(0, 1fr); row-gap: 2px; }
   .work .hbar-value { grid-column: 1 / -1; justify-self: end; white-space: normal; text-align: right; font-size: 13px; }
 }
+/* Section titles sit above their content, never under it: the old -6px bottom margin
+   pulled the next card over the title (Inicio › Clientas). */
+.work .section-title { margin: 4px 0 12px; }
+.work .home-side .section-title { margin-top: 0; }

@@ -13,6 +13,8 @@
 //   word      a word broken across lines ("Adicional" one letter per line)
 //   cut       a border, outline or shadow cut off by a box that clips its content
 //   hidden    content tucked in a scroll inside the page (it looks cut, and is missed)
+//   tight     a title glued to (or under) the box that follows it (a negative margin
+//             pulled the Clientas card over its title)
 //   table     a row or cell that stopped being one (a generic class like .result
 //             made the income statement's last row a flex box)
 //   radius    a filled box rounded off the scale (theme.css: 28, 20, 14 or a pill),
@@ -155,6 +157,24 @@ function auditDocument(win, root = null) {
     if (!visible(box) || !text(lab)) continue;
     const r = box.getBoundingClientRect(), l = lab.getBoundingClientRect();
     if (r.bottom <= l.bottom - 8 && l.height > r.height * 2 && Math.abs((r.left + r.width / 2) - (l.left + l.width / 2)) < 12) add("stacked", lab, "la casilla queda arriba del texto");
+  }
+
+  // tight: a title needs air before what follows; less than 6 px reads as overlapping
+  for (const h of (root ?? doc).querySelectorAll("h1, h2, h3, .section-title")) {
+    const next = h.nextElementSibling;
+    if (!next || !visible(h) || !visible(next) || !text(h)) continue;
+    // Only boxes (a card, a panel): a subtitle right under its title is by design.
+    const ns = win.getComputedStyle(next);
+    const boxed = (ns.backgroundColor !== "rgba(0, 0, 0, 0)" && ns.backgroundColor !== "transparent") || parseFloat(ns.borderTopWidth) > 0;
+    if (!boxed) continue;
+    // Only what sits under the title: a close button or controls beside it are fine.
+    const hr = h.getBoundingClientRect(), nr = next.getBoundingClientRect();
+    if (nr.left >= hr.right - 1 || nr.right <= hr.left + 1) continue;
+    const range = doc.createRange();
+    range.selectNodeContents(h);
+    const bottom = Math.max(...[...range.getClientRects()].map((r) => r.bottom));
+    const gap = next.getBoundingClientRect().top - bottom;
+    if (gap < 6) add("tight", h, `${label(next)} empieza a ${Math.round(gap)}px del título`);
   }
 
   // table: rows and cells laid out as table parts (not hidden on purpose)
