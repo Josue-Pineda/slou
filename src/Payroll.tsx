@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { TeacherTools } from "./Finance";
+import { X } from "lucide-react";
 import { Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 import { clock } from "./time";
 
@@ -11,11 +12,13 @@ import { clock } from "./time";
 // add a teacher, attendance rates); the month view is Nómina → Mes.
 
 type Method = "transfer" | "cash";
-interface Item { time: string | null; people: number | null; cancelled: boolean; payCents: number; client: string | null; recorded: boolean }
+// kind "extra" is money owed that is not a class (a bonus, extra work); custom
+// is a class paid a specific amount instead of the tiers or the flat rate.
+interface Item { id: string | null; kind: "class" | "extra"; time: string | null; people: number | null; cancelled: boolean; payCents: number; custom: boolean; note: string | null; client: string | null; recorded: boolean }
 interface DayCell { date: string; classes: number; cancelled: number; people: number; cents: number; upcoming: number; unrecorded: number; items: Item[] }
 interface Row {
   id: string; name: string; partner: boolean; scheme: string; perClassCents: number | null; days: DayCell[];
-  weekCents: number; paidCents: number; pendingCents: number; earlierCents: number; upcoming: number;
+  weekCents: number; paidCents: number; pendingCents: number; earlierCents: number; creditCents: number; upcoming: number;
   lastMethod: Method; lastPaidFrom: string; owedCents?: number;
 }
 interface Recent { id: string; teacher: string; date: string; amountCents: number; method: Method; paidFrom: string; weekStart: string | null }
@@ -36,6 +39,7 @@ const tierText = (tiers: Board["tiers"]) =>
 // Why a class pays what it pays.
 const why = (r: Row, k: Item) =>
   k.cancelled ? "cancelada"
+  : k.custom ? `${k.people != null ? `${filled(k.people)} · ` : ""}monto especial${k.note ? ` · ${k.note}` : ""}`
   : r.partner ? (k.people != null ? filled(k.people) : "socia")
   : r.scheme === "weekly_fixed" ? (k.payCents ? "sueldo de la semana" : "incluida en el sueldo")
   : r.scheme === "per_class_flat" ? `${k.people != null ? `${filled(k.people)} · ` : ""}tarifa fija`
@@ -64,6 +68,8 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
   const [busy, setBusy] = useState<string | null>(null);
   const [method, setMethod] = useState<Record<string, Method>>({});
   const [other, setOther] = useState<Row | null>(null);
+  const [extra, setExtra] = useState<Row | null>(null);
+  const [edit, setEdit] = useState<{ row: Row; item: Item; date: string } | null>(null);
   const [all, setAll] = useState(false);
   const [sort, setSort] = useState(remembered);
   const [show, setShow] = useState("all");
@@ -78,6 +84,10 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
 
   const methodOf = (r: Row) => method[r.id] ?? r.lastMethod;
   const undo = (ids: string[]) => () => api("/admin/finance/payments/void-batch", { method: "POST", body: { ids } }).then(load).catch((e) => toast(errorText(e), "error"));
+  const voidExtra = (r: Row, k: Item) =>
+    api(`/admin/finance/extras/${k.id}/void`, { method: "POST" })
+      .then(() => { toast(`Monto adicional de ${r.name} anulado`, "ok", { label: "Deshacer", run: () => api(`/admin/finance/extras/${k.id}/restore`, { method: "POST" }).then(load) }); load(); })
+      .catch((e) => toast(errorText(e), "error"));
   const pay = async (rows: { row: Row; cents: number; method: Method; paidFrom: string }[], date?: string) => {
     setBusy(rows.length === 1 ? rows[0].row.id : "all");
     try {
@@ -165,11 +175,19 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
                       <div key={x.date} className={x.date === d.today ? "pay-day today" : "pay-day"}>
                         <div className="pay-day-head"><span>{x.date === d.today ? "Hoy · " : ""}{day(x.date)}</span><strong>{mxn(x.cents)}</strong></div>
                         <ul className="pay-classes">
-                          {x.items.map((k, i) => (
+                          {x.items.map((k, i) => k.kind === "extra" ? (
+                            <li key={i} className="extra">
+                              <span>Adicional</span>
+                              <span className="muted">{k.note}</span>
+                              <span className="pay-cell">{mxn(k.payCents)}<button className="icon-btn tiny" aria-label={`Anular monto adicional de ${r.name}`} onClick={() => voidExtra(r, k)}><X aria-hidden /></button></span>
+                            </li>
+                          ) : (
                             <li key={i} className={k.recorded ? "" : "pending"}>
                               <span>{hour(k.time)}{k.client ? <span className="client-tag on">{k.client}</span> : null}</span>
                               <span className="muted">{k.recorded ? why(r, k) : x.date >= d.today ? "por dar" : "sin registrar"}</span>
-                              <span>{k.recorded ? mxn(k.payCents) : "—"}</span>
+                              {k.recorded && !k.cancelled && k.id
+                                ? <span className="pay-cell"><button className="link amount-edit" aria-label={`Cambiar monto de la clase de ${hour(k.time)}`} onClick={() => setEdit({ row: r, item: k, date: x.date })}>{mxn(k.payCents)}</button></span>
+                                : <span>{k.recorded ? mxn(k.payCents) : "—"}</span>}
                             </li>
                           ))}
                         </ul>
@@ -182,20 +200,24 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
                     <p className="small-note">
                       Semana {mxn(r.weekCents)}{r.paidCents ? ` · pagado ${mxn(r.paidCents)}` : ""} · <strong className={r.pendingCents ? "due-text" : "ok-text"}>{r.pendingCents ? `por pagar ${mxn(r.pendingCents)}` : r.weekCents ? "pagada" : "sin clases"}</strong>
                       {r.earlierCents ? <span className="due-text"> · debe {mxn(r.earlierCents)} de semanas anteriores</span> : null}
+                      {r.creditCents ? <span className="ok-text"> · {mxn(r.creditCents)} a favor (se le pagó de más)</span> : null}
                     </p>
-                    {due(r) > 0 ? (
-                      <div className="pay-actions">
-                        <div className="seg compact" role="radiogroup" aria-label={`Forma de pago para ${r.name}`}>
-                          {(["transfer", "cash"] as const).map((m) => (
-                            <button key={m} role="radio" aria-checked={methodOf(r) === m} className={methodOf(r) === m ? "on" : ""} onClick={() => setMethod({ ...method, [r.id]: m })}>{METHOD[m]}</button>
-                          ))}
-                        </div>
-                        <button className="link small" onClick={() => setOther(r)}>Otro monto</button>
-                        <button className="primary pay-btn" disabled={!!busy} onClick={() => pay([{ row: r, cents: due(r), method: methodOf(r), paidFrom: r.lastPaidFrom }])}>
-                          {busy === r.id ? "Registrando…" : `${r.earlierCents ? "Pagar todo" : "Pagar semana"} · ${mxn(due(r))}`}
-                        </button>
-                      </div>
-                    ) : null}
+                    <div className="pay-actions">
+                      <button className="link small" onClick={() => setExtra(r)}>Monto adicional</button>
+                      <button className="link small" onClick={() => setOther(r)}>Otro monto</button>
+                      {due(r) > 0 ? (
+                        <>
+                          <div className="seg compact" role="radiogroup" aria-label={`Forma de pago para ${r.name}`}>
+                            {(["transfer", "cash"] as const).map((m) => (
+                              <button key={m} role="radio" aria-checked={methodOf(r) === m} className={methodOf(r) === m ? "on" : ""} onClick={() => setMethod({ ...method, [r.id]: m })}>{METHOD[m]}</button>
+                            ))}
+                          </div>
+                          <button className="primary pay-btn" disabled={!!busy} onClick={() => pay([{ row: r, cents: due(r), method: methodOf(r), paidFrom: r.lastPaidFrom }])}>
+                            {busy === r.id ? "Registrando…" : `${r.earlierCents ? "Pagar todo" : "Pagar semana"} · ${mxn(due(r))}`}
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
                   </div>
                 )}
               </article>
@@ -229,19 +251,44 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
         </Modal>
       ) : null}
 
-      {other && d ? <OtherAmount row={other} method={methodOf(other)} today={d.today} onClose={() => setOther(null)} onPay={(cents, m, paidFrom, date) => { setOther(null); pay([{ row: other, cents, method: m, paidFrom }], date); }} /> : null}
+      {other && d ? (
+        <OtherAmount row={other} due={due(other)} method={methodOf(other)} today={d.today} onClose={() => setOther(null)}
+          onPay={async (cents, m, paidFrom, date, extraConcept) => {
+            setOther(null);
+            // The difference is part of her pay: record it first so the week adds up to what was paid.
+            if (extraConcept) {
+              try { await api("/admin/finance/extras", { method: "POST", body: { teacherId: other.id, date, amountCents: cents - due(other), concept: extraConcept } }); }
+              catch (e) { toast(errorText(e), "error"); return; }
+            }
+            pay([{ row: other, cents, method: m, paidFrom }], date);
+          }} />
+      ) : null}
+      {extra && d ? <ExtraAmount row={extra} today={d.today} weekEnd={d.week.end} onClose={() => setExtra(null)} onSaved={(msg) => { setExtra(null); toast(msg, "ok"); load(); }} /> : null}
+      {edit ? <ClassAmount row={edit.row} item={edit.item} date={edit.date} onClose={() => setEdit(null)} onSaved={(msg) => { setEdit(null); toast(msg, "ok"); load(); }} /> : null}
     </main>
   );
 }
 
-// Partial payment, another day or another account.
-function OtherAmount({ row, method, today, onClose, onPay }: { row: Row; method: Method; today: string; onClose: () => void; onPay: (cents: number, m: Method, paidFrom: string, date: string) => void }) {
-  const [f, setF] = useState({ amount: "", method, paidFrom: row.lastPaidFrom, date: today });
+// Partial payment, more than she is owed, another day or another account. Paying
+// more asks what the difference is: part of her pay (it is added as an extra
+// amount, so the week matches what she got) or an advance that stays in her favor.
+function OtherAmount({ row, due, method, today, onClose, onPay }: { row: Row; due: number; method: Method; today: string; onClose: () => void; onPay: (cents: number, m: Method, paidFrom: string, date: string, extraConcept: string | null) => void }) {
+  const [f, setF] = useState({ amount: "", method, paidFrom: row.lastPaidFrom, date: today, diff: "extra" as "extra" | "advance", concept: "Ajuste de pago" });
   const cents = pesos(f.amount || "0");
+  const over = cents - due;
+  const ok = cents > 0 && (over <= 0 || f.diff === "advance" || !!f.concept.trim());
   return (
     <Modal title={`Pago a ${row.name}`} onClose={onClose}>
-      <form className="product-form pay-form" onSubmit={(e) => { e.preventDefault(); if (cents > 0) onPay(cents, f.method, f.paidFrom.trim() || "SLOU", f.date); }}>
+      <form className="product-form pay-form" onSubmit={(e) => { e.preventDefault(); if (ok) onPay(cents, f.method, f.paidFrom.trim() || "SLOU", f.date, over > 0 && f.diff === "extra" ? f.concept.trim() : null); }}>
         <label><span className="tag">Monto <span className="muted">· semana {mxn(row.pendingCents)}{row.earlierCents ? ` + ${mxn(row.earlierCents)} anterior` : ""}</span></span><input className="amount-input" required autoFocus inputMode="decimal" placeholder="$0" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        {over > 0 ? (
+          <fieldset className="diff-choice">
+            <legend className="tag">Son {mxn(over)} más de lo que se le debe. Esa diferencia es…</legend>
+            <label className="toggle"><input type="radio" name="diff" checked={f.diff === "extra"} onChange={() => setF({ ...f, diff: "extra" })} /> Parte de su pago: se suma como monto adicional</label>
+            {f.diff === "extra" ? <label><span className="tag">Concepto</span><input required maxLength={80} value={f.concept} onChange={(e) => setF({ ...f, concept: e.target.value })} /></label> : null}
+            <label className="toggle"><input type="radio" name="diff" checked={f.diff === "advance"} onChange={() => setF({ ...f, diff: "advance" })} /> Un adelanto: queda a su favor</label>
+          </fieldset>
+        ) : null}
         <div className="seg kind" role="radiogroup" aria-label="Forma de pago">
           {(["transfer", "cash"] as const).map((x) => <button key={x} type="button" role="radio" aria-checked={f.method === x} className={f.method === x ? "on" : ""} onClick={() => setF({ ...f, method: x })}>{METHOD[x]}</button>)}
         </div>
@@ -249,7 +296,63 @@ function OtherAmount({ row, method, today, onClose, onPay }: { row: Row; method:
           <label><span className="tag">Día</span><input type="date" required max={today} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
           <label><span className="tag">Salió de</span><input required value={f.paidFrom} onChange={(e) => setF({ ...f, paidFrom: e.target.value })} /></label>
         </div>
-        <button type="submit" className="primary big" disabled={!(cents > 0)}>{cents > 0 ? `Registrar ${mxn(cents)}` : "Escribe el monto"}</button>
+        <button type="submit" className="primary big" disabled={!ok}>{cents > 0 ? `Registrar ${mxn(cents)}` : "Escribe el monto"}</button>
+      </form>
+    </Modal>
+  );
+}
+
+// Money she is owed that is not a class: a bonus, extra work. It adds to the week.
+function ExtraAmount({ row, today, weekEnd, onClose, onSaved }: { row: Row; today: string; weekEnd: string; onClose: () => void; onSaved: (msg: string) => void }) {
+  const [f, setF] = useState({ amount: "", concept: "", date: weekEnd < today ? weekEnd : today });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cents = pesos(f.amount || "0");
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!(cents > 0) || !f.concept.trim()) return;
+    setBusy(true);
+    api("/admin/finance/extras", { method: "POST", body: { teacherId: row.id, date: f.date, amountCents: cents, concept: f.concept.trim() } })
+      .then(() => onSaved(`${mxn(cents)} adicionales para ${row.name}`))
+      .catch((x) => { setError(errorText(x)); setBusy(false); });
+  };
+  return (
+    <Modal title={`Monto adicional para ${row.name}`} onClose={onClose}>
+      <form className="product-form pay-form" onSubmit={submit}>
+        <label><span className="tag">Monto</span><input className="amount-input" required autoFocus inputMode="decimal" placeholder="$0" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        <div className="form-row">
+          <label><span className="tag">Concepto</span><input required maxLength={80} placeholder="Bono, trabajo extra…" value={f.concept} onChange={(e) => setF({ ...f, concept: e.target.value })} /></label>
+          <label><span className="tag">Día</span><input type="date" required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
+        </div>
+        <p className="muted hint">Se suma a lo que generó en esa semana y queda por pagar. No es un gasto: el gasto es el pago que le hagas.</p>
+        {error ? <p className="error">{error}</p> : null}
+        <button type="submit" className="primary big" disabled={busy || !(cents > 0) || !f.concept.trim()}>{cents > 0 ? `Agregar ${mxn(cents)}` : "Escribe el monto"}</button>
+      </form>
+    </Modal>
+  );
+}
+
+// A specific amount for a class already recorded; "Volver a la tarifa" undoes it.
+function ClassAmount({ row, item, date, onClose, onSaved }: { row: Row; item: Item; date: string; onClose: () => void; onSaved: (msg: string) => void }) {
+  const [f, setF] = useState({ amount: String(item.payCents / 100), note: item.custom ? item.note ?? "" : "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cents = pesos(f.amount || "0");
+  const save = (payCents: number | null) => {
+    setBusy(true);
+    api<{ payCents: number }>(`/admin/finance/classes/${item.id}/pay`, { method: "POST", body: { payCents, note: f.note.trim() || undefined } })
+      .then((r) => onSaved(`Clase de ${row.name} · ${mxn(r.payCents)}`))
+      .catch((x) => { setError(errorText(x)); setBusy(false); });
+  };
+  return (
+    <Modal title={`Monto de la clase · ${row.name}`} onClose={onClose}>
+      <form className="product-form pay-form" onSubmit={(e) => { e.preventDefault(); if (f.amount.trim() !== "") save(cents); }}>
+        <p className="muted">{day(date)} · {hour(item.time)}{item.people != null ? ` · ${filled(item.people)}` : ""}</p>
+        <label><span className="tag">Le paga</span><input className="amount-input" required autoFocus inputMode="decimal" placeholder="$0" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        <label><span className="tag">Motivo <span className="muted">· opcional</span></span><input maxLength={200} placeholder="Clase privada, cubrió a otra maestra…" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+        {error ? <p className="error">{error}</p> : null}
+        <button type="submit" className="primary big" disabled={busy || f.amount.trim() === ""}>Guardar {mxn(cents)}</button>
+        {item.custom && row.scheme !== "weekly_fixed" ? <button type="button" className="ghost" disabled={busy} onClick={() => save(null)}>Volver a la tarifa</button> : null}
       </form>
     </Modal>
   );

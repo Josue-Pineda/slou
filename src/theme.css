@@ -262,3 +262,44 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
   .pop, .sheet, .sheet-backdrop { animation: none; }
   @view-transition { navigation: none; }
 }
+
+/* Payroll: a class amount can be changed in place; extras carry a void button. */
+.work .pay-cell { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; white-space: nowrap; }
+.work .amount-edit { padding: 2px 6px; min-height: 32px; font: inherit; font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; }
+.work .icon-btn.tiny { width: 32px; height: 32px; min-height: 32px; background: transparent; }
+.work .icon-btn.tiny svg { width: 16px; height: 16px; }
+.work .pay-classes li.extra > span:first-child { font-weight: 600; }
+.work .pay-classes li > span:last-child { text-align: right; white-space: nowrap; }
+.work .diff-choice { border: 0; margin: 0; padding: 12px 14px; border-radius: 14px; background: #f7e7d3; display: grid; gap: 8px; }
+.work .diff-choice legend { float: left; width: 100%; padding: 0; margin-bottom: 4px; color: var(--ink); white-space: normal; }
+
+/* Rounded cards need padding to match their radius, or text sits in the curve.
+   Numbers never wrap: "23 %" or "$1,300" stay on one line next to their label. */
+.work .goal, .work .insight { padding: 18px 22px; }
+.work .goal-head > span { min-width: 0; }
+.work .goal-head strong, .work .pay-amount, .work td.num { white-space: nowrap; }
+
+/* Found by scripts/ui-audit.js (29-oct): */
+/* the income statement is two columns; the 760px table minimum pushed the page sideways */
+.work table.statement-table { min-width: 0; width: 100%; }
+/* fixed costs on a phone: the buttons go under the name instead of squeezing it */
+.work .checklist li { flex-wrap: wrap; }
+.work .checklist .grow { flex: 1 1 180px; }
+/* the week calendar's scroller sat 4px outside its card */
+.work .week-scroll { margin: 0; padding: 0 0 6px; }
+@media (max-width: 560px) {
+  /* a sale on a phone: time, what was sold, total; its buttons on their own line */
+  .work .sale { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .work .sale-actions, .work .sale .void-form { grid-column: 1 / -1; justify-content: flex-end; }
+}
+/* tables in a rounded card: the outer columns keep clear of the corners */
+.work .table-wrap table th:first-child, .work .table-wrap table td:first-child { padding-left: 20px; }
+.work .table-wrap table th:last-child, .work .table-wrap table td:last-child { padding-right: 20px; }
+@media (max-width: 560px) {
+  .work .statement-table td, .work .statement-table th { padding: 7px 6px; }
+  .work .statement-table td:first-child { overflow-wrap: anywhere; }
+}
+/* a checkbox or radio sits beside its text, also inside forms (the form rule stacked them) */
+.product-form label.toggle, .register label.toggle { flex-direction: row; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); font-size: 15px; }
+.product-form label.toggle input { flex: none; }
+.work .pay-classes li { align-items: center; }

@@ -88,6 +88,7 @@ const UNPAID = "t.pay_scheme = 'per_class_flat' AND COALESCE(t.rate_cents, 0) = 
 
 export const OWED_SQL = `
   COALESCE((SELECT SUM(pay_cents) FROM teacher_classes k WHERE k.teacher_id = t.id AND k.voided_at IS NULL AND k.class_date >= t.balance_from), 0)
+  + COALESCE((SELECT SUM(amount_cents) FROM teacher_extras x WHERE x.teacher_id = t.id AND x.voided_at IS NULL AND x.extra_date >= t.balance_from), 0)
   - COALESCE((SELECT SUM(amount_cents) FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL AND p.paid_on >= t.balance_from), 0)`;
 
 export { isMonth, shiftMonth, weekOf };
@@ -103,7 +104,9 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const [teachers, tiers, accounts] = await db.batch([
       db.prepare(
         `SELECT t.id, t.name, t.pay_scheme AS scheme, t.rate_cents AS rateCents, t.active, t.balance_from AS balanceFrom,
-           COALESCE(m.classes, 0) AS classes, COALESCE(m.people, 0) AS people, COALESCE(m.earned, 0) AS earnedCents,
+           COALESCE(m.classes, 0) AS classes, COALESCE(m.people, 0) AS people,
+           COALESCE(m.earned, 0) + (SELECT COALESCE(SUM(x.amount_cents), 0) FROM teacher_extras x
+             WHERE x.teacher_id = t.id AND x.voided_at IS NULL AND substr(x.extra_date, 1, 7) = ?1) AS earnedCents,
            COALESCE(p.paid, 0) AS paidCents,
            ${OWED_SQL} AS owedCents,
            CASE WHEN ${UNPAID} THEN (SELECT COALESCE(SUM(${STANDARD_PAY_SQL("k")}), 0) FROM teacher_classes k
@@ -202,6 +205,32 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   app.post("/admin/finance/classes", admin, async (c) => {
     const r = await recordClass(c, await c.req.json());
     return "error" in r ? bad(c, r.error, r.status) : c.json(r);
+  });
+
+  // A specific amount for a class already recorded ("le pagué $400 por esa clase").
+  // payCents null goes back to what the tiers or the flat rate say.
+  app.post("/admin/finance/classes/:id/pay", admin, async (c) => {
+    const b = await c.req.json<{ payCents?: number | null; note?: string }>();
+    const db = c.env.DB;
+    const k = await db.prepare(
+      `SELECT k.people, k.cancelled, t.pay_scheme AS scheme, t.rate_cents AS rateCents FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
+       WHERE k.id = ? AND k.voided_at IS NULL`,
+    ).bind(c.req.param("id")).first<{ people: number | null; cancelled: number; scheme: string; rateCents: number | null }>();
+    if (!k) return bad(c, "not_found", 404);
+    if (k.cancelled) return bad(c, "class_cancelled", 409);
+    let pay: number;
+    if (b.payCents == null) {
+      if (k.scheme === "weekly_fixed") return bad(c, "invalid_amount");
+      const tier = await db.prepare("SELECT rate_cents FROM pay_tiers WHERE min_people <= ? ORDER BY min_people DESC LIMIT 1").bind(k.people ?? 0).first<{ rate_cents: number }>();
+      pay = k.scheme === "per_class_flat" ? k.rateCents ?? 0 : tier?.rate_cents ?? 0;
+    } else if (isCents(b.payCents)) {
+      pay = b.payCents;
+    } else {
+      return bad(c, "invalid_amount");
+    }
+    await db.prepare("UPDATE teacher_classes SET pay_cents = ?, pay_custom = ?, note = COALESCE(?, note) WHERE id = ?")
+      .bind(pay, b.payCents == null ? 0 : 1, optText(b.note, 200), c.req.param("id")).run();
+    return c.json({ ok: true, payCents: pay });
   });
 
   app.post("/admin/finance/classes/:id/void", admin, async (c) => {
@@ -356,6 +385,22 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     return c.json({ id });
   });
 
+  // Money a teacher is owed that is not a class: a bonus, extra work, or the
+  // difference when she was paid more on purpose. It adds to what she earned.
+  app.post("/admin/finance/extras", admin, async (c) => {
+    const b = await c.req.json<{ teacherId?: string; date?: string; amountCents?: number; concept?: string }>();
+    const teacher = b.teacherId ? await c.env.DB.prepare("SELECT id FROM teachers WHERE id = ?").bind(b.teacherId).first() : null;
+    if (!teacher) return bad(c, "teacher_not_found", 404);
+    if (!isDate(b.date)) return bad(c, "invalid_date");
+    if (!isCents(b.amountCents, 1)) return bad(c, "invalid_amount");
+    const concept = text(b.concept, 80);
+    if (!concept) return bad(c, "invalid_concept");
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare("INSERT INTO teacher_extras (id, teacher_id, extra_date, amount_cents, concept, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, b.teacherId, b.date, b.amountCents, concept, c.get("user").id, now()).run();
+    return c.json({ id });
+  });
+
   // ---------- payroll: the "Pagar maestras" weekly board ----------
   // Teachers are paid at the end of each week (Mon–Sun). For the chosen week:
   // every active teacher, what each day generated (recorded classes) and what is
@@ -366,7 +411,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const today = localToday(c.env);
     const [mon, sun] = weekOf(isDate(c.req.query("week")) ? c.req.query("week")! : today);
     const days = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(`${mon}T12:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
-    const [teachers, classes, later, slots, overrides, extras, recent] = await db.batch([
+    const [teachers, classes, later, slots, overrides, extras, recent, added] = await db.batch([
       db.prepare(
         `SELECT t.id, t.name, t.pay_scheme AS scheme, t.rate_cents AS rateCents, (${UNPAID}) AS partner, ${OWED_SQL} AS owedCents, t.balance_from AS balanceFrom,
            (SELECT p.method FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastMethod,
@@ -374,14 +419,19 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
          FROM teachers t WHERE t.active = 1 ORDER BY partner, t.name`,
       ),
       db.prepare(
-        `SELECT k.teacher_id AS teacherId, k.class_date AS date, k.class_time AS time, k.cancelled, k.people, k.pay_cents AS payCents,
-                k.schedule_id AS scheduleId, k.day_plan_id AS planId, src.name AS client
+        `SELECT k.id, k.teacher_id AS teacherId, k.class_date AS date, k.class_time AS time, k.cancelled, k.people, k.pay_cents AS payCents,
+                k.pay_custom AS custom, k.note, k.schedule_id AS scheduleId, k.day_plan_id AS planId, src.name AS client
          FROM teacher_classes k LEFT JOIN income_sources src ON src.id = k.source_id
          WHERE k.voided_at IS NULL AND k.class_date BETWEEN ? AND ? ORDER BY k.class_time`,
       ).bind(mon, sun),
       // Earned after this week: payments cover the oldest classes first, so what is
       // owed beyond this amount belongs to this week or earlier ones.
-      db.prepare("SELECT teacher_id AS teacherId, SUM(pay_cents) AS cents FROM teacher_classes WHERE voided_at IS NULL AND class_date > ? GROUP BY teacher_id").bind(sun),
+      db.prepare(
+        `SELECT teacher_id AS teacherId, SUM(cents) AS cents FROM (
+           SELECT teacher_id, pay_cents AS cents FROM teacher_classes WHERE voided_at IS NULL AND class_date > ?1
+           UNION ALL SELECT teacher_id, amount_cents FROM teacher_extras WHERE voided_at IS NULL AND extra_date > ?1
+         ) GROUP BY teacher_id`,
+      ).bind(sun),
       db.prepare("SELECT s.id, s.weekday, s.teacher_id AS teacherId, s.class_time AS time, s.starts_on AS startsOn, s.ends_on AS endsOn, src.name AS client FROM class_schedule s LEFT JOIN income_sources src ON src.id = s.source_id WHERE s.active = 1"),
       db.prepare("SELECT schedule_id AS scheduleId, class_date AS date, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'override' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
       db.prepare("SELECT id, class_date AS date, class_time AS time, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'extra' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
@@ -389,8 +439,11 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
         `SELECT p.id, p.teacher_id AS teacherId, t.name AS teacher, p.paid_on AS date, p.amount_cents AS amountCents, p.method, p.paid_from AS paidFrom, p.week_start AS weekStart
          FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id WHERE p.voided_at IS NULL ORDER BY p.created_at DESC LIMIT 12`,
       ),
+      // Money owed that is not a class: bonuses, extra work, a difference paid on purpose.
+      db.prepare("SELECT id, teacher_id AS teacherId, extra_date AS date, amount_cents AS amountCents, concept FROM teacher_extras WHERE voided_at IS NULL AND extra_date BETWEEN ? AND ? ORDER BY created_at").bind(mon, sun),
     ]);
-    type K = { teacherId: string; date: string; time: string | null; cancelled: number; people: number | null; payCents: number; scheduleId: string | null; planId: string | null; client: string | null };
+    type K = { id: string; teacherId: string; date: string; time: string | null; cancelled: number; people: number | null; payCents: number; custom: number; note: string | null; scheduleId: string | null; planId: string | null; client: string | null };
+    type X = { id: string; teacherId: string; date: string; amountCents: number; concept: string };
     const recorded = classes.results as K[];
     const done = new Set(recorded.flatMap((k) => [k.scheduleId ? `${k.scheduleId}|${k.date}` : "", k.planId ?? ""]).filter(Boolean));
     const override = new Map((overrides.results as { scheduleId: string; date: string; teacherId: string }[]).map((o) => [`${o.scheduleId}|${o.date}`, o.teacherId]));
@@ -409,20 +462,25 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const rows = (teachers.results as T[]).map((t) => {
       const perDay = days.map((day) => {
         const mine = recorded.filter((k) => k.teacherId === t.id && k.date === day);
+        const bonus = (added.results as X[]).filter((x) => x.teacherId === t.id && x.date === day);
         const open = pendingOf(t.id, day);
         return {
           date: day,
           classes: mine.filter((k) => !k.cancelled).length,
           cancelled: mine.filter((k) => k.cancelled).length,
           people: mine.reduce((n, k) => n + (k.people ?? 0), 0),
-          cents: mine.reduce((n, k) => n + k.payCents, 0),
+          cents: mine.reduce((n, k) => n + k.payCents, 0) + bonus.reduce((n, x) => n + x.amountCents, 0),
           upcoming: day >= today ? open.length : 0,
           unrecorded: day < today ? open.length : 0,
-          // Each class with why it pays what it pays; then the ones not recorded yet.
+          // Each class with why it pays what it pays; then the ones not recorded yet;
+          // then what she is owed that day that is not a class.
           items: [
-            ...mine.map((k) => ({ time: k.time, people: k.people, cancelled: !!k.cancelled, payCents: k.payCents, client: k.client, recorded: true })),
-            ...open.map((o) => ({ time: o.time, people: null, cancelled: false, payCents: 0, client: o.client, recorded: false })),
-          ].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? "")),
+            ...[
+              ...mine.map((k) => ({ id: k.id, kind: "class", time: k.time, people: k.people, cancelled: !!k.cancelled, payCents: k.payCents, custom: !!k.custom, note: k.note, client: k.client, recorded: true })),
+              ...open.map((o) => ({ id: null, kind: "class", time: o.time, people: null, cancelled: false, payCents: 0, custom: false, note: null, client: o.client, recorded: false })),
+            ].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? "")),
+            ...bonus.map((x) => ({ id: x.id, kind: "extra", time: null, people: null, cancelled: false, payCents: x.amountCents, custom: true, note: x.concept, client: null, recorded: true })),
+          ],
         };
       });
       const weekCents = perDay.reduce((n, d) => n + d.cents, 0);
@@ -430,9 +488,11 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       const countedCents = perDay.filter((d) => d.date >= t.balanceFrom).reduce((n, d) => n + d.cents, 0);
       const owedUpToWeek = Math.max(0, t.owedCents - (laterBy.get(t.id) ?? 0));
       const pendingCents = Math.min(countedCents, owedUpToWeek);
+      // Paid beyond everything she has earned so far: an advance, shown instead of lost.
+      const creditCents = Math.max(0, -t.owedCents);
       return {
         id: t.id, name: t.name, partner: !!t.partner, scheme: t.scheme, perClassCents: t.scheme === "per_class_flat" ? t.rateCents : null,
-        days: perDay, weekCents, paidCents: weekCents - pendingCents, pendingCents,
+        days: perDay, weekCents, paidCents: weekCents - pendingCents + creditCents, pendingCents, creditCents,
         // What she is still owed from weeks before this one.
         earlierCents: owedUpToWeek - pendingCents,
         upcoming: perDay.reduce((n, d) => n + d.upcoming, 0),
@@ -665,7 +725,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
 
   // Voiding works the same for every money table: the row stays, marked,
   // so "Deshacer" can bring it back.
-  const VOIDABLE: Record<string, string> = { payments: "teacher_payments", income: "income_entries", expenses: "expenses" };
+  const VOIDABLE: Record<string, string> = { payments: "teacher_payments", income: "income_entries", expenses: "expenses", extras: "teacher_extras" };
   app.post("/admin/finance/:table/:id/restore", admin, async (c) => {
     const table = VOIDABLE[c.req.param("table")];
     if (!table) return bad(c, "not_found", 404);
@@ -705,9 +765,11 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
          WHERE p.voided_at IS NULL AND substr(p.paid_on, 1, 7) = ? GROUP BY t.id ORDER BY cents DESC`,
       ).bind(month),
       db.prepare(
-        `SELECT t.name, SUM(1 - k.cancelled) AS classes, SUM(COALESCE(k.people, 0)) AS people, SUM(k.pay_cents) AS cents
-         FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
-         WHERE k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ? GROUP BY t.id ORDER BY cents DESC`,
+        `SELECT t.name, SUM(k.classes) AS classes, SUM(k.people) AS people, SUM(k.cents) AS cents FROM (
+           SELECT teacher_id, 1 - cancelled AS classes, COALESCE(people, 0) AS people, pay_cents AS cents
+             FROM teacher_classes WHERE voided_at IS NULL AND substr(class_date, 1, 7) = ?1
+           UNION ALL SELECT teacher_id, 0, 0, amount_cents FROM teacher_extras WHERE voided_at IS NULL AND substr(extra_date, 1, 7) = ?1
+         ) k JOIN teachers t ON t.id = k.teacher_id GROUP BY t.id ORDER BY cents DESC`,
       ).bind(month),
       db.prepare(
         `SELECT kind, category, concept, SUM(amount_cents) AS cents FROM expenses
@@ -813,7 +875,7 @@ const accountNames = (rows: unknown[]) => [STUDIO_ACCOUNT, ...(rows as { name: s
 
 // ---------- classes, shared by admin (with pay) and reception (without) ----------
 
-type ClassInput = { teacherId?: string; date?: string; time?: string | null; people?: number | null; note?: string; scheduleId?: string | null; planId?: string | null; cancelled?: boolean; sourceId?: string | null };
+type ClassInput = { teacherId?: string; date?: string; time?: string | null; people?: number | null; note?: string; scheduleId?: string | null; planId?: string | null; cancelled?: boolean; sourceId?: string | null; payCents?: number | null };
 
 // A client that pays per class (Koltin). undefined/null = the studio's own class; false = unknown id.
 async function classClient(c: Ctx, sourceId: unknown): Promise<string | null | false> {
@@ -853,9 +915,14 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
   const people = cancelled || b.people === undefined || b.people === null ? null : b.people;
   if (people !== null && (!Number.isInteger(people) || people < 0 || people > STUDIO_BEDS)) return { error: "invalid_people", status: 400 };
 
+  // A specific amount agreed for this class wins over the tiers or the rate.
+  const custom = !cancelled && b.payCents != null;
+  if (custom && !isCents(b.payCents)) return { error: "invalid_amount", status: 400 };
   let pay = 0;
   if (cancelled) {
     pay = 0; // cancelled ahead of time: nobody is paid
+  } else if (custom) {
+    pay = b.payCents!;
   } else if (teacher.pay_scheme === "per_class_tiered") {
     if (people === null) return { error: "people_required", status: 400 };
     const tier = await db.prepare("SELECT rate_cents FROM pay_tiers WHERE min_people <= ? ORDER BY min_people DESC LIMIT 1").bind(people).first<{ rate_cents: number }>();
@@ -873,9 +940,9 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
   const id = crypto.randomUUID();
   try {
     await db.prepare(
-      `INSERT INTO teacher_classes (id, teacher_id, class_date, class_time, people, pay_cents, note, schedule_id, day_plan_id, cancelled, source_id, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, teacher.id, b.date, time, people, pay, optText(b.note, 200), b.scheduleId ?? null, b.planId ?? null, cancelled ? 1 : 0, client, c.get("user").id, now()).run();
+      `INSERT INTO teacher_classes (id, teacher_id, class_date, class_time, people, pay_cents, pay_custom, note, schedule_id, day_plan_id, cancelled, source_id, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, teacher.id, b.date, time, people, pay, custom ? 1 : 0, optText(b.note, 200), b.scheduleId ?? null, b.planId ?? null, cancelled ? 1 : 0, client, c.get("user").id, now()).run();
   } catch (e) {
     // The slot already has a live record for that day (double tap, two iPads).
     if (/UNIQUE/i.test(String(e))) return { error: "class_already_recorded", status: 409 };

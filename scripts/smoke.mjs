@@ -497,6 +497,72 @@ check("removing a slot keeps it gone from the timetable", (await admin("GET", "/
 const restoredPay = await admin("POST", `/admin/finance/payments/${pay.body.id}/void`);
 check("voided payments can be restored (Deshacer)", restoredPay.status === 200 && (await admin("POST", `/admin/finance/payments/${pay.body.id}/restore`)).status === 200);
 
+// ---------- payroll amounts: specific class pay, extra amounts, paying more ----------
+// One week of the far-past test month, with teachers of their own so nothing else moves the numbers.
+const W = dayIn(mondayIn + 14), Wb = dayIn(mondayIn + 15), Wc = dayIn(mondayIn + 16), Wn = dayIn(mondayIn + 21);
+const amBoard = async (who, week = W) => (await admin("GET", `/admin/finance/payroll?week=${week}`)).body?.teachers?.find((x) => x.id === who);
+const sofi = await mkTeacher("Sofi", "per_class_tiered"), dani = await mkTeacher("Dani", "per_class_tiered"), flat = await mkTeacher("Fija", "per_class_flat", 30000);
+const am0 = await admin("POST", "/admin/finance/classes", { teacherId: sofi, date: W, time: "18:00", people: 0 });
+await admin("POST", "/admin/finance/classes", { teacherId: sofi, date: W, time: "19:00", people: 3 });
+check("amounts: the tiers give her week ($100 + $200)", (await amBoard(sofi))?.weekCents === 30000 && (await amBoard(sofi)).pendingCents === 30000, await amBoard(sofi));
+const am2 = await admin("POST", "/admin/finance/classes", { teacherId: sofi, date: Wb, time: "07:00", people: 2, payCents: 40000 });
+const am2Item = (await amBoard(sofi))?.days?.find((x) => x.date === Wb)?.items?.find((k) => k.id === am2.body?.id);
+check("amounts: a class recorded with a specific amount pays exactly that", am2.body?.payCents === 40000 && am2Item?.custom === true && am2Item.payCents === 40000 && (await amBoard(sofi)).weekCents === 70000, [am2.body, am2Item]);
+check("amounts: a specific amount must be money", (await admin("POST", "/admin/finance/classes", { teacherId: sofi, date: Wb, time: "08:00", people: 2, payCents: -100 })).body?.error === "invalid_amount");
+const amFix = await admin("POST", `/admin/finance/classes/${am0.body?.id}/pay`, { payCents: 25000, note: "Cubrió a Meli" });
+const am0Item = (await amBoard(sofi))?.days?.find((x) => x.date === W)?.items?.find((k) => k.id === am0.body?.id);
+check("amounts: changing a recorded class's amount is kept, with its reason", amFix.status === 200 && am0Item?.payCents === 25000 && am0Item.custom && am0Item.note === "Cubrió a Meli" && (await amBoard(sofi)).weekCents === 85000, [amFix.body, am0Item]);
+const amBack = await admin("POST", `/admin/finance/classes/${am0.body?.id}/pay`, { payCents: null });
+check("amounts: 'Volver a la tarifa' puts back what the tiers say", amBack.body?.payCents === 10000 && (await amBoard(sofi))?.weekCents === 70000, amBack.body);
+check("amounts: a bad amount changes nothing", (await admin("POST", `/admin/finance/classes/${am0.body?.id}/pay`, { payCents: "400" })).status === 400 && (await amBoard(sofi))?.weekCents === 70000);
+check("amounts: reception cannot change what a class pays", (await staff("POST", `/admin/finance/classes/${am0.body?.id}/pay`, { payCents: 50000 })).status === 403);
+const amc = await admin("POST", "/admin/finance/classes", { teacherId: sofi, date: Wb, time: "09:00", cancelled: true });
+check("amounts: a cancelled class cannot be given an amount", (await admin("POST", `/admin/finance/classes/${amc.body?.id}/pay`, { payCents: 20000 })).status === 409);
+// Sofi's case: she was owed $700 and got $800; the $100 is part of her pay.
+await admin("POST", "/admin/finance/extras", { teacherId: sofi, date: Wc, amountCents: 10000, concept: "Ajuste de pago" });
+await admin("POST", "/admin/finance/payments/batch", { date: Wc, weekStart: W, payments: [{ teacherId: sofi, amountCents: 80000, method: "transfer", paidFrom: "SLOU" }] });
+const sofiPaid = await amBoard(sofi);
+check("amounts: paying more as 'part of her pay' makes the week match what she got", sofiPaid?.weekCents === 80000 && sofiPaid.paidCents === 80000 && sofiPaid.pendingCents === 0 && sofiPaid.creditCents === 0
+  && sofiPaid.days.find((x) => x.date === Wc)?.items?.some((k) => k.kind === "extra" && k.payCents === 10000 && k.note === "Ajuste de pago"), sofiPaid);
+// Paying more as an advance: it is shown in her favor and used by her next class.
+await admin("POST", "/admin/finance/classes", { teacherId: dani, date: W, time: "07:00", people: 3 });
+await admin("POST", "/admin/finance/payments", { teacherId: dani, date: W, amountCents: 30000, method: "cash", paidFrom: "SLOU" });
+const daniAdv = await amBoard(dani);
+check("amounts: an advance is shown in her favor, not lost", daniAdv?.weekCents === 20000 && daniAdv.pendingCents === 0 && daniAdv.creditCents === 10000 && daniAdv.paidCents === 30000, daniAdv);
+await admin("POST", "/admin/finance/classes", { teacherId: dani, date: Wc, time: "07:00", people: 1 });
+const daniNext = await amBoard(dani);
+check("amounts: her next class uses up the advance first", daniNext?.weekCents === 40000 && daniNext.pendingCents === 10000 && daniNext.creditCents === 0, daniNext);
+// Dani's case: $1,300 more that is not a class.
+const amEx = await admin("POST", "/admin/finance/extras", { teacherId: dani, date: Wb, amountCents: 130000, concept: "Nuevo local" });
+const daniEx = await amBoard(dani);
+check("amounts: an extra amount adds to her week and to what she is owed", amEx.status === 200 && daniEx?.weekCents === 170000 && daniEx.pendingCents === 140000
+  && daniEx.days.find((x) => x.date === Wb)?.cents === 130000, daniEx);
+const daniMonth = (await admin("GET", `/admin/finance/teachers?month=${fm}`)).body?.teachers?.find((x) => x.id === dani);
+check("amounts: the month view counts the extra as earned, not as a class", daniMonth?.earnedCents === 170000 && daniMonth.classes === 2 && daniMonth.owedCents === 140000, daniMonth);
+const daniSummary = (await admin("GET", `/admin/finance/summary?month=${fm}`)).body;
+const daniEarned = daniSummary?.earnedByTeacher?.find((x) => x.name === `Dani ${run}`);
+check("amounts: the month statement counts it in what she earned", daniEarned?.cents === 170000 && daniEarned.classes === 2, daniSummary?.earnedByTeacher);
+check("amounts: an extra needs an amount and a reason", (await admin("POST", "/admin/finance/extras", { teacherId: dani, date: Wb, amountCents: 0, concept: "x" })).status === 400
+  && (await admin("POST", "/admin/finance/extras", { teacherId: dani, date: Wb, amountCents: 100, concept: " " })).status === 400
+  && (await admin("POST", "/admin/finance/extras", { teacherId: "nope", date: Wb, amountCents: 100, concept: "x" })).status === 404);
+check("amounts: reception cannot add extra amounts", (await staff("POST", "/admin/finance/extras", { teacherId: dani, date: Wb, amountCents: 100, concept: "x" })).status === 403);
+await admin("POST", `/admin/finance/extras/${amEx.body?.id}/void`);
+check("amounts: voiding an extra takes it off", (await amBoard(dani))?.pendingCents === 10000);
+await admin("POST", `/admin/finance/extras/${amEx.body?.id}/restore`);
+check("amounts: 'Deshacer' brings it back", (await amBoard(dani))?.pendingCents === 140000);
+await admin("POST", "/admin/finance/payments/batch", { date: Wc, weekStart: W, payments: [{ teacherId: dani, amountCents: 140000, method: "transfer", paidFrom: "SLOU" }] });
+check("amounts: paying what the board says settles it", (await amBoard(dani))?.pendingCents === 0 && (await amBoard(dani)).paidCents === 170000);
+// An extra in a later week belongs to that week, not this one.
+await admin("POST", "/admin/finance/extras", { teacherId: sofi, date: Wn, amountCents: 5000, concept: "Bono" });
+check("amounts: next week's extra stays out of this week", (await amBoard(sofi))?.pendingCents === 0 && (await amBoard(sofi)).earlierCents === 0 && (await amBoard(sofi, Wn))?.pendingCents === 5000);
+// Flat rate: a specific amount, then amBack to the rate; $0 for a courtesy class.
+const amf1 = await admin("POST", "/admin/finance/classes", { teacherId: flat, date: W, time: "10:00", people: 4, payCents: 15000 });
+const amf2 = await admin("POST", "/admin/finance/classes", { teacherId: flat, date: W, time: "11:00", people: 4, payCents: 0 });
+check("amounts: a flat-rate class can pay a specific amount, even $0", amf1.body?.payCents === 15000 && amf2.body?.payCents === 0 && (await amBoard(flat))?.weekCents === 15000, [amf1.body, amf2.body]);
+check("amounts: back to the flat rate", (await admin("POST", `/admin/finance/classes/${amf1.body?.id}/pay`, { payCents: null })).body?.payCents === 30000 && (await amBoard(flat))?.weekCents === 30000);
+const amt = (await admin("POST", "/admin/finance/classes", { teacherId: sofi, date: Wc, time: "20:00", payCents: 30000 })).body;
+check("amounts: with a specific amount a tiered class does not need the head count", amt?.payCents === 30000, amt);
+
 // ---------- on-the-hour timetable & unpaid partner ----------
 const brania = await mkTeacher("Brania", "per_class_flat", 0);
 check("a partner can teach with no pay (flat $0)", !!brania);

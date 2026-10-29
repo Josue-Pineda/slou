@@ -20,7 +20,7 @@ const retainsVatByDefault = (name: string) => /fitpass|wellhub/i.test(name);
 const stored = (i: Invoice) => ({ vat: i.vatPpm, isrRet: i.isrRetPpm, vatRet: i.vatRetPpm });
 
 function VatToggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
-  return <label className="toggle"><input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} /> También retiene IVA (10.6667 %) <span className="muted small">· Fitpass sí; TotalPass y Koltin no</span></label>;
+  return <label className="toggle"><input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} /> También retiene IVA (10.6667&nbsp;%) <span className="muted small">· Fitpass sí; TotalPass y Koltin no</span></label>;
 }
 
 function Row({ label, cents, sign, strong, note }: { label: string; cents: number; sign?: "+" | "−"; strong?: boolean; note?: string }) {
@@ -83,9 +83,9 @@ function Simulator({ platforms, monthIncome }: { platforms: Platform[]; monthInc
           <Row label={f.kind === "moral" ? "Total: lo que te depositan" : "Total: lo que te pagan"} cents={m.total} strong />
           <h3 className="tag">Lo que todavía pagas al SAT</h3>
           <Row label="ISR del mes" note={`${pct(t.rate)} del subtotal${m.isrRet ? `, menos ${mxn(m.isrRet)} ya retenido` : ""}`} cents={t.isrDue} sign="−" />
-          {t.isrInFavor ? <p className="muted small">La retención de 1.25 % es mayor que tu tasa: {mxn(t.isrInFavor)} quedan a tu favor.</p> : null}
+          {t.isrInFavor ? <p className="muted small">La retención de 1.25&nbsp;% es mayor que tu tasa: {mxn(t.isrInFavor)} quedan a tu favor.</p> : null}
           <Row label="IVA por pagar" note={m.vatRet ? "el IVA cobrado menos el retenido" : "el IVA cobrado"} cents={t.vatDue} sign="−" />
-          <Row label="Te queda neto" cents={t.net} strong note={`${Math.round((t.net / m.subtotal) * 1000) / 10} % del subtotal`} />
+          <Row label="Te queda neto" cents={t.net} strong note={`${Math.round((t.net / m.subtotal) * 1000) / 10}\u00a0% del subtotal`} />
           <p className="muted small">El IVA de tus gastos con factura (renta, luz, insumos) se resta del IVA por pagar; eso se ve en el resumen del mes.</p>
         </div>
       ) : null}
@@ -143,7 +143,7 @@ export function Invoices({ month }: { month: string }) {
           <div className="tax-lines">
             <Row label="Subtotal cobrado" note={`${t.count} ${t.count === 1 ? "factura" : "facturas"}, sin IVA`} cents={t.subtotal} />
             <Row label="ISR RESICO" note={`tasa ${pct(t.rate)} por cobrar ${mxn(t.subtotal)} en el mes`} cents={t.isr} />
-            <Row label="ISR que ya te retuvieron" note="1.25 % de cada empresa" cents={t.isrRet} sign="−" />
+            <Row label="ISR que ya te retuvieron" note={"1.25\u00a0% de cada empresa"} cents={t.isrRet} sign="−" />
             <Row label="ISR por pagar" cents={t.isrDue} strong />
             <Row label="IVA trasladado cobrado" cents={t.vat} />
             <Row label="IVA retenido" cents={t.vatRet} sign="−" />
@@ -153,7 +153,7 @@ export function Invoices({ month }: { month: string }) {
           <p className="muted small">RESICO paga sobre lo <strong>cobrado</strong> en el mes, sin IVA (LISR 113-E; LIVA 1o.-B y 5-D): una factura de octubre que se cobra en noviembre cuenta en noviembre. Es un estimado para planear; la declaración la confirma tu contador.</p>
         </details>
         <div className="tax-lines">
-          <Row label={`Cobrado en ${month.slice(0, 4)}`} note={`${yearPct} % del límite de RESICO`} cents={data.year.collectedCents} />
+          <Row label={`Cobrado en ${month.slice(0, 4)}`} note={`${yearPct}\u00a0% del límite de RESICO`} cents={data.year.collectedCents} />
           <div className="meter" aria-hidden="true"><span style={{ width: `${yearPct}%` }} /></div>
         </div>
       </section>
@@ -203,7 +203,7 @@ export function Invoices({ month }: { month: string }) {
           {data.customers.map((c) => (
             <li key={c.id} className={c.active ? "" : "muted"}>
               <button className="link" onClick={() => setModal({ kind: "customer", customer: c })}><strong>{c.name}</strong></button>
-              {" · "}{c.rfc ?? "sin RFC"} · {c.kind === "moral" ? `retiene ISR 1.25 %${c.retainsVat ? " e IVA" : ""}` : "no retiene"}
+              {" · "}{c.rfc ?? "sin RFC"} · {c.kind === "moral" ? `retiene ISR 1.25\u00a0%${c.retainsVat ? " e IVA" : ""}` : "no retiene"}
               {missingFor(c).length ? <span className="neg"> · falta {missingFor(c).join(", ")}</span> : null}
             </li>
           ))}
@@ -257,7 +257,7 @@ function NewInvoice({ month, customers, preset, onClose, onSaved, onNewCustomer 
           {customers.map((k) => <button key={k.id} type="button" className={k.id === f.customerId ? "chip on" : "chip"} onClick={() => pick(k.id)}>{k.id === GLOBAL ? "Público en general (global)" : k.name}</button>)}
           <button type="button" className="chip" onClick={onNewCustomer}>+ Otro cliente</button>
         </div>
-        {c ? <p className="muted hint">{c.rfc ?? "Sin RFC"} · {c.kind === "moral" ? `retiene ISR 1.25 %${c.retainsVat ? " y 2/3 del IVA" : " (no IVA)"}` : "no retiene nada"}{missingFor(c).length ? <span className="neg"> · falta {missingFor(c).join(", ")} para timbrar</span> : null}</p> : null}
+        {c ? <p className="muted hint">{c.rfc ?? "Sin RFC"} · {c.kind === "moral" ? `retiene ISR 1.25\u00a0%${c.retainsVat ? " y 2/3 del IVA" : " (no IVA)"}` : "no retiene nada"}{missingFor(c).length ? <span className="neg"> · falta {missingFor(c).join(", ")} para timbrar</span> : null}</p> : null}
         <div className="form-row">
           <label><span className="tag">Monto</span><input required autoFocus inputMode="decimal" placeholder="$" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
           <label><span className="tag">Ese monto es</span>
@@ -267,8 +267,8 @@ function NewInvoice({ month, customers, preset, onClose, onSaved, onNewCustomer 
         {sub ? (
           <div className="tax-lines">
             <Row label="Subtotal" cents={m.subtotal} />
-            <Row label="IVA" note="16 %" cents={m.vat} sign="+" />
-            {m.isrRet ? <Row label="ISR retenido" note="1.25 %" cents={m.isrRet} sign="−" /> : null}
+            <Row label="IVA" note={"16\u00a0%"} cents={m.vat} sign="+" />
+            {m.isrRet ? <Row label="ISR retenido" note={"1.25\u00a0%"} cents={m.isrRet} sign="−" /> : null}
             {m.vatRet ? <Row label="IVA retenido" note="2/3 del IVA" cents={m.vatRet} sign="−" /> : null}
             <Row label={m.isrRet ? "Total: lo que te depositan" : "Total"} cents={m.total} strong />
           </div>

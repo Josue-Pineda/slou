@@ -7,11 +7,12 @@ import SwiftUI
 
 struct PayrollWeek: Decodable {
     struct Week: Decodable { let start: String; let end: String }
-    struct Item: Decodable { let time: String?; let people: Int?; let cancelled: Bool; let payCents: Int; let client: String?; let recorded: Bool }
+    // kind "extra" is money owed that is not a class; custom is a class paid a specific amount.
+    struct Item: Decodable { let kind: String?; let time: String?; let people: Int?; let cancelled: Bool; let payCents: Int; let custom: Bool?; let note: String?; let client: String?; let recorded: Bool }
     struct Day: Decodable { let date: String; let classes: Int; let cents: Int; let items: [Item] }
     struct Teacher: Decodable, Identifiable {
         let id: String; let name: String; let partner: Bool; let scheme: String; let perClassCents: Int?
-        let days: [Day]; let weekCents: Int; let paidCents: Int; let pendingCents: Int; let earlierCents: Int; let upcoming: Int
+        let days: [Day]; let weekCents: Int; let paidCents: Int; let pendingCents: Int; let earlierCents: Int; let creditCents: Int?; let upcoming: Int
         let lastMethod: String; let lastPaidFrom: String
         var due: Int { pendingCents + earlierCents }
     }
@@ -177,7 +178,7 @@ private struct PayrollWeekView: View {
                     ForEach(Array(d.items.enumerated()), id: \.offset) { _, k in
                         HStack(alignment: .firstTextBaseline) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(k.time.map(Fmt.time) ?? "Sin hora").foregroundStyle(Color.ink)
+                                Text(k.kind == "extra" ? "Adicional" : k.time.map(Fmt.time) ?? "Sin hora").foregroundStyle(Color.ink)
                                 Text(k.recorded ? why(t, k) : d.date >= b.today ? "por dar" : "sin registrar")
                                     .font(.footnote).foregroundStyle(k.recorded ? Color.muted : Color.danger)
                             }
@@ -202,6 +203,7 @@ private struct PayrollWeekView: View {
                         .fontWeight(.semibold).foregroundStyle(t.pendingCents > 0 ? Color.danger : Color.ok)
                     if t.paidCents > 0 { Text("Pagado \(Money.mxn(t.paidCents))").font(.subheadline).foregroundStyle(Color.muted) }
                     if t.earlierCents > 0 { Text("Debe \(Money.mxn(t.earlierCents)) de semanas anteriores").font(.subheadline).foregroundStyle(Color.danger) }
+                    if let credit = t.creditCents, credit > 0 { Text("\(Money.mxn(credit)) a favor (se le pagó de más)").font(.subheadline).foregroundStyle(Color.ok) }
                 }
                 if t.due > 0 {
                     Picker("Forma de pago", selection: Binding(get: { methodOf(t) }, set: { method[t.id] = $0 })) {
@@ -249,6 +251,8 @@ private struct PayrollWeekView: View {
     private func why(_ t: PayrollWeek.Teacher, _ k: PayrollWeek.Item) -> String {
         let filled: (Int) -> String = { n in "\(n)/6\(n >= 6 ? " · llena" : n == 0 ? " · vacía" : "")" }
         if k.cancelled { return "cancelada" }
+        if k.kind == "extra" { return k.note ?? "monto adicional" }
+        if k.custom == true { return (k.people.map { filled($0) + " · " } ?? "") + "monto especial" + (k.note.map { " · " + $0 } ?? "") }
         if t.partner { return k.people.map(filled) ?? "socia" }
         if t.scheme == "weekly_fixed" { return k.payCents > 0 ? "sueldo de la semana" : "incluida en el sueldo" }
         if t.scheme == "per_class_flat" { return (k.people.map { filled($0) + " · " } ?? "") + "tarifa fija" }

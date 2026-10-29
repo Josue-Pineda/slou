@@ -1,0 +1,164 @@
+// Visual audit of the work area. Paste into the browser console (or run it with the
+// browser tool) on any /admin page while signed in as admin, then:
+//   await uiAudit()                       every page in the menu at 390, 820 and 1440 px
+//   await uiAudit({ paths: ["/admin"] })  just some pages
+// Each page loads in an iframe of that width, so one call covers phone, tablet and
+// desktop. It reports what made bugs before:
+//   wide      the page is wider than the screen (sideways scroll)
+//   clipped   text that does not fit its box and is cut or spills out
+//   split     an amount or percentage broken across two lines ("23" / "%")
+//   corner    text crowding a rounded corner (padding smaller than the radius asks)
+//   overlap   two siblings drawn over each other
+//   stacked   a checkbox or radio above its text instead of beside it
+// It returns the issues and prints them as a table; [] means nothing found.
+
+// Buttons that only open a form (nothing is saved by clicking them): each one found
+// on a page is opened, its dialog audited, then closed.
+const FORM_BUTTONS = ["Registrar clase", "Agregar maestra", "Tarifa por asistencia", "Otro monto", "Monto adicional", "Registrar gasto", "Registrar ingreso",
+  "Agregar gasto fijo", "Agregar plataforma u origen", "Nueva clienta", "Nueva factura", "Tus datos fiscales", "+ Clase extra", "Agregar cliente"];
+
+// Every page of the work area (staffNav in src/ui.tsx, plus the ones reached from it).
+// A page added to the menu should be added here too; links on the current page are
+// included anyway.
+const PAGES = ["/admin", "/admin/ventas", "/admin/clientas", "/admin/equipo", "/admin/productos", "/admin/horario", "/admin/reservas", "/admin/pagos",
+  "/admin/finanzas", "/admin/finanzas/ingresos", "/admin/finanzas/gastos", "/admin/finanzas/maestras", "/admin/finanzas/plataformas", "/admin/finanzas/facturas",
+  "/staff", "/staff/hoy", "/staff/clases", "/staff/clientas", "/staff/productos", "/staff/inventario", "/staff/reportes", "/staff/mensajes"];
+
+async function uiAudit({ widths = [390, 820, 1440], wait = 1500, paths, dialogs = true } = {}) {
+  const menu = paths ?? [...new Set([...PAGES, ...[...document.querySelectorAll('a[href^="/admin"], a[href^="/staff"]')].map((a) => a.getAttribute("href").split("?")[0])])];
+  const issues = [];
+  const checked = [];
+  for (const width of widths) {
+    for (const path of menu) {
+      const frame = document.createElement("iframe");
+      frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${width}px;height:900px;border:0`;
+      document.body.append(frame);
+      await new Promise((ok) => { frame.onload = ok; frame.src = path; });
+      await new Promise((ok) => setTimeout(ok, wait));
+      const win = frame.contentWindow;
+      for (const i of auditDocument(win)) issues.push({ width, path, ...i });
+      checked.push(`${width} ${path}`);
+      if (dialogs) {
+        for (const name of FORM_BUTTONS) {
+          const button = [...win.document.querySelectorAll("button")].find((b) => b.textContent.trim() === name && !b.disabled);
+          if (!button) continue;
+          button.click();
+          await new Promise((ok) => setTimeout(ok, 400));
+          if (!win.document.querySelector(".modal")) continue;
+          for (const i of auditDocument(win, win.document.querySelector(".modal"))) issues.push({ width, path: `${path} › ${name}`, ...i });
+          checked.push(`${width} ${path} › ${name}`);
+          win.document.querySelector('.modal [aria-label="Cerrar"]')?.click();
+          await new Promise((ok) => setTimeout(ok, 300));
+        }
+      }
+      frame.remove();
+    }
+  }
+  console.log(`ui-audit: ${checked.length} pantallas revisadas`, checked);
+  console.table(issues);
+  uiAudit.checked = checked;
+  return issues;
+}
+
+// root: audit only inside this element (an open dialog); the whole page otherwise.
+function auditDocument(win, root = null) {
+  const doc = win.document;
+  const found = [];
+  const seen = new Set();
+  const label = (el) => {
+    const cls = typeof el.className === "string" && el.className.trim() ? `.${el.className.trim().split(/\s+/).join(".")}` : "";
+    return `${el.tagName.toLowerCase()}${cls}`;
+  };
+  const text = (el) => (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const add = (kind, el, detail) => {
+    const key = `${kind}|${label(el)}|${text(el)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    found.push({ kind, element: label(el), text: text(el), detail });
+  };
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const s = win.getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.05;
+  };
+  const scrolls = (el) => { const s = win.getComputedStyle(el); return /(auto|scroll)/.test(s.overflowX); };
+  const insideScroller = (el) => { for (let p = el.parentElement; p; p = p.parentElement) if (scrolls(p)) return true; return false; };
+
+  if (!root && doc.documentElement.scrollWidth > win.innerWidth + 1) {
+    found.push({ kind: "wide", element: "page", text: "", detail: `${doc.documentElement.scrollWidth}px en ${win.innerWidth}px` });
+  }
+
+  const all = [...(root ? root.querySelectorAll("*") : doc.querySelectorAll("main *, header *, nav *, .modal *"))].filter((el) => !(el instanceof win.SVGElement) && visible(el));
+
+  for (const el of all) {
+    const s = win.getComputedStyle(el);
+    if (s.display === "inline" || /^(INPUT|SELECT|TEXTAREA|OPTION|IMG|CANVAS|VIDEO)$/.test(el.tagName)) continue;
+    // clipped: content wider than the box, outside any scrolling strip
+    // (an ellipsis on purpose is not a bug)
+    if (!scrolls(el) && s.textOverflow !== "ellipsis" && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0 && text(el) && !insideScroller(el)) {
+      add("clipped", el, `${el.scrollWidth}px de contenido en ${el.clientWidth}px`);
+    }
+    // corner: a filled, rounded box whose text starts inside the curve
+    const radius = parseFloat(s.borderTopLeftRadius);
+    const filled = s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.backgroundColor !== "transparent";
+    const box = el.getBoundingClientRect();
+    if (filled && radius >= 16 && box.height > radius * 2.4 && !/^(BUTTON|A)$/.test(el.tagName)) {
+      const range = doc.createRange();
+      const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
+      const first = walker.nextNode();
+      if (first) {
+        range.selectNodeContents(first);
+        const t = range.getBoundingClientRect();
+        const dx = t.left - box.left, dy = t.top - box.top;
+        // Crowded when the text starts within the curve's height and closer to the
+        // side than 70 % of the radius (the Inicio card: 16 px of side on a 28 px corner).
+        if (t.width > 0 && dx < radius * 0.7 && dy < radius) add("corner", el, `texto a ${Math.round(dx)}×${Math.round(dy)}px de una esquina de ${radius}px`);
+      }
+    }
+    // overlap: siblings in normal flow drawn over each other
+    if (el.children.length > 1 && /(flex|grid)/.test(s.display)) {
+      const kids = [...el.children].filter((k) => visible(k) && !/(absolute|fixed)/.test(win.getComputedStyle(k).position));
+      for (let i = 0; i < kids.length; i++) {
+        for (let j = i + 1; j < kids.length; j++) {
+          const a = kids[i].getBoundingClientRect(), b = kids[j].getBoundingClientRect();
+          const w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (w > 2 && h > 2) add("overlap", el, `${label(kids[i])} sobre ${label(kids[j])} (${Math.round(w)}×${Math.round(h)}px)`);
+        }
+      }
+    }
+  }
+
+  // stacked: a checkbox or radio drawn above its own text instead of beside it
+  for (const box of (root ?? doc).querySelectorAll('label input[type="checkbox"], label input[type="radio"]')) {
+    const lab = box.closest("label");
+    if (!visible(box) || !text(lab)) continue;
+    const r = box.getBoundingClientRect(), l = lab.getBoundingClientRect();
+    if (r.bottom <= l.bottom - 8 && l.height > r.height * 2 && Math.abs((r.left + r.width / 2) - (l.left + l.width / 2)) < 12) add("stacked", lab, "la casilla queda arriba del texto");
+  }
+
+  // split: an amount or a percentage that wraps in the middle
+  const walker = doc.createTreeWalker(root ?? doc.body, NodeFilter.SHOW_TEXT);
+  const money = /\$\s?\d[\d,.]*|\d[\d,.]*\s?%/g;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!n.parentElement || !visible(n.parentElement)) continue;
+    for (const m of n.textContent.matchAll(money)) {
+      const range = doc.createRange();
+      range.setStart(n, m.index);
+      range.setEnd(n, m.index + m[0].length);
+      const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+      if (tops.size > 1) add("split", n.parentElement, `"${m[0]}" en ${tops.size} líneas`);
+    }
+  }
+  // A figure alone in its box ("$1,300", "23 %") must take one line of text; the
+  // lines are counted on the text itself, so padding and min-height do not count.
+  for (const el of all) {
+    if (el.children.length || !/^\$?\s?\d[\d,.]*\s?%?$/.test(text(el))) continue;
+    const range = doc.createRange();
+    range.selectNodeContents(el);
+    const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+    if (tops.size > 1) add("split", el, `la cifra ocupa ${tops.size} líneas`);
+  }
+  return found;
+}
+
+if (typeof window !== "undefined") Object.assign(window, { uiAudit, auditDocument });

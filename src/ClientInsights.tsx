@@ -54,7 +54,7 @@ export default function ClientInsights() {
     api("/staff/messages/phone-check", { method: "POST", body: { userId: p.id, status } })
       .then(() => { toast(status === "verified" ? `${p.name}: teléfono verificado` : `${p.name}: hay que pedirle otro teléfono`); load(); })
       .catch((e) => toast(errorText(e), "error"));
-  const pct = (n: number) => `${Math.round(n * 100)} %`;
+  const pct = (n: number) => `${Math.round(n * 100)}\u00a0%`;
 
   if (!cards?.length && !goal) return null;
   return (

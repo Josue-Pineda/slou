@@ -494,28 +494,31 @@ export function TeacherTools({ onSaved }: { onSaved: () => void }) {
 // Stays open after saving so reception can log a whole day of classes in a row.
 function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { month: string; teachers: Teacher[]; tiers: Tier[]; initial?: Teacher; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const [f, setF] = useState({ teacherId: initial?.id ?? teachers[0]?.id ?? "", date: defaultDay(month), time: "", people: "", cancelled: false });
+  const [f, setF] = useState({ teacherId: initial?.id ?? teachers[0]?.id ?? "", date: defaultDay(month), time: "", people: "", cancelled: false, amount: "" });
   const [log, setLog] = useState<string[]>([]);
   const teacher = teachers.find((x) => x.id === f.teacherId);
   const people = f.people === "" ? null : Number(f.people);
+  // A specific amount agreed for this class, instead of the tiers or the rate.
+  const custom = f.cancelled || f.amount.trim() === "" ? null : pesos(f.amount);
   const preview = !teacher ? null
     : f.cancelled ? 0
+    : custom !== null ? custom
     : teacher.scheme === "per_class_tiered" ? (people === null ? null : tierFor(tiers, people))
     : teacher.scheme === "per_class_flat" ? teacher.rateCents
     : null;
   // Without a head count yet (a class ahead of time, or one whose count comes later) it is
   // scheduled for that day instead: it shows in Clases, where the count is recorded.
-  const plan = !f.cancelled && (f.date > todayLocal() || people === null);
+  const plan = !f.cancelled && (f.date > todayLocal() || (people === null && custom === null));
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     act(
       () => plan
         ? api("/staff/classes/extra", { method: "POST", body: { teacherId: f.teacherId, date: f.date, time: f.time } })
           .then(() => setLog((l) => [`${teacher?.name} · ${dayLabel(f.date)} ${ampm(f.time)} · agendada, falta registrar personas`, ...l]))
-        : api<{ payCents: number }>("/admin/finance/classes", { method: "POST", body: { teacherId: f.teacherId, date: f.date, time: f.time || null, people: f.cancelled ? null : people, cancelled: f.cancelled } })
+        : api<{ payCents: number }>("/admin/finance/classes", { method: "POST", body: { teacherId: f.teacherId, date: f.date, time: f.time || null, people: f.cancelled ? null : people, cancelled: f.cancelled, payCents: custom } })
           .then((r) => setLog((l) => [`${teacher?.name} · ${dayLabel(f.date)} ${f.time} · ${money(r.payCents)}`, ...l])),
       plan ? "Clase agendada" : "Clase registrada",
-      () => { setF({ ...f, time: "", people: "", cancelled: false }); onSaved(); },
+      () => { setF({ ...f, time: "", people: "", cancelled: false, amount: "" }); onSaved(); },
     );
   };
   return (
@@ -536,6 +539,7 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
           </label>
           <label><span className="tag">Personas <span className="muted">· opcional</span></span><input type="number" inputMode="numeric" min={0} max={studioBeds} placeholder="Aún no se sabe" disabled={f.cancelled || f.date > todayLocal()} value={f.cancelled || f.date > todayLocal() ? "" : f.people} onChange={(e) => setF({ ...f, people: e.target.value })} /></label>
         </div>
+        <label><span className="tag">Monto específico <span className="muted">· opcional, si esta clase no paga lo de siempre</span></span><input inputMode="decimal" placeholder="Lo del tabulador o la tarifa" disabled={f.cancelled || f.date > todayLocal()} value={f.cancelled || f.date > todayLocal() ? "" : f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
         <label className="toggle"><input type="checkbox" checked={f.cancelled} onChange={(e) => setF({ ...f, cancelled: e.target.checked })} /> Se canceló antes (paga $0)</label>
         <p className="muted hint">
           {teacher ? schemeText(teacher) : ""}
@@ -895,7 +899,7 @@ function ExpenseForm({ month, item, categories, accounts, onClose, onSaved }: { 
         </div>
         <AccountField value={f.paidFrom} accounts={accounts} onChange={(v) => setF({ ...f, paidFrom: v })} />
         <label className="check"><input type="checkbox" checked={f.invoiced} onChange={(e) => setF({ ...f, invoiced: e.target.checked })} /><span>Tengo la factura de este gasto (su IVA se resta del IVA por pagar)</span></label>
-        {f.invoiced ? <label><span className="tag">IVA de la factura</span><input inputMode="decimal" placeholder={vatInside(pesos(f.amount)) ? `${money(vatInside(pesos(f.amount)))} si el monto trae 16 %` : "$"} value={f.vat} onChange={(e) => setF({ ...f, vat: e.target.value })} /></label> : null}
+        {f.invoiced ? <label><span className="tag">IVA de la factura</span><input inputMode="decimal" placeholder={vatInside(pesos(f.amount)) ? `${money(vatInside(pesos(f.amount)))} si el monto trae 16\u00a0%` : "$"} value={f.vat} onChange={(e) => setF({ ...f, vat: e.target.value })} /></label> : null}
         <label><span className="tag">Nota <span className="muted">(opcional)</span></span><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
         <button type="submit" className="primary">Guardar gasto</button>
       </form>
