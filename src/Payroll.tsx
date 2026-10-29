@@ -180,7 +180,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
                 {r.partner ? null : (
                   <div className="pay-foot">
                     <p className="small-note">
-                      Semana {mxn(r.weekCents)}{r.paidCents ? ` · pagado ${mxn(r.paidCents)}` : ""} · <strong className={r.pendingCents ? "due-text" : "ok-text"}>{r.pendingCents ? `por pagar ${mxn(r.pendingCents)}` : r.weekCents ? "pagada ✓" : "sin clases"}</strong>
+                      Semana {mxn(r.weekCents)}{r.paidCents ? ` · pagado ${mxn(r.paidCents)}` : ""} · <strong className={r.pendingCents ? "due-text" : "ok-text"}>{r.pendingCents ? `por pagar ${mxn(r.pendingCents)}` : r.weekCents ? "pagada" : "sin clases"}</strong>
                       {r.earlierCents ? <span className="due-text"> · debe {mxn(r.earlierCents)} de semanas anteriores</span> : null}
                     </p>
                     {due(r) > 0 ? (

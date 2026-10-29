@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Check, X } from "lucide-react";
 import { api, errorText, type User } from "./api";
 import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 import { Roster } from "./Roster";
@@ -164,7 +165,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
 
       {day && total === 0 ? (
         <Empty title="No hay clases en el horario para este día">
-          {isAdmin ? <>Arma el horario semanal en <a href="/admin/horario">Nómina → Horario semanal</a>. Mientras, puedes agregar una clase extra.</> : "Pide a administración que cargue el horario. Mientras, puedes agregar una clase extra."}
+          {isAdmin ? <>Arma el horario semanal en <a href="/admin/horario">Clases → Horario semanal</a>. Mientras, puedes agregar una clase extra.</> : "Pide a administración que cargue el horario. Mientras, puedes agregar una clase extra."}
         </Empty>
       ) : null}
 
@@ -176,7 +177,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
             const head = (
               <div className="slot-head">
                 <span className="slot-time">{hhmm(s.time)}{s.client ? <span className="client-tag on">{s.client}</span> : null}{s.planId ? <span className="client-tag">Extra</span> : null}</span>
-                {s.classId ? <span className={s.cancelled ? "slot-check off" : "slot-check"} aria-hidden>{s.cancelled ? "×" : "✓"}</span> : overdue(s) ? <span className="chip warn">Pendiente</span> : null}
+                {s.classId ? <span className={s.cancelled ? "slot-check off" : "slot-check"} aria-hidden>{s.cancelled ? <X aria-hidden /> : <Check aria-hidden />}</span> : overdue(s) ? <span className="chip warn">Pendiente</span> : null}
                 {s.time && !s.cancelled ? (
                   <button className="book-chip" onClick={() => setRoster(s.time)} aria-label={`Reservas de las ${hhmm(s.time)}`}>
                     {/* Until the Fitune integration, most bookings live in Fitune: a recorded class
@@ -235,7 +236,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
             <article key={x.classId} className="panel slot is-done">
               <div className="slot-head">
                 <span className="slot-time">{hhmm(x.time)}<span className="client-tag">Extra</span></span>
-                <span className="slot-check" aria-hidden>✓</span>
+                <span className="slot-check" aria-hidden><Check /></span>
               </div>
               <p className="slot-who"><strong>{x.taughtBy}</strong></p>
               <p className="slot-count">{x.cancelled ? "Cancelada" : `${x.people ?? "—"} ${x.people === 1 ? "persona" : "personas"}`}</p>

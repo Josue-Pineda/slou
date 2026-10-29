@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { TriangleAlert } from "lucide-react";
 import { api, dateOf, errorText, mxn, PAYMENT_LABEL } from "./api";
 import { Loading } from "./ui";
 import { clock } from "./time";
@@ -42,7 +43,7 @@ export function ClientProfile({ id }: { id: string }) {
         <div><dt>Compras en Front Desk</dt><dd>{mxn(t.spentCents)} <span className="muted">· {t.sales} {t.sales === 1 ? "venta" : "ventas"}</span></dd></div>
       </dl>
 
-      {data.healthNotes ? <p className="roster-health">⚠ Salud: {data.healthNotes}</p> : null}
+      {data.healthNotes ? <p className="roster-health"><TriangleAlert className="inline-icon" aria-hidden /> Salud: {data.healthNotes}</p> : null}
       {!data.waiverAt ? <p className="muted small">Todavía no firma el deslinde (se le pide en su primera reserva desde la app).</p> : null}
       {data.bookings?.length ? (
         <>

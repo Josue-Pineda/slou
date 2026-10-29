@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Gift, Minus, Plus, ScanLine, Search } from "lucide-react";
 import QRCode from "qrcode";
 import { api, ApiError, errorText, mxn, PAYMENT_LABEL, type Member, type Product, type Sale, type User } from "./api";
 import Scanner from "./Scanner";
@@ -171,7 +172,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
           {done.sale.items.some((i) => i.isReward) && done.sale.totalCents === 0 ? (
             <>
               <p className="tag">Premio entregado</p>
-              <p className="done-total">🎁 Smoothie gratis</p>
+              <p className="done-total"><Gift className="inline-icon" aria-hidden /> Smoothie gratis</p>
             </>
           ) : (
             <>
@@ -250,16 +251,16 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
             ) : (
               <>
                 <div className="two">
-                  <button onClick={() => setPicker("scan")}>Escanear tarjeta</button>
-                  <button onClick={() => setPicker("search")}>Buscar</button>
+                  <button onClick={() => setPicker("scan")}><ScanLine className="btn-icon" aria-hidden />Escanear</button>
+                  <button onClick={() => setPicker("search")}><Search className="btn-icon" aria-hidden />Buscar</button>
                 </div>
-                <button className="secondary full" onClick={() => setPicker("create")}>+ Crear tarjeta nueva</button>
+                <button className="secondary full" onClick={() => setPicker("create")}><Plus className="btn-icon" aria-hidden />Crear tarjeta nueva</button>
                 <p className="muted hint">Sin clienta, la venta se registra igual, sin sellos. Si no tiene tarjeta, créala aquí y esta compra ya le suma.</p>
               </>
             )}
             {member && member.card.rewardsAvailable > 0 ? (
               <div className="reward-box">
-                <p><strong>🎁 Tiene {member.card.rewardsAvailable} smoothie{member.card.rewardsAvailable > 1 ? "s" : ""} gratis.</strong> {reward ? "Se aplica en esta venta:" : "¿Lo usa ahora? Elige cuál:"}</p>
+                <p><Gift className="inline-icon" aria-hidden /> <strong>Tiene {member.card.rewardsAvailable} smoothie{member.card.rewardsAvailable > 1 ? "s" : ""} gratis.</strong> {reward ? "Se aplica en esta venta:" : "¿Lo usa ahora? Elige cuál:"}</p>
                 <div className="chips">
                   {smoothies.map((s) => (
                     <button key={s.id} className={reward === s.id ? "chip on" : "chip"} onClick={() => setReward(reward === s.id ? null : s.id)}>{s.name}</button>
@@ -292,9 +293,9 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
                 <li key={l.product.id}>
                   <span className="line-name">{l.product.name}</span>
                   <span className="stepper">
-                    <button aria-label={`Quitar un ${l.product.name}`} onClick={() => add(l.product.id, -1)}>−</button>
+                    <button aria-label={`Quitar un ${l.product.name}`} onClick={() => add(l.product.id, -1)}><Minus aria-hidden /></button>
                     <span>{l.qty}</span>
-                    <button aria-label={`Agregar un ${l.product.name}`} onClick={() => add(l.product.id, 1)}>+</button>
+                    <button aria-label={`Agregar un ${l.product.name}`} onClick={() => add(l.product.id, 1)}><Plus aria-hidden /></button>
                   </span>
                   <span className="line-total">{mxn(l.product.priceCents * l.qty)}</span>
                 </li>
@@ -347,7 +348,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
         </Modal>
       ) : null}
       {rewardFor && member && member.publicId === rewardFor ? (
-        <Modal title={`🎁 ${member.name?.split(" ")[0] ?? "Tu clienta"} tiene ${member.card.rewardsAvailable > 1 ? `${member.card.rewardsAvailable} smoothies gratis` : "un smoothie gratis"}`} onClose={() => setRewardFor(null)}>
+        <Modal title={`${member.name?.split(" ")[0] ?? "Tu clienta"} tiene ${member.card.rewardsAvailable > 1 ? `${member.card.rewardsAvailable} smoothies gratis` : "un smoothie gratis"}`} onClose={() => setRewardFor(null)}>
           <p className="muted">Completó sus {member.card.stampsPerReward} sellos. ¿Cuál quiere?</p>
           <div className="reward-grid">
             {smoothies.map((p) => (

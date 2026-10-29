@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { CircleCheck } from "lucide-react";
 import { api, errorText, mxn, type User } from "./api";
 import ClientInsights from "./ClientInsights";
 import { Loading, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
@@ -89,7 +90,7 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
         <div className="home-grid">
           <div className="home-main">
             <Alerts alerts={d.alerts} onDone={load} />
-            {!d.alerts.length ? <p className="all-clear">✓ Todo al día: no hay pendientes.</p> : null}
+            {!d.alerts.length ? <p className="all-clear"><CircleCheck className="inline-icon" aria-hidden /> Todo al día: no hay pendientes.</p> : null}
 
             <h2 className="tag section-title">Hoy</h2>
             <div className="kpis">

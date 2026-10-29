@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Settings2, Trash2 } from "lucide-react";
 import { api, ApiError, errorText, studioBeds } from "./api";
 import { Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 import type { User } from "./api";
@@ -111,7 +112,7 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
         </label>
       </div>
       <p className="muted hint">
-        Arrastra una clase a otro día u hora · suelta una maestra sobre una clase para dársela o sobre una hora vacía para agregar · arrastra a 🗑 para quitar.
+        Arrastra una clase a otro día u hora · suelta una maestra sobre una clase para dársela o sobre una hora vacía para agregar · arrastra a «Quitar» para borrarla.
         En el iPad: toca una clase o una maestra y luego toca dónde va. {later ? <strong>Los cambios empiezan el {short(from)}; antes sigue el horario de hoy.</strong> : "Los cambios empiezan hoy; las clases ya registradas no cambian."}
       </p>
 
@@ -125,7 +126,7 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
           ))}
         </div>
         <button type="button" className={`board-bin${over === "bin" ? " over" : ""}${picked?.kind === "slot" ? " armed" : ""}`} aria-label="Quitar clase"
-          onClick={() => picked?.kind === "slot" && drop(picked, "bin")} {...dropProps("bin", "bin")}>🗑 Quitar</button>
+          onClick={() => picked?.kind === "slot" && drop(picked, "bin")} {...dropProps("bin", "bin")}><Trash2 className="btn-icon" aria-hidden />Quitar</button>
       </div>
 
       {!data ? <Loading /> : (
@@ -145,7 +146,7 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
                           <div className={`board-slot${picked?.kind === "slot" && picked.id === s.id ? " picked" : ""}`} style={{ background: color.get(s.teacherId) ?? "#eee" }}
                             onClick={(e) => { if (picked?.kind === "teacher") return; e.stopPropagation(); tapPick({ kind: "slot", id: s.id }); }} {...dragProps({ kind: "slot", id: s.id })}>
                             <span className="board-slot-top"><strong>{s.teacher}</strong>
-                              <button type="button" className="board-gear" aria-label={`Nombre y lugares de la clase de ${s.teacher}`} onClick={(e) => { e.stopPropagation(); setEditing(s); }}>⚙</button></span>
+                              <button type="button" className="board-gear" aria-label={`Nombre y lugares de la clase de ${s.teacher}`} onClick={(e) => { e.stopPropagation(); setEditing(s); }}><Settings2 aria-hidden /></button></span>
                             {s.className ? <span className="small">{s.className}</span> : null}
                             {data.clients.length ? <button type="button" className={s.client ? "client-tag on" : "client-tag"} title="Cambiar grupo" onClick={(e) => { e.stopPropagation(); cycleClient(s); }}>{s.client ?? "Estudio"}</button> : null}
                             {s.startsOn && s.startsOn > today() ? <span className="small">desde {short(s.startsOn)}</span> : null}
@@ -162,12 +163,12 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
         </div>
       )}
       {editing ? <SlotSettings slot={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} /> : null}
-      {picked ? <p className="board-picked">{picked.kind === "slot" ? "Clase seleccionada: toca otra hora para moverla o 🗑 para quitarla." : `${nameOf(picked.id)} seleccionada: toca una clase para dársela o una hora vacía para agregarle clase.`} <button className="link" onClick={() => setPicked(null)}>Cancelar</button></p> : null}
+      {picked ? <p className="board-picked">{picked.kind === "slot" ? "Clase seleccionada: toca otra hora para moverla o «Quitar» para borrarla." : `${nameOf(picked.id)} seleccionada: toca una clase para dársela o una hora vacía para agregarle clase.`} <button className="link" onClick={() => setPicked(null)}>Cancelar</button></p> : null}
     </section>
   );
 }
 
-// Nómina → Horario semanal: the board on its own page.
+// Clases → Horario semanal: the board on its own page.
 export default function SchedulePage({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [teachers, setTeachers] = useState<TeacherLite[] | null>(null);
   useEffect(() => {
@@ -181,7 +182,7 @@ export default function SchedulePage({ user, onLogout }: { user: User; onLogout:
   );
 }
 
-// ⚙ on a class: the name clients see, and how many beds each platform may take.
+// The settings button on a class: the name clients see, and how many beds each platform may take.
 const PLATFORMS = [["fitpass", "Fitpass"], ["totalpass", "TotalPass"], ["wellhub", "Wellhub"]] as const;
 function SlotSettings({ slot, onClose, onSaved }: { slot: Slot; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();

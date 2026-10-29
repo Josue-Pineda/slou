@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { TriangleAlert } from "lucide-react";
 import { api, ApiError, errorText, type Member } from "./api";
 import { BedMap } from "./Book";
 import { Loading, MemberSearch, Modal, useToast } from "./ui";
@@ -64,7 +65,7 @@ export function Roster({ date, time, onClose, onChange }: { date: string; time: 
                   <span className="roster-who">
                     <strong>{r.name || "Clienta"}</strong>
                     <span className="muted small">{viaLabel(r)}{r.packageName ? ` · ${r.packageName}` : ""} · {STATUS[r.status]}{r.source === "fitune" ? " · reservó en Fitune" : ""}</span>
-                    {r.healthNotes ? <span className="roster-health">⚠ {r.healthNotes}</span> : null}
+                    {r.healthNotes ? <span className="roster-health"><TriangleAlert className="inline-icon" aria-hidden /> {r.healthNotes}</span> : null}
                     {!r.waiver && r.source !== "fitune" ? <span className="muted small">Falta firmar el deslinde en su app</span> : null}
                   </span>
                   <span className="roster-actions">

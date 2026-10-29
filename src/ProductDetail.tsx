@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import { api, dateOf, errorText, mxn, pct, pesos, timeOf, type Product, type User } from "./api";
 import { BarChart } from "./Charts";
 import { Empty, Loading, staffNav, useToast, WorkBar } from "./ui";
@@ -127,7 +128,7 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
   return (
     <main className="work">
       <WorkBar title={user.role === "admin" ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />
-      <a className="back" href="/staff/productos">← Productos</a>
+      <a className="back" href="/staff/productos"><ArrowLeft className="inline-icon" aria-hidden /> Productos</a>
       {error ? <p className="error">{error}</p> : null}
       {!d && !error ? <Loading /> : null}
       {d && p ? (

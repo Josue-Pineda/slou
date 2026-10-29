@@ -17,10 +17,12 @@
     "db:reset:local": "node scripts/local-state.mjs reset"
   },
   "dependencies": {
+    "@fontsource-variable/manrope": "5.3.0",
     "@fontsource/bagel-fat-one": "5.3.0",
     "@fontsource/ibm-plex-mono": "5.3.0",
     "hono": "4.13.10",
     "jose": "6.2.12",
+    "lucide-react": "1.56.0",
     "qr-scanner": "1.4.2",
     "qrcode": "1.5.4",
     "react": "19.3.0",

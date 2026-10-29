@@ -45,7 +45,7 @@ export default function BookingSettings({ user, onLogout }: { user: User; onLogo
             <p className="muted hint">Cancelar tarde descuenta la clase del paquete. Si alguien cancela, la primera de la lista de espera toma su cama sola. Las clases que nadie marcó como "Llegó" quedan como "No llegó" al registrar la clase.</p>
             <button type="submit" className="primary" disabled={!dirty}>Guardar reglas</button>
           </form>
-          <p className="muted hint">El nombre de cada clase y sus lugares por plataforma (Fitpass, TotalPass, Wellhub) se ponen en Horario semanal: toca ⚙ en la clase.</p>
+          <p className="muted hint">El nombre de cada clase y sus lugares por plataforma (Fitpass, TotalPass, Wellhub) se ponen en Clases → Horario semanal, con el botón de ajustes de cada clase.</p>
         </>
       )}
     </main>

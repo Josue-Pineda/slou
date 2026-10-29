@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check } from "lucide-react";
 import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
 import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
@@ -542,7 +543,7 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
         </p>
         <button type="submit" className="primary">{plan ? "Agendar clase" : "Guardar clase"}</button>
       </form>
-      {log.length ? <ul className="changes">{log.map((l, i) => <li key={i}>✓ {l}</li>)}</ul> : null}
+      {log.length ? <ul className="changes">{log.map((l, i) => <li key={i}><Check className="inline-icon" aria-hidden /> {l}</li>)}</ul> : null}
     </Modal>
   );
 }
@@ -805,7 +806,7 @@ function Expenses({ month }: { month: string }) {
             const hint = r.expectedCents ?? r.lastCents;
             return (
               <li key={r.id} className={r.paidCents ? "is-paid" : ""}>
-                <span className="check" aria-hidden>{r.paidCents ? "✓" : ""}</span>
+                <span className="check" aria-hidden>{r.paidCents ? <Check /> : null}</span>
                 <span className="grow">
                   <strong>{r.name}</strong>{isAuto(r) ? <span className="chip auto">Automático</span> : r.autoFrom ? <span className="chip auto">Automático desde {monthName(r.autoFrom, { month: "long" })}</span> : null}
                   <span className="muted block">

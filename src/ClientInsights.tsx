@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Check, HeartHandshake, Info, PartyPopper, Sparkles, Star, TrendingUp, type LucideIcon } from "lucide-react";
 import { api, errorText } from "./api";
 import { useRefreshOnReturn, useToast } from "./ui";
 
@@ -10,6 +11,10 @@ type Kind = "welcome" | "celebrate" | "vip" | "opportunity" | "care" | "info";
 interface Person { id: string; name: string; phone: string | null; note: string; text?: string; triggerKey?: string; optIn: boolean; ask?: "phone" | "check" }
 interface Goal { rate: number; target: number; converted: number; total: number; monthRate: number | null }
 interface Card { key: string; kind: Kind; icon: string; title: string; subtitle: string; people: Person[]; more: number; href?: string; action?: string }
+
+// One line icon per kind of card (the server's emoji is not shown).
+const KIND_ICON: Record<Kind, LucideIcon> = { welcome: Sparkles, celebrate: PartyPopper, vip: Star, opportunity: TrendingUp, care: HeartHandshake, info: Info };
+const KindIcon = ({ kind }: { kind: Kind }) => { const I = KIND_ICON[kind] ?? Info; return <I />; };
 
 const waLink = (phone: string, text: string) => `https://wa.me/52${phone}?text=${encodeURIComponent(text)}`;
 const PROMO: Kind[] = ["opportunity", "care"];
@@ -66,7 +71,7 @@ export default function ClientInsights() {
         {(cards ?? []).map((c) => (
           <article key={c.key} className={`insight ${c.kind}`}>
             <header>
-              <span className="insight-icon" aria-hidden="true">{c.icon}</span>
+              <span className="insight-icon" aria-hidden="true"><KindIcon kind={c.kind} /></span>
               <div>
                 <h3>{c.title}</h3>
                 <p className="muted small-note">{c.subtitle}</p>
@@ -85,7 +90,7 @@ export default function ClientInsights() {
                     ) : p.ask === "check" ? (
                       <span className="insight-actions">
                         <button className="small wa-btn" onClick={() => window.open(waLink(p.phone!, p.text ?? ""), "_blank", "noopener")}>WhatsApp</button>
-                        <button className="small" onClick={() => checked(p, "verified")} aria-label={`El teléfono de ${p.name} existe`}>✓ Existe</button>
+                        <button className="small" onClick={() => checked(p, "verified")} aria-label={`El teléfono de ${p.name} existe`}><Check className="btn-icon" aria-hidden />Existe</button>
                         <button className="link small" onClick={() => checked(p, "invalid")}>No existe</button>
                       </span>
                     ) : p.text ? (

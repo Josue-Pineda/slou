@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Gift } from "lucide-react";
 import { api, dateOf, errorText, type User } from "./api";
 import { Empty, Loading, Modal, staffNav, useDebounced, useToast, WorkBar } from "./ui";
 import { CustomerForm, ImportCustomers, type CustomerFields } from "./CustomerAdmin";
@@ -118,7 +119,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
           </div>
         ) : (
           <div className="chips">
-            <button className={filter === "reward" ? "chip on" : "chip"} onClick={() => setFilter(filter === "reward" ? "all" : "reward")}>🎁 Con premio</button>
+            <button className={filter === "reward" ? "chip on" : "chip"} onClick={() => setFilter(filter === "reward" ? "all" : "reward")}><Gift className="btn-icon" aria-hidden />Con premio</button>
           </div>
         )}
       </div>
@@ -140,7 +141,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
                 <tr key={r.id} onClick={() => openRow(r)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && openRow(r)}>
                   <td><strong>{r.name}</strong><span className="muted block">{r.email}</span></td>
                   <td className="mono">{r.phone}</td>
-                  <td className="num">{r.balance}{(r.rewardsAvailable ?? 0) > 0 ? <a className="chip reward redeem" href={redeemHref(r)} onClick={(e) => e.stopPropagation()}>🎁 Canjear</a> : null}</td>
+                  <td className="num">{r.balance}{(r.rewardsAvailable ?? 0) > 0 ? <a className="chip reward redeem" href={redeemHref(r)} onClick={(e) => e.stopPropagation()}><Gift className="btn-icon" aria-hidden />Canjear</a> : null}</td>
                   <td className="num">{r.smoothies}</td>
                   <td>{r.lastVisit ? dateOf(`${r.lastVisit}T12:00:00`) : <span className="muted">Nunca</span>}</td>
                   {isAdmin ? (
@@ -168,7 +169,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
             <div><dt>Correo</dt><dd>{open.row.email}</dd></div>
           </dl>
           {(open.row.rewardsAvailable ?? 0) > 0 ? (
-            <a className="button primary reward-cta" href={redeemHref(open.row)}>🎁 Canjear smoothie gratis{(open.row.rewardsAvailable ?? 0) > 1 ? ` (tiene ${open.row.rewardsAvailable})` : ""}</a>
+            <a className="button primary reward-cta" href={redeemHref(open.row)}><Gift className="btn-icon" aria-hidden />Canjear smoothie gratis{(open.row.rewardsAvailable ?? 0) > 1 ? ` (tiene ${open.row.rewardsAvailable})` : ""}</a>
           ) : null}
           <div className="head-actions">
             <button className="small" onClick={() => edit(open.row)}>Editar datos</button>

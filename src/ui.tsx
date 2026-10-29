@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type Member, type User } from "./api";
+import { Banknote, Bell, CalendarDays, ChartColumn, ClipboardCheck, HandCoins, House, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { Logo } from "./LoyaltyCard";
 import { enablePush, PUSH_WHY } from "./push";
 
@@ -47,15 +48,30 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 export const Loading = ({ text = "Cargando…" }: { text?: string }) => <p className="loading muted">{text}</p>;
 
 // ---------- work-area chrome (reception & admin) ----------
-// Quick actions, behind the floating button at the bottom left of every work
-// screen. The side menu holds places; this holds the things done many times a day.
-export const QUICK = [
-  { href: "/staff", label: "Nueva venta", icon: "🛒", main: true },
-  { href: "/staff/clases", label: "Registrar clases", icon: "🧘", main: true },
-  { href: "/admin/pagos", label: "Pagar maestras", icon: "💸", admin: true },
-  { href: "/admin/finanzas/gastos", label: "Registrar gasto", icon: "🧾", admin: true },
-  { href: "/admin/finanzas/ingresos", label: "Registrar ingreso", icon: "💰", admin: true },
-  { href: "/staff/mensajes", label: "Seguimiento", icon: "💬" },
+// Two levels, always visible: sections in the side menu (a rail on an iPad, a
+// bottom bar on a phone) and the pages of the current section as tabs at the top.
+
+// Closes a popover on Escape or a tap outside it.
+function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && close();
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
+    document.addEventListener("mousedown", away);
+    window.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc); };
+  }, [open, close, ref]);
+}
+
+// Quick actions, behind "Nuevo" in the top bar of every work screen. The menu
+// holds places; this holds the things done many times a day.
+export const QUICK: { href: string; label: string; icon: LucideIcon; admin?: boolean }[] = [
+  { href: "/staff", label: "Nueva venta", icon: ShoppingBag },
+  { href: "/staff/clases", label: "Registrar clases", icon: ClipboardCheck },
+  { href: "/admin/pagos", label: "Pagar maestras", icon: HandCoins, admin: true },
+  { href: "/admin/finanzas/gastos", label: "Registrar gasto", icon: Receipt, admin: true },
+  { href: "/admin/finanzas/ingresos", label: "Registrar ingreso", icon: Banknote, admin: true },
+  { href: "/staff/mensajes", label: "Seguimiento", icon: MessageCircle },
 ];
 
 // Who is signed in, for the avatar; App sets it once per load.
@@ -67,7 +83,7 @@ function Avatar({ u, size = 36 }: { u: User; size?: number }) {
   const [broken, setBroken] = useState(false);
   return u.photoUrl && !broken
     ? <img className="avatar-img" src={u.photoUrl} alt="" width={size} height={size} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
-    : <span className="avatar-initials" style={{ width: size, height: size, fontSize: size * 0.4 }}>{initials(u)}</span>;
+    : <span className="avatar-initials" style={{ width: size, height: size, fontSize: size * 0.38 }}>{initials(u)}</span>;
 }
 
 // The circle at the top right: account, team (admin) and sign out.
@@ -77,14 +93,8 @@ function ProfileMenu({ onLogout }: { onLogout?: () => void }) {
   const [form, setForm] = useState({ firstName: signedIn?.firstName ?? "", lastName: signedIn?.lastName ?? "" });
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", away);
-    window.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc); };
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, close, ref);
   const u = signedIn;
   if (!u) return null;
   const save = async (e: React.FormEvent) => {
@@ -108,12 +118,12 @@ function ProfileMenu({ onLogout }: { onLogout?: () => void }) {
   };
   return (
     <div className="profile-menu" ref={ref}>
-      <button className="avatar-btn" aria-label="Mi cuenta" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}><Avatar u={u} /></button>
+      <button className="avatar-btn" aria-label="Mi cuenta" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}><Avatar u={u} size={40} /></button>
       {open ? (
-        <div className="profile-pop" role="menu">
+        <div className="pop profile-pop" role="menu">
           <div className="profile-head">
-            <Avatar u={u} size={48} />
-            <div><strong>{fullName}</strong><span className="muted block small">{u.email}</span><span className="tag">{u.role === "admin" ? "Administración" : "Front Desk"}</span></div>
+            <Avatar u={u} size={44} />
+            <div><strong>{fullName}</strong><span className="muted block small">{u.email}</span><span className="role-chip">{u.role === "admin" ? "Administración" : "Front Desk"}</span></div>
           </div>
           {editing ? (
             <form className="profile-form" onSubmit={save}>
@@ -124,10 +134,10 @@ function ProfileMenu({ onLogout }: { onLogout?: () => void }) {
             </form>
           ) : (
             <>
-              <button role="menuitem" className="profile-item" onClick={() => setEditing(true)}>Editar mi nombre</button>
-              {u.role === "admin" ? <a role="menuitem" className="profile-item" href="/admin/equipo">Equipo y accesos</a> : null}
-              <button role="menuitem" className="profile-item" onClick={testPush}>Probar notificaciones aquí</button>
-              {onLogout ? <button role="menuitem" className="profile-item danger-text" onClick={onLogout}>Cerrar sesión</button> : null}
+              <button role="menuitem" className="pop-item" onClick={() => setEditing(true)}><UserRound aria-hidden />Editar mi nombre</button>
+              {u.role === "admin" ? <a role="menuitem" className="pop-item" href="/admin/equipo"><ShieldCheck aria-hidden />Equipo y accesos</a> : null}
+              <button role="menuitem" className="pop-item" onClick={testPush}><Bell aria-hidden />Probar notificaciones aquí</button>
+              {onLogout ? <button role="menuitem" className="pop-item danger-text" onClick={onLogout}><LogOut aria-hidden />Cerrar sesión</button> : null}
             </>
           )}
           {!editing && error ? <p className="muted small profile-note">{error}</p> : null}
@@ -137,53 +147,50 @@ function ProfileMenu({ onLogout }: { onLogout?: () => void }) {
     </div>
   );
 }
-// The floating "+" at the bottom left: opens the quick actions from any screen,
-// so a sale can be started without going back to Inicio.
-function QuickFab() {
+
+// "Nuevo" in the top bar: the quick actions from any screen, so a sale can be
+// started without going back to Inicio.
+function NewMenu() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", away);
-    window.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc); };
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, close, ref);
   const isAdmin = signedIn?.role === "admin";
   const here = location.pathname.replace(/\/$/, "") || "/";
-  const items = QUICK.filter((q) => isAdmin || !q.admin);
-  // On the sale screen itself the button would only cover it: the menu has the rest.
-  if (here === "/staff") return null;
   return (
-    <div className={open ? "quick-fab open" : "quick-fab"} ref={ref}>
+    <div className="new-menu" ref={ref}>
+      <button className="primary new-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Plus aria-hidden /><span>Nuevo</span>
+      </button>
       {open ? (
-        <nav className="quick-pop" aria-label="Accesos rápidos">
-          {items.map((q) => (
-            <a key={q.href} href={q.href} className={q.main ? "quick-item main" : "quick-item"} aria-current={here === q.href ? "page" : undefined}>
-              <span aria-hidden="true">{q.icon}</span>{q.label}
+        <nav className="pop new-pop" aria-label="Accesos rápidos">
+          {QUICK.filter((q) => isAdmin || !q.admin).map((q) => (
+            <a key={q.href} href={q.href} className="pop-item" aria-current={here === q.href ? "page" : undefined}>
+              <q.icon aria-hidden />{q.label}
             </a>
           ))}
         </nav>
       ) : null}
-      <button className="fab-btn" aria-label={open ? "Cerrar accesos rápidos" : "Accesos rápidos: nueva venta y más"} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <span aria-hidden="true">{open ? "×" : "+"}</span><span className="fab-text">{open ? "Cerrar" : "Nueva venta"}</span>
-      </button>
     </div>
   );
 }
 
-// A side menu grouped by section, like Fitune: fixed on a computer and an iPad
-// in landscape, a drawer behind ☰ on narrower screens.
 export interface NavItem { href: string; label: string; section: string }
 
-// One icon per menu section, the same family as the quick-access button.
-const SECTION_ICON: Record<string, string> = {
-  "Front Desk": "🛒", Clases: "🧘", Clientas: "👥", "Nómina": "💸", Tienda: "🛍️", Finanzas: "💰", Reportes: "📊",
-};
+// The sections, in menu order, with their icon. A section's link opens its first page.
+const SECTIONS: { name: string; icon: LucideIcon }[] = [
+  { name: "Inicio", icon: House },
+  { name: "Ventas", icon: ShoppingBag },
+  { name: "Clases", icon: CalendarDays },
+  { name: "Clientas", icon: Users },
+  { name: "Nómina", icon: HandCoins },
+  { name: "Tienda", icon: Package },
+  { name: "Finanzas", icon: Landmark },
+  { name: "Reportes", icon: ChartColumn },
+];
 
-// Pages reached from the profile menu, not the side menu: their name for the top bar.
-const OFF_MENU: Record<string, string> = { "/admin/equipo": "Equipo y accesos" };
+// A phone's bottom bar has room for five: past that, the last one is "Más".
+const BAR_MAX = 5;
 
 // The item that owns the current page: exact match or the longest prefix. The
 // two area roots (Inicio, Nueva venta) only own themselves.
@@ -192,66 +199,111 @@ function activeItem(nav: NavItem[]) {
   return nav.filter((n) => here === n.href || (n.href !== "/admin" && n.href !== "/staff" && here.startsWith(`${n.href}/`))).sort((a, b) => b.href.length - a.href.length)[0];
 }
 
-export function WorkBar({ title, user, nav, onLogout }: { title: string; user: string; nav: NavItem[]; onLogout?: () => void }) {
+export function WorkBar({ title, nav, onLogout }: { title: string; user?: string; nav: NavItem[]; onLogout?: () => void }) {
   const current = activeItem(nav);
-  const [open, setOpen] = useState(false);
   // The link just tapped, highlighted at once while the next page loads.
   const [going, setGoing] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
   const home = nav.some((n) => n.href === "/admin") ? "/admin" : "/staff";
-  const sections = [...new Set(nav.map((n) => n.section))];
+  const sections = SECTIONS.map((s) => ({ ...s, pages: nav.filter((n) => n.section === s.name) })).filter((s) => s.pages.length);
+  const here = going ? sections.find((s) => s.pages.some((p) => p.href === going))?.name : current?.section;
+  const pages = sections.find((s) => s.name === current?.section)?.pages ?? [];
+  const inBar = sections.length > BAR_MAX ? sections.slice(0, BAR_MAX - 1) : sections;
+  const inMore = sections.length > BAR_MAX && !inBar.some((s) => s.name === here);
   useEffect(() => {
-    if (!open) return;
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    if (!more) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMore(false);
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
-  }, [open]);
+  }, [more]);
+  const go = (href: string) => { setGoing(href); setMore(false); };
+  // On a narrow screen the tabs scroll: bring the current one into view.
+  const tabs = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const on = tabs.current?.querySelector<HTMLElement>("a.on");
+    if (on && tabs.current) tabs.current.scrollLeft = on.offsetLeft - (tabs.current.clientWidth - on.offsetWidth) / 2;
+  }, []);
+  const sectionLink = (s: (typeof sections)[number], cls: string) => (
+    <a key={s.name} href={s.pages[0].href} className={`${cls}${here === s.name ? " on" : ""}`}
+      aria-current={here === s.name ? "true" : undefined} onClick={() => go(s.pages[0].href)}>
+      <span className="nav-icon"><s.icon aria-hidden /></span><span className="nav-label">{s.name}</span>
+    </a>
+  );
   return (
     <>
-      <header className="topbar">
-        <button className="menu-btn" aria-label="Abrir menú" aria-expanded={open} onClick={() => setOpen(true)}>☰</button>
-        <a href={home} className="workbar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
-        <span className="topbar-here">{current?.label ?? OFF_MENU[location.pathname] ?? ""}</span>
-        <ProfileMenu onLogout={onLogout} />
-      </header>
-      {open ? <div className="sidebar-scrim" onClick={() => setOpen(false)} /> : null}
-      <aside className={open ? "sidebar open" : "sidebar"} aria-label="Menú">
+      <aside className="sidebar" aria-label={`Menú de ${title}`}>
         <a href={home} className="sidebar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
-        <nav className="sidebar-nav">
-          {sections.map((sec) => (
-            <div key={sec || "top"} className={current?.section === sec && sec ? "side-section here" : "side-section"} role={sec ? "group" : undefined} aria-label={sec || undefined}>
-              {sec ? <span className="side-title"><span className="side-icon" aria-hidden="true">{SECTION_ICON[sec] ?? "•"}</span>{sec}</span> : null}
-              {nav.filter((n) => n.section === sec).map((n) => (
-                <a key={n.href} href={n.href}
-                  className={`side-link${sec ? "" : " top"}${current?.href === n.href ? " on" : ""}${going === n.href ? " going" : ""}`}
-                  aria-current={current?.href === n.href ? "page" : undefined}
-                  onClick={() => { setGoing(n.href); setOpen(false); }}>
-                  {sec ? null : <span className="side-icon" aria-hidden="true">🏠</span>}{n.label}
-                </a>
-              ))}
-            </div>
-          ))}
-        </nav>
+        <nav className="sidebar-nav">{sections.map((s) => sectionLink(s, "side-link"))}</nav>
       </aside>
-      <QuickFab />
+
+      <header className="topbar">
+        <a href={home} className="topbar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
+        {pages.length > 1 ? (
+          <nav className="page-tabs" aria-label={current?.section} ref={tabs}>
+            {pages.map((p) => {
+              const on = (going ?? current?.href) === p.href;
+              return <a key={p.href} href={p.href} className={on ? "on" : undefined} aria-current={current?.href === p.href ? "page" : undefined} onClick={() => go(p.href)}>{p.label}</a>;
+            })}
+          </nav>
+        ) : <span className="page-tabs-spacer" />}
+        <div className="topbar-actions">
+          <NewMenu />
+          <ProfileMenu onLogout={onLogout} />
+        </div>
+      </header>
+
+      <nav className="bottom-nav" aria-label={`Menú de ${title}`}>
+        {inBar.map((s) => sectionLink(s, "bottom-link"))}
+        {sections.length > BAR_MAX ? (
+          <button className={`bottom-link${inMore || more ? " on" : ""}`} aria-expanded={more} onClick={() => setMore((v) => !v)}>
+            <span className="nav-icon"><LayoutGrid aria-hidden /></span><span className="nav-label">Más</span>
+          </button>
+        ) : null}
+      </nav>
+      {more ? (
+        <div className="sheet-backdrop" onClick={() => setMore(false)}>
+          <nav className="sheet" aria-label="Todas las secciones" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-head"><strong>Secciones</strong><button className="icon-btn" aria-label="Cerrar" onClick={() => setMore(false)}><X aria-hidden /></button></div>
+            {sections.map((s) => (
+              <div key={s.name} className={here === s.name ? "sheet-section on" : "sheet-section"}>
+                {s.pages.length === 1 ? (
+                  <a className="sheet-title" href={s.pages[0].href} onClick={() => go(s.pages[0].href)}><s.icon aria-hidden />{s.name}</a>
+                ) : (
+                  <>
+                    <span className="sheet-title"><s.icon aria-hidden />{s.name}</span>
+                    <div className="sheet-links">
+                      {s.pages.map((p) => <a key={p.href} href={p.href} className={current?.href === p.href ? "on" : undefined} onClick={() => go(p.href)}>{p.label}</a>)}
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+          </nav>
+        </div>
+      ) : null}
     </>
   );
 }
 
-// One place per screen, by section. Nómina holds everything about paying
-// teachers (week, month and timetable); its totals feed Finanzas as "Sueldos".
+// One place per screen, by section. Nómina holds paying teachers (week and
+// month; its totals feed Finanzas as "Sueldos"); the timetable lives in Clases.
 export const staffNav = (isAdmin: boolean): NavItem[] => [
-  ...(isAdmin ? [{ href: "/admin", label: "Inicio", section: "" }] : []),
-  { href: "/staff", label: "Nueva venta", section: "Front Desk" },
-  { href: "/staff/hoy", label: "Ventas del día", section: "Front Desk" },
+  ...(isAdmin ? [{ href: "/admin", label: "Inicio", section: "Inicio" }] : []),
+  { href: "/staff", label: "Nueva venta", section: "Ventas" },
+  { href: "/staff/hoy", label: "Ventas del día", section: "Ventas" },
   { href: "/staff/clases", label: "Clases y reservas", section: "Clases" },
-  ...(isAdmin ? [{ href: "/admin/reservas", label: "Reglas de reserva", section: "Clases" }] : []),
+  ...(isAdmin
+    ? [
+        { href: "/admin/horario", label: "Horario semanal", section: "Clases" },
+        { href: "/admin/reservas", label: "Reglas de reserva", section: "Clases" },
+      ]
+    : []),
   { href: isAdmin ? "/admin/clientas" : "/staff/clientas", label: "Clientas", section: "Clientas" },
   { href: "/staff/mensajes", label: "Seguimiento", section: "Clientas" },
   ...(isAdmin
     ? [
         { href: "/admin/pagos", label: "Semana", section: "Nómina" },
         { href: "/admin/finanzas/maestras", label: "Mes", section: "Nómina" },
-        { href: "/admin/horario", label: "Horario semanal", section: "Nómina" },
       ]
     : []),
   { href: "/staff/productos", label: "Productos y paquetes", section: "Tienda" },
@@ -261,7 +313,7 @@ export const staffNav = (isAdmin: boolean): NavItem[] => [
         { href: "/admin/finanzas", label: "Resumen del mes", section: "Finanzas" },
         { href: "/admin/finanzas/ingresos", label: "Ingresos", section: "Finanzas" },
         { href: "/admin/finanzas/gastos", label: "Gastos", section: "Finanzas" },
-        { href: "/admin/finanzas/plataformas", label: "Cuadre de plataformas", section: "Finanzas" },
+        { href: "/admin/finanzas/plataformas", label: "Plataformas", section: "Finanzas" },
         { href: "/admin/finanzas/facturas", label: "Facturas", section: "Finanzas" },
       ]
     : []),
@@ -347,7 +399,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="link" onClick={onClose}>Cerrar</button>
+          <button className="icon-btn" aria-label="Cerrar" onClick={onClose}><X aria-hidden /></button>
         </div>
         {children}
       </div>

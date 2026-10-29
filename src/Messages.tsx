@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Check, Smartphone } from "lucide-react";
 import { api, errorText, type User } from "./api";
 import { parseCsv } from "./csv";
 import { toFituneRows, type FituneKind } from "./fitune";
@@ -89,7 +90,7 @@ function Queue({ isAdmin, goImport }: { isAdmin: boolean; goImport: () => void }
   if (!d) return <Loading />;
   if (!d.items.length) {
     return (
-      <Empty title="✓ No hay mensajes pendientes">
+      <Empty title="No hay mensajes pendientes">
         Aquí aparecen las clientas de First Time después de su 1ª y de su 2ª clase.{isAdmin ? <> Los datos llegan al <button className="link" onClick={goImport}>importar los reportes de Fitune</button>.</> : null}
       </Empty>
     );
@@ -120,7 +121,7 @@ function Queue({ isAdmin, goImport }: { isAdmin: boolean; goImport: () => void }
                   <textarea className="msg-text" rows={5} value={text[i.triggerKey] ?? i.text} onChange={(e) => setText({ ...text, [i.triggerKey]: e.target.value })} aria-label={`Mensaje para ${fullName(i)}`} />
                   {i.phone ? (
                     <div className="pay-actions">
-                      <span className="muted small-note">📱 {i.phone.replace(/(\d{2})(\d{4})(\d{4})/, "$1 $2 $3")}</span>
+                      <span className="muted small-note"><Smartphone className="inline-icon" aria-hidden /> {i.phone.replace(/(\d{2})(\d{4})(\d{4})/, "$1 $2 $3")}</span>
                       <button className="link small" onClick={() => log(i, "skipped", text[i.triggerKey] ?? i.text).catch((e) => toast(errorText(e), "error"))}>Omitir</button>
                       {d.apiEnabled ? <button className="small" onClick={() => sendApi(i)}>Enviar automático</button> : null}
                       <button className="primary pay-btn wa-btn" onClick={() => send(i)}>Enviar por WhatsApp</button>
@@ -260,7 +261,7 @@ function Import() {
             <strong>{f.kind === "packs" ? "Membresías y packs" : f.kind === "contacts" ? "Detalles de contacto" : "Últimas asistencias"}</strong> <span className="muted">· {f.name}</span>
             <p>{s.rows} renglones · {s.contacts} clientas ({s.newContacts} nuevas, {s.withoutPhone} sin teléfono) · {s.packages} paquetes nuevos · {f.kind === "attendance" ? `${s.visits} clases · ${s.bookings ?? 0} reservas próximas (con cama en Clases y reservas)${s.bookingsUpdated ? `, ${s.bookingsUpdated} actualizadas` : ""} · ` : f.kind === "contacts" ? `${s.visits} próximas reservas · ` : ""}{s.firstTime} First Time</p>
             {s.issueCount || f.skipped ? <p className="due-text small-note">{s.issueCount + f.skipped} renglones sin fecha o correo se omitieron.</p> : null}
-            {f.done ? <p className="ok-text small-note">✓ Importado</p> : null}
+            {f.done ? <p className="ok-text small-note"><Check className="inline-icon" aria-hidden /> Importado</p> : null}
           </div>
         );
       })}
