@@ -45,7 +45,7 @@ struct MyClassesView: View {
     }
 }
 
-// Tarjeta: the QR reception scans for stamps and check-in.
+// Mi código: the QR reception scans to find her and check her in.
 struct CardView: View {
     @EnvironmentObject var model: AppModel
 
@@ -57,11 +57,10 @@ struct CardView: View {
                         Logo(height: 30)
                         if let qr = QR.image("SLOU:\(me.user.publicId)") {
                             Image(uiImage: qr).interpolation(.none).resizable().scaledToFit().frame(width: 220, height: 220)
-                                .accessibilityLabel("Código QR de tu tarjeta")
+                                .accessibilityLabel("Tu código QR")
                         }
                         Text(me.user.name ?? "").font(.headline).foregroundStyle(Color.ink)
-                        StampRow(card: me.card)
-                        Text("Muéstralo en recepción al llegar y al pagar.").font(.subheadline).foregroundStyle(Color.muted)
+                        Text("Muéstralo en recepción al llegar a tu clase.").font(.subheadline).foregroundStyle(Color.muted)
                     }
                     .padding(24)
                     .frame(maxWidth: .infinity)
@@ -72,7 +71,7 @@ struct CardView: View {
             }
             .padding(16)
             .background(Color.page)
-            .navigationTitle("Tarjeta")
+            .navigationTitle("Mi código")
             .onAppear { UIScreen.main.brightness = max(UIScreen.main.brightness, 0.8) }
         }
     }

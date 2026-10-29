@@ -5,7 +5,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("push", (event) => {
   event.waitUntil((async () => {
-    let msg = { title: "SLOU", body: "Tienes una clase pronto.", url: "/?tab=clases" };
+    let msg = { title: "SLOU", body: "Tienes una clase pronto.", url: "/cuenta?tab=clases" };
     try {
       const res = await fetch("/api/me/reminder", { credentials: "include" });
       if (res.ok) msg = await res.json();

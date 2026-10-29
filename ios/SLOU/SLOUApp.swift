@@ -40,7 +40,7 @@ struct MainTabs: View {
             HomeView().tabItem { Label("Inicio", systemImage: "house") }.tag("inicio")
             BookView().tabItem { Label("Reservar", systemImage: "calendar.badge.plus") }.tag("reservar")
             NavigationStack { CommunityView() }.tabItem { Label("Comunidad", systemImage: "bubble.left.and.bubble.right") }.tag("comunidad")
-            CardView().tabItem { Label("Tarjeta", systemImage: "qrcode") }.tag("tarjeta")
+            CardView().tabItem { Label("Mi código", systemImage: "qrcode") }.tag("tarjeta")
             AccountView().tabItem { Label("Cuenta", systemImage: "person.crop.circle") }.tag("cuenta")
         }
         // A tapped reminder opens its tab (Mis clases), even from a cold start.

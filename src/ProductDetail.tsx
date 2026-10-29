@@ -148,26 +148,21 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
 
           {edit ? (
             <form className="panel product-form" onSubmit={save}>
-              {p.package ? null : d.everSold && user.role !== "admin" ? (
+              {/* No more drinks since 2026-10-29: an old smoothie or drink can only become a shop item. */}
+              {p.package || p.category === "merch" ? null : d.everSold && user.role !== "admin" ? (
                 <p className="muted hint">Tipo: <strong>{KIND_LABEL[p.category]}</strong>. Ya tiene ventas; si el tipo está mal, pide a administración que lo corrija.</p>
               ) : (
                 <div className="seg kind" role="radiogroup" aria-label="Tipo de producto">
-                  {(["merch", "smoothie", "other"] as const).map((k) => (
+                  {([p.category, "merch"] as const).map((k) => (
                     <button key={k} type="button" role="radio" aria-checked={edit.category === k} className={edit.category === k ? "on" : ""} onClick={() => setEdit({ ...edit, category: k })}>{KIND_LABEL[k]}</button>
                   ))}
                 </div>
               )}
               {edit.category !== p.category ? (
                 <div className="warn">
-                  <p>{edit.category === "smoothie" ? "Pasará a sumar 1 sello por venta y no llevará inventario." : edit.category === "merch" ? "No sumará sellos y empezará a llevar inventario desde 0." : "No sumará sellos ni llevará inventario; solo se vende."}</p>
+                  <p>{edit.category === "merch" ? "Empezará a llevar inventario desde 0." : "Dejará de llevar inventario."}</p>
                   {d.everSold ? (
-                    <p>Las ventas que ya tiene cambian a {KIND_LABEL[edit.category]} y siguen ligadas a las clientas que lo compraron.{p.category === "smoothie" ? " Los sellos que ya se dieron se respetan." : ""}</p>
-                  ) : null}
-                  {d.everSold && edit.category === "smoothie" && d.soldToMembers.units > 0 ? (
-                    <label className="check">
-                      <input type="checkbox" checked={edit.grantStamps !== false} onChange={(e) => setEdit({ ...edit, grantStamps: e.target.checked })} />
-                      <span>Dar los {d.soldToMembers.units} {d.soldToMembers.units === 1 ? "sello" : "sellos"} que faltaron a {d.soldToMembers.customers} {d.soldToMembers.customers === 1 ? "clienta" : "clientas"}</span>
-                    </label>
+                    <p>Las ventas que ya tiene cambian a {KIND_LABEL[edit.category]} y siguen ligadas a las clientas que lo compraron.</p>
                   ) : null}
                 </div>
               ) : null}

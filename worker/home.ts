@@ -3,7 +3,7 @@ import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { isDate, localToday, tz } from "./util";
 import { autoExpenses, dueIn, OWED_SQL, settledIn, unconfirmedIn, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
-import { STAMPS_PER_REWARD, STUDIO_BEDS } from "./rules";
+import { STUDIO_BEDS } from "./rules";
 import { now } from "./db";
 import { followUps } from "./messages";
 
@@ -159,10 +159,6 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
            SELECT p.name, (SELECT COALESCE(SUM(qty), 0) FROM inventory_movements m WHERE m.product_id = p.id) AS stock
            FROM products p WHERE p.active = 1 AND p.track_stock = 1) WHERE stock <= 2 ORDER BY stock LIMIT 6`,
       ),
-      db.prepare(
-        `SELECT COUNT(*) AS n FROM (SELECT u.id FROM users u JOIN stamp_events e ON e.user_id = u.id
-         WHERE u.phone IS NOT NULL AND u.deleted_at IS NULL GROUP BY u.id HAVING SUM(e.qty) >= ${STAMPS_PER_REWARD})`,
-      ),
     ];
     const admin = isAdmin
       ? [
@@ -197,7 +193,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       : [];
     if (isAdmin) await autoExpenses(c);
     const res = await db.batch([...base, ...admin]);
-    const [sales, classes, lowStock, rewards] = res.map((r) => r.results);
+    const [sales, classes, lowStock] = res.map((r) => r.results);
     const k = classes[0] as { scheduled: number; recorded: number | null; overdue: number | null };
 
     type Alert = { tone: "warn" | "info"; text: string; href: string; action: string; post?: string };
@@ -234,8 +230,6 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
     }
     const pendingFollowUps = (await followUps(c.env)).length;
     if (pendingFollowUps) alerts.push({ tone: "info", text: `${pendingFollowUps} ${pendingFollowUps === 1 ? "clienta de First Time espera" : "clientas de First Time esperan"} su mensaje de seguimiento`, href: "/staff/mensajes", action: "Escribir" });
-    const rewardsPending = (rewards[0] as { n: number }).n;
-    if (rewardsPending) alerts.push({ tone: "info", text: `${rewardsPending} ${rewardsPending === 1 ? "clienta tiene" : "clientas tienen"} un smoothie gratis por canjear`, href: isAdmin ? "/admin/clientas?filtro=premio" : "/staff/clientas?filtro=premio", action: "Canjear" });
 
     return c.json({
       today,

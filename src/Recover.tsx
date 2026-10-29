@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "./api";
-import { Logo } from "./LoyaltyCard";
+import { Logo } from "./Logo";
 
 // Landing page for the one-time QR reception shows on the iPad.
 export default function Recover() {
@@ -23,7 +23,7 @@ export default function Recover() {
         </header>
         <div className="pass-body login">
           {error ? <p className="error">{error}</p> : <p className="muted">Recuperando tu tarjeta…</p>}
-          {error ? <a href="/">Ir al inicio</a> : null}
+          {error ? <a href="/sitio">Ir al sitio</a> : null}
         </div>
       </div>
     </main>

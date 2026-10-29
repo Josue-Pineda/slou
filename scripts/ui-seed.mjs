@@ -47,7 +47,7 @@ await call("POST", "/admin/finance/expenses", {
 });
 
 // A product and a customer with long names, and a sale of many of them.
-const product = (await call("POST", "/staff/catalog", { name: `Smoothie de mango, piña, espinaca y jengibre grande ${run}`.slice(0, 60), category: "smoothie", priceCents: 12345 })).product;
+const product = (await call("POST", "/staff/catalog", { name: `Calcetas antiderrapantes de algodón orgánico talla grande ${run}`.slice(0, 60), category: "merch", group: "Accesorios", priceCents: 12345, initialStock: 50 })).product;
 const phone = `55${String(Date.now()).slice(-8)}`;
 await call("POST", "/staff/customers", { firstName: "Ana Sofía Guadalupe", lastName: `Hernández de la Garza Villaseñor ${run}`, phone, email: `larga-${run}@slou.test`, marketingOptIn: true });
 await call("POST", "/staff/sales", { saleId: crypto.randomUUID(), paymentMethod: "card", items: [{ productId: product.id, qty: 50 }] });

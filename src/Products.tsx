@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { api, errorText, mxn, pesos, type Category, type Product, type User } from "./api";
 import { Empty, Loading, staffNav, useToast, WorkBar } from "./ui";
 
-type Kind = "smoothie" | "merch" | "other" | "package";
+// Since 2026-10-29 the studio sells no drinks (the new place has no kitchen):
+// new products are shop items or class packages only.
+type Kind = "merch" | "package";
 
 // Catalog for reception and admin. Every change is recorded with who made it;
 // the history lives on each product's page.
@@ -14,9 +16,8 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
   const [q, setQ] = useState("");
   const [showHidden, setShowHidden] = useState(false);
   const [adding, setAdding] = useState(false);
-  // No type preselected: it decides stamps and stock, so reception picks it on purpose.
+  // No type preselected: it decides stock or classes, so reception picks it on purpose.
   const [form, setForm] = useState({ kind: null as Kind | null, name: "", group: "", price: "", cost: "", stock: "", credits: "", days: "30" });
-  const looksLikeSmoothie = form.kind === "merch" && /smoothie|licuado|batido/i.test(`${form.name} ${form.group}`);
   const [restockFor, setRestockFor] = useState<{ id: string; qty: string } | null>(null);
 
   const load = () =>
@@ -41,7 +42,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
         method: "POST",
         body: {
           name: form.name,
-          category: (form.kind === "package" ? "other" : form.kind) as Category,
+          category: (form.kind === "package" ? "other" : "merch") as Category,
           package: form.kind === "package" ? { credits: form.credits.trim() ? Number(form.credits) : null, days: Number(form.days) } : undefined,
           group: form.kind === "merch" ? form.group || undefined : undefined,
           priceCents,
@@ -77,7 +78,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
   const grouped = useMemo(() => {
     const m = new Map<string, Product[]>();
     for (const p of visible) m.set(p.group, [...(m.get(p.group) ?? []), p]);
-    return [...m].sort(([a], [b]) => (a === "Smoothies" ? -1 : b === "Smoothies" ? 1 : a.localeCompare(b, "es")));
+    return [...m].sort(([a], [b]) => a.localeCompare(b, "es"));
   }, [visible]);
   const hiddenCount = (products ?? []).filter((p) => !p.active).length;
 
@@ -93,16 +94,13 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
         <form className="panel product-form" onSubmit={create}>
           <div className="seg kind" role="radiogroup" aria-label="Tipo de producto">
             <button type="button" role="radio" aria-checked={form.kind === "merch"} className={form.kind === "merch" ? "on" : ""} onClick={() => setForm({ ...form, kind: "merch" })}>Producto de tienda</button>
-            <button type="button" role="radio" aria-checked={form.kind === "smoothie"} className={form.kind === "smoothie" ? "on" : ""} onClick={() => setForm({ ...form, kind: "smoothie" })}>Smoothie</button>
-            <button type="button" role="radio" aria-checked={form.kind === "other"} className={form.kind === "other" ? "on" : ""} onClick={() => setForm({ ...form, kind: "other" })}>Bebida sin sello</button>
             <button type="button" role="radio" aria-checked={form.kind === "package"} className={form.kind === "package" ? "on" : ""} onClick={() => setForm({ ...form, kind: "package" })}>Paquete de clases</button>
           </div>
           <p className={form.kind ? "muted hint" : "hint strong"}>
-            {form.kind === "merch" ? "Pinzas, calcetas, ropa, botellas… Llevan inventario y no suman sellos." : form.kind === "smoothie" ? "Suma 1 sello por cada uno. No lleva inventario." : form.kind === "other" ? "Café, matcha y otras bebidas: se venden en Nueva venta pero no suman sellos ni llevan inventario." : form.kind === "package" ? "8 clases, mensualidad, First Time… Al venderlo en Nueva venta (con la clienta elegida) queda en su ficha con sus clases y su vencimiento, y entra a Finanzas." : "Primero elige qué es: un smoothie suma sellos; un producto de tienda lleva inventario; una bebida sin sello solo se vende."}
+            {form.kind === "merch" ? "Pinzas, calcetas, ropa, botellas… Llevan inventario." : form.kind === "package" ? "8 clases, mensualidad, First Time… Al venderlo en Nueva venta (con la clienta elegida) queda en su ficha con sus clases y su vencimiento, y entra a Finanzas." : "Primero elige qué es: un producto de tienda lleva inventario; un paquete de clases queda en la ficha de la clienta."}
           </p>
-          {looksLikeSmoothie ? <p className="warn">¿Es un smoothie? Elige <strong>Smoothie</strong> para que sume sellos a la clienta.</p> : null}
           <div className="form-row">
-            <label><span className="tag">Nombre</span><input required autoFocus value={form.name} placeholder={form.kind === "merch" ? "Ej. Pinzas carey · par" : form.kind === "other" ? "Ej. Matcha latte" : form.kind === "package" ? "Ej. 8 Clases" : "Ej. Pumpkin Pulse"} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+            <label><span className="tag">Nombre</span><input required autoFocus value={form.name} placeholder={form.kind === "package" ? "Ej. 8 Clases" : "Ej. Pinzas carey · par"} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             {form.kind === "merch" ? (
               <label>
                 <span className="tag">Grupo</span>
@@ -136,7 +134,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
 
       {error ? <p className="error">{error}</p> : null}
       {!products && !error ? <Loading /> : null}
-      {products && products.length === 0 ? <Empty title="Aún no hay productos">Toca “Agregar producto” para dar de alta smoothies y artículos de tienda.</Empty> : null}
+      {products && products.length === 0 ? <Empty title="Aún no hay productos">Toca “Agregar producto” para dar de alta artículos de tienda y paquetes de clases.</Empty> : null}
       {products && products.length > 0 && visible.length === 0 ? <Empty title={`Nada coincide con “${q}”`}>Revisa cómo se escribe o busca por grupo.</Empty> : null}
 
       {grouped.map(([group, items]) => (

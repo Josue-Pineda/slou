@@ -53,9 +53,9 @@ final class NearStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         let content = UNMutableNotificationContent()
         content.title = "Llegaste a SLOU"
         if let next {
-            content.body = "Tu clase es a las \(Fmt.time(next.time))\(next.bed.map { ", cama \($0)" } ?? ""). Muestra tu tarjeta en recepción."
+            content.body = "Tu clase es a las \(Fmt.time(next.time))\(next.bed.map { ", cama \($0)" } ?? ""). Muestra tu código en recepción."
         } else {
-            content.body = "Muestra tu tarjeta en recepción para sumar tus sellos."
+            content.body = "Muestra tu código en recepción al llegar."
         }
         content.sound = .default
         content.userInfo = ["tab": "tarjeta"]

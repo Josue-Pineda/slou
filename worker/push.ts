@@ -89,12 +89,12 @@ async function reminderFor(env: Env, userId: string) {
      WHERE b.user_id = ? AND b.status = 'booked' AND (b.class_date || ' ' || b.class_time) > ? AND (b.class_date || ' ' || b.class_time) <= ?
      ORDER BY b.class_date, b.class_time LIMIT 1`,
   ).bind(userId, localStamp(env), localStamp(env, 180)).first<{ date: string; time: string; bed: number; name: string }>();
-  if (!b) return { title: "SLOU", body: "Las notificaciones de SLOU funcionan en este celular ✓", url: "/?tab=clases", tab: "clases" };
+  if (!b) return { title: "SLOU", body: "Las notificaciones de SLOU funcionan en este celular ✓", url: "/cuenta?tab=clases", tab: "clases" };
   const h = Number(b.time.slice(0, 2));
   return {
     title: `Tu clase de ${b.name} es a las ${h % 12 || 12}:${b.time.slice(3)} ${h < 12 ? "am" : "pm"}`,
     body: `Cama ${b.bed}. Si ya no puedes ir, cancela en la app para liberar tu lugar.`,
-    url: "/?tab=clases", tab: "clases",
+    url: "/cuenta?tab=clases", tab: "clases",
   };
 }
 

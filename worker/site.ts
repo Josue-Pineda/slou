@@ -26,7 +26,7 @@ export function registerSiteRoutes(app: Hono<AppEnv>) {
     return c.json({
       beds: STUDIO_BEDS,
       packages: results.map((p) => ({ ...p, buyUrl: p.buyUrl ?? FITUNE_PRICING })),
-      booking: cfg.clientBooking ? { inApp: true, url: "/?tab=reservar" } : { inApp: false, url: FITUNE_BOOKING },
+      booking: cfg.clientBooking ? { inApp: true, url: "/cuenta" } : { inApp: false, url: FITUNE_BOOKING },
     });
   });
 

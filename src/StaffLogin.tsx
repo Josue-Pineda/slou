@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, type Config } from "./api";
-import { Logo } from "./LoyaltyCard";
+import { Logo } from "./Logo";
 
 declare global {
   interface Window {
@@ -104,7 +104,7 @@ export default function StaffLogin(props: { config: Config; onLogin: () => void;
         </div>
       </div>
       <nav className="links">
-        <a href="/">Tarjeta de clienta</a>
+        <a href="/sitio">¿Eres clienta? Reserva en el sitio</a>
       </nav>
     </main>
   );

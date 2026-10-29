@@ -1,9 +1,9 @@
 import type { Config, User } from "./api";
-import { Logo } from "./LoyaltyCard";
+import { Logo } from "./Logo";
 
-// A staff or admin Google account is not a customer and has no card: its home
-// points to the work screens. A receptionist who buys smoothies registers her
-// own card with the form, like any customer.
+// A staff or admin Google account is not a customer: its home points to the
+// work screens. A receptionist who takes classes signs up on the website, like
+// any customer.
 export default function StaffHome({ config, user, onLogout }: { config: Config; user: User; onLogout: () => void }) {
   return (
     <main className="page">
@@ -15,7 +15,7 @@ export default function StaffHome({ config, user, onLogout }: { config: Config; 
           <p className="tag">{user.role === "admin" ? "Administración" : "Front Desk"} · {user.email}</p>
           <a className="button primary" href="/staff">Abrir Front Desk</a>
           {user.role === "admin" ? <a className="button" href="/admin">Administración</a> : null}
-          <p className="muted small-note">Esta cuenta es para trabajar. Tu tarjeta de clienta se crea aparte, con el formulario.</p>
+          <p className="muted small-note">Esta cuenta es para trabajar. Para reservar clases como clienta, crea tu cuenta en el sitio.</p>
         </div>
       </div>
       <nav className="links">

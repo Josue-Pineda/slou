@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, setStudioBeds, type Card as CardData, type Config, type History, type User } from "./api";
-import StaffLogin from "./StaffLogin";
 import Login from "./Login";
 import Register from "./Register";
 import Recover from "./Recover";
-import CardPage from "./Card";
+import CardPage, { CUSTOMER_HOME } from "./Card";
 import Staff from "./Staff";
 import Today from "./Today";
 import Dashboard from "./Dashboard";
@@ -50,7 +49,10 @@ export default function App() {
   if (path === "/recuperar") return <Recover />;
   if (!config || me === undefined) return <main className="center muted">Cargando…</main>;
 
-  const staffArea = path.startsWith("/staff") || path.startsWith("/admin");
+  // "/" is the studio's door (Negocio or Mostrador by role); customers book on
+  // the website or the iOS app, and keep a small account at /cuenta.
+  const customerArea = path === CUSTOMER_HOME || path === "/entrar";
+  const staffArea = !customerArea;
   if (!me) {
     const entered = () => { justLoggedIn.current = true; refresh(); };
     if (staffArea) return <Login staff config={config} onLogin={entered} />;
@@ -67,19 +69,19 @@ export default function App() {
   };
 
   const role = me.user.role;
-  // Admins start on Negocio, reception on Mostrador. Only when entering (after
-  // signing in, a bookmark, the home-screen icon, whose start_url is "/"), so an
-  // admin can still open the Mostrador tab from inside the app.
-  const entering = justLoggedIn.current || !document.referrer || new URL(document.referrer).origin !== location.origin;
-  if (role === "admin" && entering && (path === "/" || path === "/staff")) {
+  const go = (to: string) => {
     justLoggedIn.current = false;
-    location.replace("/admin");
+    location.replace(to);
     return <main className="center muted">Cargando…</main>;
-  }
-  if (role === "staff" && entering && path === "/") {
-    location.replace("/staff");
-    return <main className="center muted">Cargando…</main>;
-  }
+  };
+  // A customer who opens "/" (an old bookmark, a push from before /cuenta) or
+  // just signed in goes to her account, keeping "?tab=…".
+  if (role === "customer" && path !== CUSTOMER_HOME) return go(`${CUSTOMER_HOME}${location.search}`);
+  // Admins start on Negocio, reception on Mostrador. "/staff" only when entering
+  // (after signing in, a bookmark), so an admin can still open the Mostrador tab.
+  const entering = justLoggedIn.current || !document.referrer || new URL(document.referrer).origin !== location.origin;
+  if (role === "admin" && (path === "/" || path === "/entrar" || (entering && path === "/staff"))) return go("/admin");
+  if (role === "staff" && (path === "/" || path === "/entrar")) return go("/staff");
   justLoggedIn.current = false;
   const work = (el: React.ReactNode) => <ToastProvider>{el}</ToastProvider>;
   const props = { user: me.user, onLogout: logout };
@@ -108,8 +110,6 @@ export default function App() {
     if (path === "/admin/pagos") return work(<PayrollPage {...props} />);
     if (path.startsWith("/admin")) return work(<Home {...props} />);
   }
-  if (staffArea)
-    return <StaffLogin config={config} onLogin={refresh} onLogout={logout} notice="Esta sesión es de una tarjeta de clienta, no de Front Desk." />;
-  if (me.user.role !== "customer") return <StaffHome config={config} user={me.user} onLogout={logout} />;
-  return <CardPage config={config} user={me.user} card={me.card} history={me.history} onRefresh={refresh} onLogout={logout} />;
+  if (role !== "customer") return <StaffHome config={config} user={me.user} onLogout={logout} />;
+  return <CardPage user={me.user} onLogout={logout} />;
 }

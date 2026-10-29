@@ -203,21 +203,19 @@ struct RosterView: View {
 struct NewSaleView: View {
     @EnvironmentObject var staff: StaffModel
     @State private var cart: [String: Int] = [:]
-    @State private var reward: Product?
     @State private var pay = "card"
     @State private var busy = false
     @State private var saleId = UUID().uuidString.lowercased()
     @State private var receipt: String?
     @State private var error: String?
 
-    private static let sectionName = ["smoothie": "Smoothies", "merch": "Tienda", "other": "Otros"]
+    private static let sectionName = ["merch": "Tienda", "other": "Otros"]
     private var sections: [(String, [Product])] {
         Dictionary(grouping: staff.products) { $0.group ?? Self.sectionName[$0.category] ?? $0.category.capitalized }
             .map { ($0.key, $0.value.sorted { $0.name < $1.name }) }
             .sorted { $0.0 < $1.0 }
     }
     private var total: Int { staff.products.reduce(0) { $0 + (cart[$1.id] ?? 0) * $1.priceCents } }
-    private var smoothies: [Product] { staff.products.filter { $0.category == "smoothie" } }
 
     var body: some View {
         NavigationStack {
@@ -226,24 +224,13 @@ struct NewSaleView: View {
                 Section("Clienta") {
                     if let m = staff.saleMember {
                         HStack {
-                            VStack(alignment: .leading) {
-                                Text(m.displayName).font(.headline)
-                                Text("\(m.card.progress) de \(m.card.stampsPerReward) sellos").font(.caption).foregroundStyle(Color.muted)
-                            }
+                            Text(m.displayName).font(.headline)
                             Spacer()
-                            Button("Quitar") { staff.saleMember = nil; reward = nil }.font(.subheadline)
+                            Button("Quitar") { staff.saleMember = nil }.font(.subheadline)
                         }
                     } else {
                         Text("Venta en Front Desk, sin clienta.").foregroundStyle(Color.muted)
                         Button("Buscar a la clienta") { staff.tab = "clientas" }
-                    }
-                }
-                if let m = staff.saleMember, m.card.rewardsAvailable > 0 {
-                    Section("Smoothie gratis (\(m.card.rewardsAvailable) disponible)") {
-                        Picker("Canjear", selection: $reward) {
-                            Text("No canjear").tag(Product?.none)
-                            ForEach(smoothies) { p in Text(p.name).tag(Product?.some(p)) }
-                        }
                     }
                 }
                 ForEach(sections, id: \.0) { name, products in
@@ -260,9 +247,9 @@ struct NewSaleView: View {
                         }
                         .pickerStyle(.segmented)
                     }
-                    Button(busy ? "Cobrando…" : total == 0 && reward != nil ? "Registrar canje" : "Cobrar \(Money.mxn(total))") { Task { await charge() } }
+                    Button(busy ? "Cobrando…" : "Cobrar \(Money.mxn(total))") { Task { await charge() } }
                         .font(.headline)
-                        .disabled(busy || (cart.isEmpty && reward == nil))
+                        .disabled(busy || cart.isEmpty)
                 }
                 if let error { Section { Text(error).foregroundStyle(Color.danger) } }
             }
@@ -276,21 +263,19 @@ struct NewSaleView: View {
 
     private struct SaleBody: Encodable {
         struct Item: Encodable { let productId: String; let qty: Int }
-        let saleId: String; let customerPublicId: String?; let items: [Item]; let rewardProductId: String?; let paymentMethod: String?
+        let saleId: String; let customerPublicId: String?; let items: [Item]; let paymentMethod: String?
     }
 
     private func charge() async {
         busy = true; error = nil; receipt = nil
         do {
-            let body = SaleBody(saleId: saleId, customerPublicId: staff.saleMember?.publicId, items: cart.map { .init(productId: $0.key, qty: $0.value) },
-                                rewardProductId: reward?.id, paymentMethod: total > 0 ? pay : nil)
+            let body = SaleBody(saleId: saleId, customerPublicId: staff.saleMember?.publicId, items: cart.map { .init(productId: $0.key, qty: $0.value) }, paymentMethod: total > 0 ? pay : nil)
             let r = try await API.shared.post("/staff/sales", body: body, as: SaleResult.self)
             let method = ["card": "Tarjeta", "cash": "Efectivo", "free": "Gratis"][r.sale.paymentMethod] ?? r.sale.paymentMethod
-            let stamps = (r.stampsAdded ?? 0) > 0 ? " · +\(r.stampsAdded!) sellos" : ""
-            receipt = "Venta registrada: \(Money.mxn(r.sale.totalCents)) · \(method)\(stamps)."
+            receipt = "Venta registrada: \(Money.mxn(r.sale.totalCents)) · \(method)."
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             if let m = r.member { staff.saleMember = m }
-            cart = [:]; reward = nil; saleId = UUID().uuidString.lowercased()
+            cart = [:]; saleId = UUID().uuidString.lowercased()
             await staff.loadProducts() // stock badges
         } catch { self.error = error.localizedDescription }
         busy = false
@@ -307,7 +292,6 @@ struct ProductLine: View {
                 HStack(spacing: 6) {
                     Text(Money.mxn(product.priceCents))
                     if product.trackStock, let s = product.stock { Text("· \(s) en existencia") }
-                    if product.earnsStamp { Image(systemName: "seal") }
                 }
                 .font(.caption).foregroundStyle(Color.muted)
             }
@@ -379,7 +363,6 @@ struct ClientDetail: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(member.displayName).font(.title3.weight(.bold)).foregroundStyle(Color.ink)
                     Text([member.email, member.phoneLast4.map { "Tel. ···\($0)" }].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Color.muted)
-                    StampRow(card: member.card)
                 }
                 .padding(.vertical, 4)
                 Button("Nueva venta") { staff.sell(to: member) }

@@ -191,9 +191,9 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
                          SUM(CASE WHEN i.is_reward = 1 THEN i.qty ELSE 0 END) AS rewards
                   FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE ${live}
                   GROUP BY i.product_id ORDER BY qty DESC LIMIT 15`),
-      db.prepare(`SELECT CAST(strftime('%H', s.created_at, '${off}') AS INTEGER) AS hour, SUM(i.qty) AS qty
-                  FROM sale_items i JOIN sales s ON s.id = i.sale_id
-                  WHERE ${live} AND i.category = 'smoothie' GROUP BY hour`),
+      // Tickets per hour (it counted smoothies until they left the menu on 2026-10-29).
+      db.prepare(`SELECT CAST(strftime('%H', s.created_at, '${off}') AS INTEGER) AS hour, COUNT(*) AS qty
+                  FROM sales s WHERE ${live} GROUP BY hour`),
       db.prepare(`SELECT date(created_at, '${off}', '-6 days', 'weekday 1') AS week, COUNT(*) AS n
                   FROM users WHERE phone IS NOT NULL AND deleted_at IS NULL
                     AND date(created_at, '${off}') >= date('${today}', '-83 days') GROUP BY week`),

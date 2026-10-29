@@ -769,7 +769,7 @@ function SourceForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
 
 interface Recurring { id: string; name: string; expectedCents: number | null; active: number; autoFrom: string | null; everyMonths: number; cycleFrom: string | null; due: number; dueDay: number | null; unconfirmedId: string | null; paidOn: string | null; paidCents: number; lastCents: number | null }
 interface ExpenseRow { id: string; kind: "fixed" | "variable"; recurringId: string | null; category: string; concept: string; period: string; spentOn: string | null; amountCents: number; paidFrom: string; note: string | null; vatCents: number | null; voidedAt: string | null }
-const BASE_CATEGORIES = ["Insumos smoothies", "Tienda", "Limpieza", "Decoración", "Mantenimiento", "Publicidad", "Otros"];
+const BASE_CATEGORIES = ["Tienda", "Limpieza", "Decoración", "Mantenimiento", "Publicidad", "Otros"];
 
 function Expenses({ month }: { month: string }) {
   const voidRow = useVoid();

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { mxn } from "../api";
-import { Logo } from "../LoyaltyCard";
+import { Logo } from "../Logo";
 import { ABOUT, CLASSES, CLUB, FACTS, LINKS, SECTION_TITLE } from "./content";
 import "./site.css";
 import { clock } from "../time";
@@ -46,7 +46,7 @@ export default function Site({ path }: { path: string }) {
         <nav aria-label="Secciones">
           {PAGES.map((p) => <a key={p.href} href={p.href} aria-current={page === p.href ? "page" : undefined}>{p.label}</a>)}
         </nav>
-        <a className="site-account" href="/">Mi cuenta</a>
+        <a className="site-account" href="/cuenta">Mi cuenta</a>
       </header>
       <main>
         {page.endsWith("/comprar") ? <Buy site={site} /> : page.endsWith("/horario") ? <Schedule site={site} /> : <HomePage site={site} />}

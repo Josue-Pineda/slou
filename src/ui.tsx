@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type Member, type User } from "./api";
 import { Banknote, Bell, CalendarDays, ChartColumn, ClipboardCheck, HandCoins, House, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
-import { Logo } from "./LoyaltyCard";
+import { Logo } from "./Logo";
 import { enablePush, PUSH_WHY } from "./push";
 
 // ---------- toasts ----------

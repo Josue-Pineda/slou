@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Inicio: what she needs at a glance — her next class, her package, her
-// stamps, and what is new in the community.
+// Inicio: what she needs at a glance — her next class, her package and what
+// is new in the community. (No smoothie stamps since 2026-10-29.)
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var latest: Post?
@@ -22,7 +22,7 @@ struct HomeView: View {
 
                     HStack(spacing: 12) {
                         QuickAction(title: "Reservar", icon: "calendar.badge.plus") { model.tab = "reservar"; model.showMine = false }
-                        QuickAction(title: "Mi tarjeta", icon: "qrcode") { model.tab = "tarjeta" }
+                        QuickAction(title: "Mi código", icon: "qrcode") { model.tab = "tarjeta" }
                         QuickAction(title: "Paquetes", icon: "bag", url: APIConfig.base.appending(path: "sitio/comprar"))
                     }
 
@@ -44,15 +44,6 @@ struct HomeView: View {
                     }
 
                     if let stats { StatsGrid(stats: stats) }
-
-                    if let card = model.me?.card {
-                        Panel {
-                            TagText("Smoothies")
-                            StampRow(card: card)
-                            Text(card.rewardsAvailable > 0 ? "Tienes \(card.rewardsAvailable) gratis. Muéstralo en recepción." : "Te faltan \(card.stampsPerReward - card.progress) para el gratis.")
-                                .foregroundStyle(Color.bodyText)
-                        }
-                    }
 
                     if let p = latest {
                         Button { model.tab = "comunidad" } label: {
@@ -139,22 +130,5 @@ struct QuickAction: View {
         .foregroundStyle(Color.ink)
         .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         if let url { Link(destination: url) { label } } else { Button { action?() } label: { label }.buttonStyle(.plain) }
-    }
-}
-
-struct StampRow: View {
-    let card: LoyaltyCard
-    var body: some View {
-        HStack(spacing: 8) {
-            ForEach(0..<card.stampsPerReward, id: \.self) { i in
-                ZStack {
-                    Circle().fill(i < card.progress ? Color.brand : Color.passMid)
-                    Circle().stroke(Color.ink.opacity(0.15))
-                    if i < card.progress { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.ink) }
-                }
-                .frame(width: 26, height: 26)
-            }
-        }
-        .accessibilityElement().accessibilityLabel("\(card.progress) de \(card.stampsPerReward) sellos")
     }
 }

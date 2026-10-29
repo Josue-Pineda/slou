@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, type Config } from "./api";
-import { Logo } from "./LoyaltyCard";
+import { Logo } from "./Logo";
 import { loadGoogleScript } from "./StaffLogin";
 
 // "Entrar": one screen for clients and staff. Only the doors the server has
@@ -153,7 +153,7 @@ export default function Login({ config, onLogin, staff, onRegister }: { config: 
         )}
       </div>
       <nav className="links">
-        {staff ? <a href="/">Tarjeta de clienta</a> : <a href="/privacidad">Aviso de privacidad</a>}
+        {staff ? <a href="/sitio">¿Eres clienta? Reserva en el sitio</a> : <a href="/privacidad">Aviso de privacidad</a>}
       </nav>
     </main>
   );

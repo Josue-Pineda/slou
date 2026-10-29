@@ -60,7 +60,7 @@ export default function Today({ user, onLogout }: { user: User; onLogout: () => 
           <div className="kpi feature"><span className="tag">Efectivo en caja</span><strong>{mxn(t.cashCents)}</strong><span className="muted">Debe coincidir con el cajón</span></div>
           <div className="kpi"><span className="tag">Tarjeta</span><strong>{mxn(t.cardCents)}</strong><span className="muted">Compara con la terminal</span></div>
           <div className="kpi"><span className="tag">Total vendido</span><strong>{mxn(t.totalCents)}</strong><span className="muted">{plural(t.salesCount, "venta", "ventas")}{t.voidedCount ? ` · ${t.voidedCount} canceladas` : ""}</span></div>
-          <div className="kpi"><span className="tag">Smoothies</span><strong>{t.smoothies}</strong><span className="muted">{t.drinks ? `${t.drinks} bebidas · ` : ""}{t.merch} artículos</span></div>
+          <div className="kpi"><span className="tag">Artículos</span><strong>{t.merch}</strong><span className="muted">{t.drinks ? `${t.drinks} paquetes y otros` : "Piezas de tienda"}{t.smoothies ? ` · ${t.smoothies} smoothies` : ""}</span></div>
         </div>
       ) : null}
       {data && data.sales.length === 0 ? <Empty title="Sin ventas este día">Las ventas aparecen aquí en cuanto se registran en Nueva venta.</Empty> : null}

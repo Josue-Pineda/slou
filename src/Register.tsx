@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, type Config } from "./api";
-import { Logo } from "./LoyaltyCard";
+import { Logo } from "./Logo";
 
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -23,14 +23,9 @@ export default function Register({ config, onRegistered, onSignIn }: { config: C
     firstName: "", lastName: "", phone: "", email: "", privacyAccepted: false, marketingOptIn: false,
     month: "", day: "", favoriteProductId: "", referralSource: "",
   });
-  const [smoothies, setSmoothies] = useState<{ id: string; name: string }[]>([]);
   const [token, setToken] = useState("");
   const tsRef = useRef<HTMLDivElement>(null);
   const tsId = useRef<string | null>(null);
-
-  useEffect(() => {
-    api<{ smoothies: { id: string; name: string }[] }>("/menu").then((r) => setSmoothies(r.smoothies)).catch(() => {});
-  }, []);
 
   // Anti-bot check, only when the studio has configured it.
   useEffect(() => {
@@ -84,7 +79,7 @@ export default function Register({ config, onRegistered, onSignIn }: { config: C
         </header>
         <form className="pass-body register" onSubmit={submit}>
           <p className="lead">
-            Cada {config.stampsPerReward} smoothies, <strong>uno gratis</strong>.
+            Crea tu cuenta para <strong>reservar tus clases</strong>.
           </p>
           <div className="row">
             <label>
@@ -119,15 +114,6 @@ export default function Register({ config, onRegistered, onSignIn }: { config: C
                 </select>
               </div>
             </div>
-            {smoothies.length ? (
-              <label>
-                <span className="field-label">Tu smoothie favorito</span>
-                <select value={form.favoriteProductId} onChange={set("favoriteProductId")}>
-                  <option value="">Todavía no sé</option>
-                  {smoothies.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-              </label>
-            ) : null}
             <label>
               <span className="field-label">¿Cómo nos conociste?</span>
               <select value={form.referralSource} onChange={set("referralSource")}>
