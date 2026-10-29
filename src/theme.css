@@ -13,6 +13,7 @@
   --card-2: #f5f0e8; /* wells inside a card */
   --hair: rgb(40 35 19 / 8%);
   --edge: rgb(40 35 19 / 14%); /* outlines of fields and quiet buttons */
+  --edge-strong: rgb(40 35 19 / 26%); /* outline of secondary buttons: reads as a button on the canvas and on a card */
   --r-xl: 28px;
   --r-lg: 20px;
   --r-md: 14px;
@@ -173,11 +174,22 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 
 /* ---------- controls ---------- */
 .work button { font-weight: 600; }
-.work button.secondary { background: transparent; border: 1px solid var(--edge); color: var(--ink); }
-.work button.secondary:hover { background: var(--card-2); }
+/* Secondary actions (ghost, secondary, and the plain small buttons in rows and
+   cards) look like buttons: white, a visible outline, ink text. The default
+   button fill (--pass-top) is almost the canvas color, so they read as text. */
+.work :is(button.secondary, button.ghost, button.small:not(.primary, .link, .chip, .pop-item, .icon-btn)),
+.work .head-actions > button:not(.primary, .link), .work a.button:not(.primary) {
+  background-color: var(--card); border: 1px solid var(--edge-strong); color: var(--ink); box-shadow: 0 1px 2px rgb(40 35 19 / 6%);
+}
+.work :is(button.secondary, button.ghost, button.small:not(.primary, .link, .chip, .pop-item, .icon-btn)):hover:not(:disabled),
+.work .head-actions > button:not(.primary, .link):hover:not(:disabled), .work a.button:not(.primary):hover { background-color: var(--card-2); border-color: var(--ink); }
+.work button.small.danger { color: var(--danger); }
+/* In a page's action bar the secondary buttons match the primary's size: the
+   fill, not a smaller font, says which one is the main action. */
+.work .head-actions > :is(button, a.button):not(.primary, .link) { font-size: 15px; padding: 11px 18px; }
+.work .head-actions > button.primary { font-size: 15px; padding: 11px 20px; }
 .work button.primary:hover:not(:disabled) { background: #3a3320; }
 .work a.button { border-radius: 999px; }
-.work a.button.ghost { border-color: var(--edge); }
 .icon-btn { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--card-2); color: var(--ink); }
 .icon-btn svg { width: 20px; height: 20px; }
 .work input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .work select, .work textarea {
@@ -460,3 +472,61 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
 .work .highlights svg { width: 18px; height: 18px; color: var(--cup); margin-top: 2px; }
 .work .urgent-head { display: flex; align-items: baseline; gap: 10px; }
 .work .chart-note { margin: 0; font-size: 13px; }
+
+/* ---------- client card (Clientas → ficha) ----------
+   Strong, colored summary on top; each section a block with its own title;
+   tables and lists in a quieter tone so the sections stand apart. */
+.work .contact-facts { background: var(--card-2); border-radius: var(--r-md); padding: 14px 16px; gap: 10px 16px; }
+.work .contact-facts dd { overflow-wrap: anywhere; font-weight: 600; }
+.work .contact-facts .full { grid-column: 1 / -1; }
+.profile { display: flex; flex-direction: column; gap: 14px; }
+.profile-hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.pack-tile { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: var(--r-lg); background: var(--ink); color: var(--card); }
+.pack-tile .tag { color: var(--brand-primary); }
+.pack-tile strong { font-size: 19px; line-height: 1.25; overflow-wrap: anywhere; }
+.pack-tile > span:not(.tag):not(.pack-meter) { color: rgb(255 253 249 / 82%); font-size: 14px; }
+.pack-tile.none { background: var(--card-2); color: var(--muted); }
+.pack-tile.none .tag { color: var(--muted); }
+.pack-meter { display: block; height: 6px; border-radius: 999px; background: rgb(255 253 249 / 18%); overflow: hidden; margin-top: 6px; }
+.pack-meter > span { display: block; height: 100%; border-radius: 999px; background: var(--brand-primary); }
+.profile-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); gap: 10px; }
+.profile-stat { --tint: #f3ede6; --accent: var(--ink); display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--r-md); background: var(--tint); box-shadow: inset 0 3px 0 var(--accent); min-width: 0; }
+.profile-stat .tag { color: var(--accent); font-size: 11.5px; }
+.profile-stat strong { font-size: 20px; line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
+.profile-stat .muted { font-size: 13px; }
+.profile-stat.ok { --tint: #eef4ee; --accent: #3d6b4f; }
+.profile-stat.warm { --tint: #fdf0e8; --accent: #a5481c; }
+.profile-stat.care { --tint: #f9eef1; --accent: #974058; }
+.profile-stat.gold { --tint: #fbf5e2; --accent: #7a5f0c; }
+.profile-alert, .profile-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 14px; border-radius: var(--r-md); font-size: 14px; }
+.profile-alert { background: #fbe9e5; color: var(--danger); }
+.profile-note { background: #fbf5e2; color: #5f4a0a; }
+.profile-alert .inline-icon, .profile-note .inline-icon { flex: none; margin-top: 2px; }
+.profile-section { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 16px; border-radius: var(--r-lg); border: 1px solid var(--hair); background: var(--card); }
+.profile-section > h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; font-size: 16px; color: var(--ink); }
+.profile-section .section-icon { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #efe4d6; color: var(--cup-dark); flex: none; }
+.profile-section .section-icon svg { width: 16px; height: 16px; }
+.profile-section .count { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--card-2); color: var(--muted); }
+.profile-section .meta { font-size: 13px; font-weight: 500; margin-left: auto; }
+/* Quieter tables: no fill on the header, softer text, hairlines only. */
+.work .profile-section table.data { min-width: 520px; font-size: 14px; }
+.work .profile-section table.data th { background: transparent; color: var(--muted); font-family: var(--mono); font-size: 11.5px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--hair); padding: 6px 10px; }
+.work .profile-section table.data td { color: var(--ink-soft); border-bottom-color: var(--hair); padding: 8px 10px; }
+.work .profile-section table.data tbody tr { cursor: default; }
+.work .profile-section table.data tbody tr:hover { background: transparent; }
+.work .profile-section table.data tbody tr:last-child td { border-bottom: 0; }
+.work .profile-section table.data tr.is-current td { color: var(--ink); font-weight: 600; }
+.work .profile-section .table-wrap { border: 0; box-shadow: none; background: transparent; }
+.profile .state { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--card-2); color: var(--muted); white-space: nowrap; }
+.profile .state.active, .profile .state.attended { background: #eef4ee; color: #3d6b4f; }
+.profile .state.booked { background: #fdf0e8; color: #a5481c; }
+.profile .state.no_show { background: #f9eef1; color: #974058; }
+.profile-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; font-size: 14px; color: var(--ink-soft); }
+.profile-list > li { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
+.profile-list > li:first-child { border-top: 0; padding-top: 0; }
+.profile-list > li:last-child { padding-bottom: 0; }
+.profile-list strong { color: var(--ink); }
+@media (min-width: 640px) {
+  .profile-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: stretch; }
+  .profile-stats { grid-template-columns: 1fr 1fr; }
+}
