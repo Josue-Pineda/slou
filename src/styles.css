@@ -374,8 +374,8 @@ select.narrow { width: auto; min-width: 200px; }
 .statement-table tr.strong td { font-weight: 600; }
 .statement-table tr.indent td:first-child { padding-left: 26px; color: var(--muted); }
 .statement-table tr.subtotal td { font-weight: 700; border-top: 1px solid var(--line); }
-.statement-table tr.result td { font-size: 18px; font-weight: 800; border-top: 2px solid var(--ink); padding-top: 12px; }
-.statement-table tr.result.negative td, td.neg, .neg { color: var(--danger); }
+.statement-table tr.bottom-line td { font-size: 18px; font-weight: 800; border-top: 2px solid var(--ink); padding-top: 12px; }
+.statement-table tr.bottom-line.negative td, td.neg, .neg { color: var(--danger); }
 .pos { color: #3d7a4a; }
 tr.on td { background: var(--pass-mid); }
 tr.voided td { color: var(--muted); text-decoration: line-through; }

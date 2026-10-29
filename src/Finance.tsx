@@ -191,7 +191,7 @@ function Summary({ month }: { month: string }) {
               {d.expenses.variable_detail.map((r) => <Line key={r.category} label={r.category} cents={-r.cents} indent />)}
               <tr className="subtotal"><td>Total gastos</td><td className="num">{money(-d.expenses.total)}</td></tr>
 
-              <tr className={d.result >= 0 ? "result" : "result negative"}><td>Resultado</td><td className="num">{money(d.result)}</td></tr>
+              <tr className={d.result >= 0 ? "bottom-line" : "bottom-line negative"}><td>Resultado</td><td className="num">{money(d.result)}</td></tr>
             </tbody>
           </table>
           {d.partnerSavings.length ? (

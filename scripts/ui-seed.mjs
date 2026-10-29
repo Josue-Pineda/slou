@@ -1,0 +1,55 @@
+// Edge-case data for the visual audit (scripts/ui-audit.js), against a local server.
+// Real data broke the payroll board ("Adicional" one letter per line) because the
+// local data had no long texts. This adds the worst cases each screen should take:
+// long names and reasons, big amounts, many classes in one day, an advance, a
+// cancelled class, specific amounts, a long expense and a long product.
+// Usage: npm run dev (another terminal), then node scripts/ui-seed.mjs [baseUrl]
+const BASE = process.argv[2] ?? "http://localhost:5173";
+const run = Date.now().toString(36).slice(-4);
+let cookie = "";
+async function call(method, path, body) {
+  const res = await fetch(`${BASE}/api${path}`, {
+    method,
+    headers: { Origin: BASE, ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const set = res.headers.get("set-cookie");
+  if (set) cookie = set.split(";")[0];
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${JSON.stringify(json)}`);
+  return json;
+}
+
+await call("POST", "/auth/dev", { email: "admin@slou.test" });
+const today = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 10); // studio day (UTC-6)
+const month = today.slice(0, 7);
+// The longest reason the form takes (80).
+const LONG = "Ajuste de pago: se le pagaron $400 porque cubrió la clase de la tarde y se quedó a limpiar los reformers".slice(0, 80);
+
+// A teacher with the longest name allowed (40), every kind of class row, a long extra and an advance.
+const t1 = await call("POST", "/admin/finance/teachers", { name: `María Fernanda de los Ángeles Soto ${run}`, scheme: "per_class_tiered" });
+const k1 = await call("POST", "/admin/finance/classes", { teacherId: t1.id, date: today, time: "07:00", people: 2, payCents: 45000 });
+await call("POST", `/admin/finance/classes/${k1.id}/pay`, { payCents: 45000, note: "Clase privada de rehabilitación con dos alumnas nuevas" });
+await call("POST", "/admin/finance/classes", { teacherId: t1.id, date: today, time: "08:00", people: 0 });
+await call("POST", "/admin/finance/classes", { teacherId: t1.id, date: today, time: "09:00", cancelled: true });
+await call("POST", "/admin/finance/extras", { teacherId: t1.id, date: today, amountCents: 10000, concept: LONG });
+await call("POST", "/admin/finance/extras", { teacherId: t1.id, date: today, amountCents: 99999999, concept: "Bono" });
+
+// Many classes in one day, then paid more than owed (an advance in her favor).
+const t2 = await call("POST", "/admin/finance/teachers", { name: `Dani ${run}`, scheme: "per_class_tiered" });
+for (let h = 6; h <= 21; h++) await call("POST", "/admin/finance/classes", { teacherId: t2.id, date: today, time: `${String(h).padStart(2, "0")}:00`, people: h % 7 });
+await call("POST", "/admin/finance/payments", { teacherId: t2.id, date: today, amountCents: 999999, method: "cash", paidFrom: "Cuenta personal de Montse" });
+
+// A long expense in a long new category, with a big amount.
+await call("POST", "/admin/finance/expenses", {
+  category: `Remodelación del local nuevo y recepción ${run}`.slice(0, 40), concept: "Pago Daniel por la instalación eléctrica del segundo piso y materiales",
+  period: month, spentOn: today, amountCents: 99999999, paidFrom: "SLOU",
+});
+
+// A product and a customer with long names, and a sale of many of them.
+const product = (await call("POST", "/staff/catalog", { name: `Smoothie de mango, piña, espinaca y jengibre grande ${run}`.slice(0, 60), category: "smoothie", priceCents: 12345 })).product;
+const phone = `55${String(Date.now()).slice(-8)}`;
+await call("POST", "/staff/customers", { firstName: "Ana Sofía Guadalupe", lastName: `Hernández de la Garza Villaseñor ${run}`, phone, email: `larga-${run}@slou.test`, marketingOptIn: true });
+await call("POST", "/staff/sales", { saleId: crypto.randomUUID(), paymentMethod: "card", items: [{ productId: product.id, qty: 50 }] });
+
+console.log(`ui-seed ${run}: listo (${today}). Ahora corre uiAudit() en el navegador.`);

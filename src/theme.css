@@ -297,9 +297,43 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 .work .table-wrap table th:last-child, .work .table-wrap table td:last-child { padding-right: 20px; }
 @media (max-width: 560px) {
   .work .statement-table td, .work .statement-table th { padding: 7px 6px; }
-  .work .statement-table td:first-child { overflow-wrap: anywhere; }
 }
 /* a checkbox or radio sits beside its text, also inside forms (the form rule stacked them) */
 .product-form label.toggle, .register label.toggle { flex-direction: row; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); font-size: 15px; }
 .product-form label.toggle input { flex: none; }
 .work .pay-classes li { align-items: center; }
+
+/* Found with scripts/ui-seed.mjs data (30 classes, long reasons, $1,000,000 amounts): */
+/* payroll rows: time | reason | amount; the time and amount never shrink, the reason wraps */
+.work .pay-classes li { grid-template-columns: max-content minmax(0, 1fr) max-content; overflow-wrap: break-word; }
+.work .pay-classes li > span:nth-child(2) { text-align: right; }
+/* the whole week shows; a scroll inside the card hid classes and cut the day's frame */
+.work .pay-days { max-height: none; overflow: visible; }
+/* today's frame is drawn inside its box, so nothing can clip it */
+.work .pay-day.today .pay-classes { outline: 0; box-shadow: inset 0 0 0 2px var(--ink); }
+/* figure cards wrap like words: a card is as wide as its figure needs, so a big
+   amount takes its own row instead of breaking in two or widening the page */
+.work .kpis { display: flex; flex-wrap: wrap; }
+.work .kpi { flex: 1 1 190px; }
+.work .kpi strong { white-space: nowrap; }
+@media (max-width: 560px) {
+  .work .kpi { flex-basis: 140px; padding: 16px 18px; border-radius: var(--r-lg); }
+  .work .kpi.feature { flex-basis: 100%; }
+  .work .kpi strong { font-size: clamp(22px, 6.4vw, 28px); }
+}
+/* income statement: the label column keeps half the width, so a huge amount cannot
+   squeeze "Resultado" into letters, and a long word still breaks instead of widening it */
+.work .statement-table td:first-child { width: 48%; overflow-wrap: anywhere; }
+/* Inicio: the side column is part of the page, not a box with its own scroll */
+.work .home-side { position: static; max-height: none; overflow: visible; }
+/* One radius scale for the whole work area: 28 / 20 / 14 or a pill (ui-audit checks it) */
+.work .pay-classes, .work .checklist li, .work .savings, .work .paid-big, .work details.more, .work .notice, .work .board-slot { border-radius: var(--r-md); }
+.work .chip { border-radius: 999px; }
+@media (max-width: 560px) { .work .panel { border-radius: var(--r-lg); } }
+/* bar charts in a narrow card (two columns on a tablet): the value goes under the bar,
+   decided by the card's own width, not the screen's */
+.work .hbars { container-type: inline-size; }
+@container (max-width: 360px) {
+  .work .hbars li { grid-template-columns: minmax(88px, 38%) minmax(0, 1fr); row-gap: 2px; }
+  .work .hbar-value { grid-column: 1 / -1; justify-self: end; white-space: normal; text-align: right; font-size: 13px; }
+}

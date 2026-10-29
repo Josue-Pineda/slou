@@ -10,6 +10,15 @@
 //   corner    text crowding a rounded corner (padding smaller than the radius asks)
 //   overlap   two siblings drawn over each other
 //   stacked   a checkbox or radio above its text instead of beside it
+//   word      a word broken across lines ("Adicional" one letter per line)
+//   cut       a border, outline or shadow cut off by a box that clips its content
+//   hidden    content tucked in a scroll inside the page (it looks cut, and is missed)
+//   table     a row or cell that stopped being one (a generic class like .result
+//             made the income statement's last row a flex box)
+//   radius    a filled box rounded off the scale (theme.css: 28, 20, 14 or a pill),
+//             so every card, row and field looks like the same family
+// Run scripts/ui-seed.mjs first: long names, long reasons and big amounts are what
+// break layouts, and everyday local data has none.
 // It returns the issues and prints them as a table; [] means nothing found.
 
 // Buttons that only open a form (nothing is saved by clicking them): each one found
@@ -23,6 +32,9 @@ const FORM_BUTTONS = ["Registrar clase", "Agregar maestra", "Tarifa por asistenc
 const PAGES = ["/admin", "/admin/ventas", "/admin/clientas", "/admin/equipo", "/admin/productos", "/admin/horario", "/admin/reservas", "/admin/pagos",
   "/admin/finanzas", "/admin/finanzas/ingresos", "/admin/finanzas/gastos", "/admin/finanzas/maestras", "/admin/finanzas/plataformas", "/admin/finanzas/facturas",
   "/staff", "/staff/hoy", "/staff/clases", "/staff/clientas", "/staff/productos", "/staff/inventario", "/staff/reportes", "/staff/mensajes"];
+
+// The radius scale of the work area (--r-xl, --r-lg, --r-md in theme.css).
+const RADII = [28, 20, 14];
 
 async function uiAudit({ widths = [390, 820, 1440], wait = 1500, paths, dialogs = true } = {}) {
   const menu = paths ?? [...new Set([...PAGES, ...[...document.querySelectorAll('a[href^="/admin"], a[href^="/staff"]')].map((a) => a.getAttribute("href").split("?")[0])])];
@@ -81,6 +93,8 @@ function auditDocument(win, root = null) {
     const s = win.getComputedStyle(el);
     return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.05;
   };
+  // Shown at all, even squeezed to 0 px wide (the squeezed ones are the bugs).
+  const shown = (el) => { const s = win.getComputedStyle(el); return el.getClientRects().length > 0 && s.visibility !== "hidden" && s.display !== "none"; };
   const scrolls = (el) => { const s = win.getComputedStyle(el); return /(auto|scroll)/.test(s.overflowX); };
   const insideScroller = (el) => { for (let p = el.parentElement; p; p = p.parentElement) if (scrolls(p)) return true; return false; };
 
@@ -97,6 +111,13 @@ function auditDocument(win, root = null) {
     // (an ellipsis on purpose is not a bug)
     if (!scrolls(el) && s.textOverflow !== "ellipsis" && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0 && text(el) && !insideScroller(el)) {
       add("clipped", el, `${el.scrollWidth}px de contenido en ${el.clientWidth}px`);
+    }
+    // radius: off the scale. Pills and circles (radius ≥ half the height) are fine.
+    {
+      const r0 = parseFloat(s.borderTopLeftRadius);
+      const h = el.getBoundingClientRect().height;
+      const fill = s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.backgroundColor !== "transparent";
+      if (fill && r0 >= 6 && r0 < h / 2 - 1 && h >= 24 && !RADII.includes(Math.round(r0)) && !el.closest(".site, .pass, .card-pass")) add("radius", el, `radio de ${r0}px (escala: ${RADII.join(", ")})`);
     }
     // corner: a filled, rounded box whose text starts inside the curve
     const radius = parseFloat(s.borderTopLeftRadius);
@@ -136,11 +157,59 @@ function auditDocument(win, root = null) {
     if (r.bottom <= l.bottom - 8 && l.height > r.height * 2 && Math.abs((r.left + r.width / 2) - (l.left + l.width / 2)) < 12) add("stacked", lab, "la casilla queda arriba del texto");
   }
 
+  // table: rows and cells laid out as table parts (not hidden on purpose)
+  for (const el of (root ?? doc).querySelectorAll("table tr, table td, table th")) {
+    const d = win.getComputedStyle(el).display;
+    const want = el.tagName === "TR" ? "table-row" : "table-cell";
+    if (d !== want && d !== "none") add("table", el, `display: ${d} en lugar de ${want} (¿clase que choca con otra?)`);
+  }
+
+  // cut / hidden: what a clipping box does to its content
+  const clipper = (el) => { for (let p = el.parentElement; p && p !== doc.body; p = p.parentElement) { const o = win.getComputedStyle(p); if (o.overflowX !== "visible" || o.overflowY !== "visible") return p; } return null; };
+  for (const el of all) {
+    const s = win.getComputedStyle(el);
+    // hidden: a vertical scroll inside the page holding more than it shows
+    if (/(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 4 && el.tagName !== "TEXTAREA" && !el.closest(".modal, .sidebar, .sheet, .ticket, .pop")) {
+      add("hidden", el, `${el.scrollHeight - el.clientHeight}px escondidos en un scroll interno`);
+    }
+    // clipped vertically: a box that hides what does not fit (not a deliberate line clamp)
+    if (s.overflowY === "hidden" && s.webkitLineClamp === "none" && el.scrollHeight > el.clientHeight + 4 && text(el) && el.clientHeight > 0) {
+      add("clipped", el, `${el.scrollHeight - el.clientHeight}px de alto cortados`);
+    }
+    // cut: the painted edge (outline, border, shadow) reaches past the clipping box
+    const outline = s.outlineStyle !== "none" ? parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset || "0") : 0;
+    const shadow = s.boxShadow !== "none" && !s.boxShadow.includes("inset") ? 2 : 0;
+    const edge = Math.max(outline, shadow);
+    const bordered = ["Top", "Right", "Bottom", "Left"].some((d) => parseFloat(s[`border${d}Width`]) > 0 && s[`border${d}Style`] !== "none");
+    if (!edge && !bordered) continue;
+    const c = clipper(el);
+    // A strip that scrolls sideways (a wide table) shows its cells by scrolling: not cut.
+    if (!c || c.scrollWidth > c.clientWidth + 2) continue;
+    const r = el.getBoundingClientRect(), b = c.getBoundingClientRect();
+    const cs = win.getComputedStyle(c);
+    const inner = { left: b.left + parseFloat(cs.borderLeftWidth), right: b.right - parseFloat(cs.borderRightWidth), top: b.top + parseFloat(cs.borderTopWidth), bottom: b.bottom - parseFloat(cs.borderBottomWidth) };
+    // Only the sides: a scroller cuts its bottom on purpose; left and right edges never should be.
+    if (r.left - edge < inner.left - 0.5 || r.right + edge > inner.right + 0.5) add("cut", el, `el borde se sale ${Math.round(Math.max(inner.left - (r.left - edge), r.right + edge - inner.right))}px de ${label(c)} y se corta`);
+  }
+
+  // word: a word broken across lines (a column squeezed to nothing)
+  const words = doc.createTreeWalker(root ?? doc.body, NodeFilter.SHOW_TEXT);
+  for (let n = words.nextNode(); n; n = words.nextNode()) {
+    if (!n.parentElement || !shown(n.parentElement)) continue;
+    for (const m of n.textContent.matchAll(/[\p{L}\d]{4,}/gu)) {
+      const range = doc.createRange();
+      range.setStart(n, m.index);
+      range.setEnd(n, m.index + m[0].length);
+      const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+      if (tops.size > 1) { add("word", n.parentElement, `"${m[0]}" partida en ${tops.size} líneas`); break; }
+    }
+  }
+
   // split: an amount or a percentage that wraps in the middle
   const walker = doc.createTreeWalker(root ?? doc.body, NodeFilter.SHOW_TEXT);
   const money = /\$\s?\d[\d,.]*|\d[\d,.]*\s?%/g;
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (!n.parentElement || !visible(n.parentElement)) continue;
+    if (!n.parentElement || !shown(n.parentElement)) continue;
     for (const m of n.textContent.matchAll(money)) {
       const range = doc.createRange();
       range.setStart(n, m.index);
