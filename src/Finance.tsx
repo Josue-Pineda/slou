@@ -552,13 +552,31 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
   );
 }
 
-function AccountField({ value, accounts, onChange }: { value: string; accounts: string[]; onChange: (v: string) => void }) {
+// Pick from a catalog kept in D1 (expense categories, accounts money leaves
+// from) or add a new entry: a list that opens like any select, with "Agregar"
+// at the end revealing a text field. The server matches names case-insensitively.
+const NEW_ENTRY = "__new__";
+function CatalogSelect({ label, noun, options, value, onChange, hint }: { label: string; noun: string; options: string[]; value: string; onChange: (v: string) => void; hint?: string }) {
+  const known = options.some((o) => o.toLowerCase() === value.trim().toLowerCase());
+  const [adding, setAdding] = useState(!known && value !== "");
   return (
-    <label><span className="tag">Salió de la cuenta de</span>
-      <input list="accounts" required value={value} onChange={(e) => onChange(e.target.value)} />
-      <datalist id="accounts">{accounts.map((a) => <option key={a} value={a} />)}</datalist>
-      <span className="muted hint">SLOU, o el nombre de quien lo pagó de su bolsa.</span>
-    </label>
+    <>
+      <label><span className="tag">{label}</span>
+        <select required value={adding ? NEW_ENTRY : known ? options.find((o) => o.toLowerCase() === value.trim().toLowerCase()) : ""}
+          onChange={(e) => { const add = e.target.value === NEW_ENTRY; setAdding(add); onChange(add ? "" : e.target.value); }}>
+          {!known && !adding ? <option value="" disabled>Elige…</option> : null}
+          {options.map((o) => <option key={o} value={o}>{o}</option>)}
+          <option value={NEW_ENTRY}>+ Agregar {noun}…</option>
+        </select>
+        {hint && !adding ? <span className="muted hint">{hint}</span> : null}
+      </label>
+      {adding ? (
+        <label><span className="tag">Nombre de la {noun}</span>
+          <input required autoFocus maxLength={40} value={value} onChange={(e) => onChange(e.target.value)} />
+          {hint ? <span className="muted hint">{hint}</span> : null}
+        </label>
+      ) : null}
+    </>
   );
 }
 
@@ -767,80 +785,103 @@ function SourceForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
 
 // ---------------------------------------------------------------- Gastos
 
-interface Recurring { id: string; name: string; expectedCents: number | null; active: number; autoFrom: string | null; everyMonths: number; cycleFrom: string | null; due: number; dueDay: number | null; unconfirmedId: string | null; paidOn: string | null; paidCents: number; lastCents: number | null }
-interface ExpenseRow { id: string; kind: "fixed" | "variable"; recurringId: string | null; category: string; concept: string; period: string; spentOn: string | null; amountCents: number; paidFrom: string; note: string | null; vatCents: number | null; voidedAt: string | null }
-const BASE_CATEGORIES = ["Tienda", "Limpieza", "Decoración", "Mantenimiento", "Publicidad", "Otros"];
+interface Recurring { id: string; name: string; expectedCents: number | null; active: number; autoFrom: string | null; everyMonths: number; cycleFrom: string | null; due: number; dueDay: number | null; categoryId: string | null; category: string; unconfirmedId: string | null; paidOn: string | null; paidCents: number; lastCents: number | null }
+interface ExpenseRow { id: string; kind: "fixed" | "variable"; recurringId: string | null; category: string; categoryId: string | null; concept: string; period: string; spentOn: string | null; amountCents: number; paidFrom: string; accountId: string | null; note: string | null; vatCents: number | null; voidedAt: string | null }
+interface CatalogItem { id: string; name: string }
+interface ExpensesData { recurring: Recurring[]; entries: ExpenseRow[]; catalog: { categories: CatalogItem[]; accounts: CatalogItem[] } }
+const FIXED_CATEGORY = "Gastos fijos";
 
 function Expenses({ month }: { month: string }) {
   const voidRow = useVoid();
   const act = useAction();
-  const { data, error, reload } = useLoad<{ recurring: Recurring[]; entries: ExpenseRow[]; categories: string[]; accounts: string[] }>(`/admin/finance/expenses?month=${month}`);
-  const [modal, setModal] = useState<null | { kind: "fixed"; item: Recurring } | { kind: "variable" } | { kind: "recurring" } | { kind: "adjust"; item: Recurring }>(null);
+  // Movements can be narrowed by category and account; the server filters by catalog id.
+  const [filter, setFilter] = useState({ categoryId: "", accountId: "" });
+  const query = new URLSearchParams({ month, ...(filter.categoryId ? { categoryId: filter.categoryId } : {}), ...(filter.accountId ? { accountId: filter.accountId } : {}) });
+  const { data, error, reload } = useLoad<ExpensesData>(`/admin/finance/expenses?${query}`);
+  const [modal, setModal] = useState<null | { kind: "expense"; item?: Recurring } | { kind: "adjust"; item: Recurring }>(null);
   const [vatFor, setVatFor] = useState<ExpenseRow | null>(null);
   if (error) return <p className="error">{error}</p>;
   if (!data) return <Loading />;
-  const live = data.entries.filter((e) => !e.voidedAt);
-  const fixedTotal = live.filter((e) => e.kind === "fixed").reduce((n, e) => n + e.amountCents, 0);
-  const variableTotal = live.filter((e) => e.kind === "variable").reduce((n, e) => n + e.amountCents, 0);
+  const filtered = !!(filter.categoryId || filter.accountId);
   const recurring = data.recurring.filter((r) => r.active);
+  // Totals come from the checklist (never filtered), the movements below may be.
+  const fixedTotal = data.recurring.reduce((n, r) => n + r.paidCents, 0);
+  const live = data.entries.filter((e) => !e.voidedAt);
+  const variable = live.filter((e) => e.kind === "variable");
+  const variableTotal = variable.reduce((n, e) => n + e.amountCents, 0);
   // Automatic only from its start month; before that it behaves like a manual one.
   const isAuto = (r: Recurring) => !!r.autoFrom && r.autoFrom <= month;
   const pending = recurring.filter((r) => (!r.paidCents && !isAuto(r) && r.due) || (r.unconfirmedId && r.dueDay));
   const markPaid = (id: string) => act(() => api(`/admin/finance/expenses/${id}/paid`, { method: "POST", body: {} }), "Marcado como pagado", reload);
-  const categories = [...new Set([...BASE_CATEGORIES, ...data.categories])];
-  const byCategory = [...live.filter((e) => e.kind === "variable").reduce((m, e) => m.set(e.category, (m.get(e.category) ?? 0) + e.amountCents), new Map<string, number>())]
+  const byCategory = [...variable.reduce((m, e) => m.set(e.category, (m.get(e.category) ?? 0) + e.amountCents), new Map<string, number>())]
     .map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+  const shownTotal = live.reduce((n, e) => n + e.amountCents, 0);
 
   return (
     <>
       <div className="head-actions section-actions">
-        <button className="primary" onClick={() => setModal({ kind: "variable" })}>Registrar gasto</button>
-        <button className="ghost small" onClick={() => setModal({ kind: "recurring" })}>Agregar gasto fijo</button>
+        <button className="primary" onClick={() => setModal({ kind: "expense" })}>Registrar gasto</button>
       </div>
-      <div className="kpis">
-        <div className="kpi"><span className="tag">Gastos fijos</span><strong>{money(fixedTotal)}</strong><span className="muted">{pending.length ? `${pending.length} por pagar` : "Todos pagados"}</span></div>
-        <div className="kpi"><span className="tag">Gastos variables</span><strong>{money(variableTotal)}</strong><span className="muted">{live.filter((e) => e.kind === "variable").length} compras</span></div>
-        <div className="kpi feature"><span className="tag">Total del mes</span><strong>{money(fixedTotal + variableTotal)}</strong><span className="muted">Sin sueldos de maestras</span></div>
-      </div>
+      {!filtered ? (
+        <div className="kpis">
+          <div className="kpi"><span className="tag">Gastos fijos</span><strong>{money(fixedTotal)}</strong><span className="muted">{pending.length ? `${pending.length} por pagar` : "Todos pagados"}</span></div>
+          <div className="kpi"><span className="tag">Gastos de una vez</span><strong>{money(variableTotal)}</strong><span className="muted">{variable.length} {variable.length === 1 ? "compra" : "compras"}</span></div>
+          <div className="kpi feature"><span className="tag">Total del mes</span><strong>{money(fixedTotal + variableTotal)}</strong><span className="muted">Sin sueldos de maestras</span></div>
+        </div>
+      ) : null}
 
       <section className="panel">
         <h2>Gastos fijos de {monthName(month, { month: "long" })}</h2>
-        <ul className="checklist">
-          {recurring.map((r) => {
-            const hint = r.expectedCents ?? r.lastCents;
-            return (
-              <li key={r.id} className={r.paidCents ? "is-paid" : ""}>
-                <span className="check" aria-hidden>{r.paidCents ? <Check /> : null}</span>
-                <span className="grow">
-                  <strong>{r.name}</strong>{isAuto(r) ? <span className="chip auto">Automático</span> : r.autoFrom ? <span className="chip auto">Automático desde {monthName(r.autoFrom, { month: "long" })}</span> : null}
-                  <span className="muted block">
-                    {isAuto(r)
-                      ? r.unconfirmedId && r.dueDay ? `${money(r.paidCents)} · vence el día ${r.dueDay}`
-                      : r.paidCents ? `${money(r.paidCents)} · ${r.paidOn ? `pagado el ${dayLabel(r.paidOn)}` : "se registra solo cada mes"}` : `${money(r.expectedCents ?? 0)} · anulado este mes`
-                      : r.paidCents ? `Pagado ${money(r.paidCents)}${r.everyMonths > 1 ? ` · cubre ${r.everyMonths} meses` : ""}`
-                      : !r.due ? `${EVERY[r.everyMonths] ?? `Cada ${r.everyMonths} meses`} · toca en ${monthName(nextDue(month, r), { month: "long" })}`
-                      : hint ? `Normalmente ${money(hint)}` : "Sin monto de referencia"}
+        {recurring.length === 0 ? <p className="muted">Sin gastos fijos. Regístralos con "Registrar gasto" → Fijo.</p> : (
+          <ul className="checklist">
+            {recurring.map((r) => {
+              const hint = r.expectedCents ?? r.lastCents;
+              return (
+                <li key={r.id} className={r.paidCents ? "is-paid" : ""}>
+                  <span className="check" aria-hidden>{r.paidCents ? <Check /> : null}</span>
+                  <span className="grow">
+                    <strong>{r.name}</strong>{isAuto(r) ? <span className="chip auto">Automático</span> : r.autoFrom ? <span className="chip auto">Automático desde {monthName(r.autoFrom, { month: "long" })}</span> : null}
+                    <span className="muted block">
+                      {isAuto(r)
+                        ? r.unconfirmedId && r.dueDay ? `${money(r.paidCents)} · vence el día ${r.dueDay}`
+                        : r.paidCents ? `${money(r.paidCents)} · ${r.paidOn ? `pagado el ${dayLabel(r.paidOn)}` : "se registra solo cada mes"}` : `${money(r.expectedCents ?? 0)} · anulado este mes`
+                        : r.paidCents ? `Pagado ${money(r.paidCents)}${r.everyMonths > 1 ? ` · cubre ${r.everyMonths} meses` : ""}`
+                        : !r.due ? `${EVERY[r.everyMonths] ?? `Cada ${r.everyMonths} meses`} · toca en ${monthName(nextDue(month, r), { month: "long" })}`
+                        : hint ? `Normalmente ${money(hint)}` : "Sin monto de referencia"}
+                      {r.category !== FIXED_CATEGORY ? ` · ${r.category}` : ""}
+                    </span>
                   </span>
-                </span>
-                <button className="link small" onClick={() => setModal({ kind: "adjust", item: r })}>Ajustar</button>
-                {r.unconfirmedId && r.dueDay ? <button className="small primary" onClick={() => markPaid(r.unconfirmedId!)}>Ya se pagó</button> : null}
-                {!isAuto(r) ? <button className={r.paidCents || !r.due ? "small ghost" : "small primary"} onClick={() => setModal({ kind: "fixed", item: r })}>{r.paidCents ? "Agregar otro" : "Registrar pago"}</button> : null}
-              </li>
-            );
-          })}
-        </ul>
+                  <button className="link small" onClick={() => setModal({ kind: "adjust", item: r })}>Ajustar</button>
+                  {r.unconfirmedId && r.dueDay ? <button className="small primary" onClick={() => markPaid(r.unconfirmedId!)}>Ya se pagó</button> : null}
+                  {!isAuto(r) ? <button className={r.paidCents || !r.due ? "small ghost" : "small primary"} onClick={() => setModal({ kind: "expense", item: r })}>{r.paidCents ? "Agregar otro" : "Registrar pago"}</button> : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
-      {byCategory.length ? (
+      {byCategory.length && !filtered ? (
         <section className="panel chart-panel">
-          <h2>Variables por categoría</h2>
+          <h2>De una vez, por categoría</h2>
           <HBars rows={byCategory} valueLabel={money} />
         </section>
       ) : null}
 
       <section className="panel">
         <h2>Movimientos de {monthName(month, { month: "long" })}</h2>
-        {data.entries.length === 0 ? <p className="muted">Sin gastos registrados.</p> : (
+        <div className="filters row expense-filters">
+          <select aria-label="Categoría" className="narrow" value={filter.categoryId} onChange={(e) => setFilter({ ...filter, categoryId: e.target.value })}>
+            <option value="">Todas las categorías</option>
+            {data.catalog.categories.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+          <select aria-label="Salió de" className="narrow" value={filter.accountId} onChange={(e) => setFilter({ ...filter, accountId: e.target.value })}>
+            <option value="">Todas las cuentas</option>
+            {data.catalog.accounts.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+          {filtered ? <span className="muted">{live.length} {live.length === 1 ? "gasto" : "gastos"} · {money(shownTotal)} <button className="link" onClick={() => setFilter({ categoryId: "", accountId: "" })}>Quitar filtros</button></span> : null}
+        </div>
+        {data.entries.length === 0 ? <p className="muted">{filtered ? "Ningún gasto con estos filtros este mes." : "Sin gastos registrados."}</p> : (
           <div className="table-wrap">
             <table className="data compact">
               <thead><tr><th>Día</th><th>Concepto</th><th>Categoría</th><th className="num">Monto</th><th className="num" title="IVA de la factura del gasto, se acredita en Facturas">IVA factura</th><th>Salió de</th><th /></tr></thead>
@@ -848,7 +889,7 @@ function Expenses({ month }: { month: string }) {
                 {data.entries.map((r) => (
                   <tr key={r.id} className={r.voidedAt ? "voided" : ""}>
                     <td>{dayLabel(r.spentOn)}</td><td>{r.concept}{r.note ? <span className="muted block">{r.note}</span> : null}</td>
-                    <td>{r.kind === "fixed" ? "Fijo" : r.category}</td><td className="num">{money(r.amountCents)}</td>
+                    <td>{r.category}{r.kind === "fixed" && r.category !== FIXED_CATEGORY ? <span className="muted block">Fijo</span> : null}</td><td className="num">{money(r.amountCents)}</td>
                     <td className="num">{r.voidedAt ? (r.vatCents != null ? money(r.vatCents) : "—") : <button className="link" onClick={() => setVatFor(r)}>{r.vatCents != null ? money(r.vatCents) : "+ factura"}</button>}</td>
                     <td>{r.paidFrom}</td>
                     <td>{r.voidedAt ? <span className="muted">Anulado</span> : <button className="link" onClick={() => voidRow(`/admin/finance/expenses/${r.id}`, "Gasto anulado", reload)}>Anular</button>}</td>
@@ -860,44 +901,69 @@ function Expenses({ month }: { month: string }) {
         )}
       </section>
 
-      {modal?.kind === "fixed" || modal?.kind === "variable" ? (
-        <ExpenseForm month={month} item={modal.kind === "fixed" ? modal.item : undefined} categories={categories} accounts={data.accounts} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />
-      ) : null}
+      {modal?.kind === "expense" ? <ExpenseForm month={month} item={modal.item} data={data} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
       {vatFor ? <ExpenseVat row={vatFor} onClose={() => setVatFor(null)} onSaved={() => { setVatFor(null); reload(); }} /> : null}
-      {modal?.kind === "recurring" ? <RecurringForm onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
-      {modal?.kind === "adjust" ? <RecurringAdjust item={modal.item} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
+      {modal?.kind === "adjust" ? <RecurringAdjust item={modal.item} categories={data.catalog.categories.map((x) => x.name)} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
     </>
   );
 }
 
-function ExpenseForm({ month, item, categories, accounts, onClose, onSaved }: { month: string; item?: Recurring; categories: string[]; accounts: string[]; onClose: () => void; onSaved: () => void }) {
+// The one form for every expense. "De una sola vez" is a purchase with its
+// category and concept; "Fijo (cada mes)" pays a month of a fixed cost already
+// on the list, or creates a new one with this as its first payment.
+const NEW_FIXED = "new";
+function ExpenseForm({ month, item, data, onClose, onSaved }: { month: string; item?: Recurring; data: ExpensesData; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const hint = item ? item.expectedCents ?? item.lastCents : null;
-  const [f, setF] = useState({ category: categories[0], concept: "", amount: hint && !item?.paidCents ? String(hint / 100) : "", spentOn: defaultDay(month), paidFrom: accounts[0] ?? "SLOU", note: "", invoiced: false, vat: "" });
+  const categories = data.catalog.categories.map((x) => x.name);
+  const accounts = data.catalog.accounts.map((x) => x.name);
+  const fixedList = data.recurring.filter((r) => r.active);
+  const hintOf = (r?: Recurring) => (r && !r.paidCents ? r.expectedCents ?? r.lastCents : null);
+  const [f, setF] = useState({
+    fixed: !!item, recurringId: item?.id ?? (fixedList.length ? fixedList[0].id : NEW_FIXED), name: "", auto: false,
+    category: item ? item.category : "", concept: "", amount: hintOf(item) ? String(hintOf(item)! / 100) : "",
+    spentOn: defaultDay(month), paidFrom: accounts[0] ?? "SLOU", note: "", invoiced: false, vat: "",
+  });
+  const isNew = f.fixed && f.recurringId === NEW_FIXED;
+  const chosen = f.fixed && !isNew ? fixedList.find((r) => r.id === f.recurringId) : undefined;
+  const pickFixed = (id: string) => {
+    const r = fixedList.find((x) => x.id === id);
+    setF({ ...f, recurringId: id, category: r ? r.category : FIXED_CATEGORY, amount: hintOf(r) ? String(hintOf(r)! / 100) : f.amount });
+  };
+  const setKind = (fixed: boolean) => setF({ ...f, fixed, category: fixed ? (chosen?.category ?? FIXED_CATEGORY) : f.category === FIXED_CATEGORY ? "" : f.category });
   const vatCents = f.invoiced ? (f.vat.trim() ? pesos(f.vat) : vatInside(pesos(f.amount))) : null;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const base = { period: month, spentOn: f.spentOn, amountCents: pesos(f.amount), paidFrom: f.paidFrom, note: f.note || null, vatCents };
-    const body = item ? { recurringId: item.id, ...base } : { category: f.category, concept: f.concept, ...base };
-    act(() => api("/admin/finance/expenses", { method: "POST", body }), "Gasto registrado", onSaved);
+    const base = { period: month, spentOn: f.spentOn, amountCents: pesos(f.amount), paidFrom: f.paidFrom, category: f.category, note: f.note || null, vatCents };
+    const body = !f.fixed ? { ...base, concept: f.concept } : isNew ? { ...base, recurring: { name: f.name, auto: f.auto } } : { ...base, recurringId: f.recurringId };
+    act(() => api("/admin/finance/expenses", { method: "POST", body }), isNew ? "Gasto fijo agregado y pagado" : "Gasto registrado", onSaved);
   };
   return (
     <Modal title={item ? `Pagar ${item.name}` : "Registrar gasto"} onClose={onClose}>
       <form className="product-form" onSubmit={submit}>
         {!item ? (
-          <div className="form-row">
-            <label><span className="tag">Categoría</span>
-              <input list="categories" required value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} />
-              <datalist id="categories">{categories.map((c) => <option key={c} value={c} />)}</datalist>
-            </label>
-            <label><span className="tag">Concepto</span><input required autoFocus placeholder="Ej. Fresa, vasos, calcetas" value={f.concept} onChange={(e) => setF({ ...f, concept: e.target.value })} /></label>
+          <div className="seg kind" role="radiogroup" aria-label="Tipo de gasto">
+            <button type="button" role="radio" aria-checked={!f.fixed} className={!f.fixed ? "on" : ""} onClick={() => setKind(false)}>De una sola vez</button>
+            <button type="button" role="radio" aria-checked={f.fixed} className={f.fixed ? "on" : ""} onClick={() => setKind(true)}>Fijo (cada mes)</button>
           </div>
         ) : null}
+        {f.fixed && !item ? (
+          <label><span className="tag">Gasto fijo</span>
+            <select value={f.recurringId} onChange={(e) => pickFixed(e.target.value)}>
+              {fixedList.map((r) => <option key={r.id} value={r.id}>{r.name}{r.paidCents ? " (ya pagado este mes)" : ""}</option>)}
+              <option value={NEW_FIXED}>+ Nuevo gasto fijo…</option>
+            </select>
+          </label>
+        ) : null}
+        {isNew ? <label><span className="tag">Nombre del gasto fijo</span><input required autoFocus maxLength={60} placeholder="Ej. Internet, agua, software" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label> : null}
+        {!f.fixed ? <label><span className="tag">Concepto</span><input required autoFocus maxLength={80} placeholder="Ej. Toallas, pintura, calcetas" value={f.concept} onChange={(e) => setF({ ...f, concept: e.target.value })} /></label> : null}
+        <CatalogSelect key={`${f.fixed}-${f.recurringId}`} label="Categoría" noun="categoría" options={categories} value={f.category} onChange={(v) => setF({ ...f, category: v })} />
         <div className="form-row">
           <label><span className="tag">Monto</span><input required inputMode="decimal" placeholder="$" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
           <label><span className="tag">Día</span><input type="date" value={f.spentOn} onChange={(e) => setF({ ...f, spentOn: e.target.value })} /></label>
         </div>
-        <AccountField value={f.paidFrom} accounts={accounts} onChange={(v) => setF({ ...f, paidFrom: v })} />
+        <CatalogSelect label="Salió de la cuenta de" noun="cuenta" options={accounts} value={f.paidFrom} onChange={(v) => setF({ ...f, paidFrom: v })} hint="SLOU, o el nombre de quien lo pagó de su bolsa." />
+        {isNew ? <label className="check"><input type="checkbox" checked={f.auto} onChange={(e) => setF({ ...f, auto: e.target.checked })} /><span>Siempre es el mismo monto: registrarlo solo cada mes</span></label> : null}
+        {isNew ? <p className="muted hint">{f.auto ? "Desde el próximo mes se registra solo; si un mes no se pagó, anúlalo en Movimientos." : "Cada mes aparecerá en la lista como pendiente hasta que registres su pago."}</p> : null}
         <label className="check"><input type="checkbox" checked={f.invoiced} onChange={(e) => setF({ ...f, invoiced: e.target.checked })} /><span>Tengo la factura de este gasto (su IVA se resta del IVA por pagar)</span></label>
         {f.invoiced ? <label><span className="tag">IVA de la factura</span><input inputMode="decimal" placeholder={vatInside(pesos(f.amount)) ? `${money(vatInside(pesos(f.amount)))} si el monto trae 16\u00a0%` : "$"} value={f.vat} onChange={(e) => setF({ ...f, vat: e.target.value })} /></label> : null}
         <label><span className="tag">Nota <span className="muted">(opcional)</span></span><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
@@ -926,34 +992,14 @@ function ExpenseVat({ row, onClose, onSaved }: { row: ExpenseRow; onClose: () =>
   );
 }
 
-function RecurringForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const act = useAction();
-  const [f, setF] = useState({ name: "", amount: "", auto: false });
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    act(() => api("/admin/finance/recurring", { method: "POST", body: { name: f.name, expectedCents: centsOrNull(f.amount), auto: f.auto } }), "Gasto fijo agregado", onSaved);
-  };
-  return (
-    <Modal title="Agregar gasto fijo" onClose={onClose}>
-      <form className="product-form" onSubmit={submit}>
-        <p className="muted hint">Un gasto que se repite cada mes (agua, internet, software). Aparecerá en la lista para marcarlo como pagado.</p>
-        <label><span className="tag">Nombre</span><input required autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
-        <label><span className="tag">Monto habitual {f.auto ? null : <span className="muted">(opcional)</span>}</span><input inputMode="decimal" placeholder="$" required={f.auto} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
-        <label className="check"><input type="checkbox" checked={f.auto} onChange={(e) => setF({ ...f, auto: e.target.checked })} /><span>Siempre es el mismo monto: registrarlo solo cada mes</span></label>
-        <button type="submit" className="primary">Agregar</button>
-      </form>
-    </Modal>
-  );
-}
-
 // Amount and "automatic" switch of a fixed cost. A new amount applies from the
 // next month booked; to fix the current one, void it and register it by hand.
-function RecurringAdjust({ item, onClose, onSaved }: { item: Recurring; onClose: () => void; onSaved: () => void }) {
+function RecurringAdjust({ item, categories, onClose, onSaved }: { item: Recurring; categories: string[]; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const [f, setF] = useState({ amount: item.expectedCents != null ? String(item.expectedCents / 100) : "", auto: !!item.autoFrom, every: item.everyMonths, dueDay: item.dueDay ? String(item.dueDay) : "" });
+  const [f, setF] = useState({ amount: item.expectedCents != null ? String(item.expectedCents / 100) : "", auto: !!item.autoFrom, every: item.everyMonths, dueDay: item.dueDay ? String(item.dueDay) : "", category: item.category });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    act(() => api(`/admin/finance/recurring/${item.id}`, { method: "PATCH", body: { expectedCents: centsOrNull(f.amount), auto: f.auto, dueDay: f.dueDay ? Number(f.dueDay) : null, ...(f.every !== item.everyMonths ? { everyMonths: f.every } : {}) } }), "Gasto fijo actualizado", onSaved);
+    act(() => api(`/admin/finance/recurring/${item.id}`, { method: "PATCH", body: { expectedCents: centsOrNull(f.amount), auto: f.auto, dueDay: f.dueDay ? Number(f.dueDay) : null, ...(f.every !== item.everyMonths ? { everyMonths: f.every } : {}), ...(f.category !== item.category ? { category: f.category } : {}) } }), "Gasto fijo actualizado", onSaved);
   };
   return (
     <Modal title={item.name} onClose={onClose}>
@@ -962,6 +1008,7 @@ function RecurringAdjust({ item, onClose, onSaved }: { item: Recurring; onClose:
           <label><span className="tag">Monto</span><input inputMode="decimal" placeholder="$" required={f.auto} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
           <label><span className="tag">Se paga a más tardar el día <span className="muted">(opcional)</span></span><input type="number" inputMode="numeric" min={1} max={31} placeholder="Ej. 10" value={f.dueDay} onChange={(e) => setF({ ...f, dueDay: e.target.value })} /></label>
         </div>
+        <CatalogSelect label="Categoría" noun="categoría" options={categories} value={f.category} onChange={(v) => setF({ ...f, category: v })} hint="Aplica a los meses que se registren desde ahora." />
         <div className="seg" role="radiogroup" aria-label="Cada cuánto llega">
           {[1, 2].map((n) => <button key={n} type="button" role="radio" aria-checked={f.every === n} className={f.every === n ? "on" : ""} onClick={() => setF({ ...f, every: n })}>{EVERY[n]}</button>)}
         </div>

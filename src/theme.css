@@ -181,7 +181,7 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 .icon-btn { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--card-2); color: var(--ink); }
 .icon-btn svg { width: 20px; height: 20px; }
 .work input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .work select, .work textarea {
-  border-radius: var(--r-md); border-color: var(--edge); background: var(--card); }
+  border-radius: var(--r-md); border-color: var(--edge); background-color: var(--card); } /* color only: the select's chevron is a background image */
 .work input:focus-visible, .work select:focus-visible, .work textarea:focus-visible { outline: 3px solid rgb(183 158 129 / 40%); outline-offset: 0; border-color: var(--ink); }
 .work .seg { background: rgb(40 35 19 / 6%); border-radius: 999px; padding: 4px; } /* reads on the canvas and on a card */
 .work .seg button { border-radius: 999px; }

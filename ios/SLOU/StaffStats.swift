@@ -304,7 +304,7 @@ struct StatsView: View {
 // MARK: - Registrar gasto e ingreso (same endpoints as Finanzas on the web)
 
 struct ExpenseOptions: Decodable {
-    struct Recurring: Decodable, Identifiable { let id: String; let name: String; let active: Int; let due: Int?; let paidCents: Int; let lastCents: Int?; let expectedCents: Int? }
+    struct Recurring: Decodable, Identifiable { let id: String; let name: String; let active: Int; let due: Int?; let paidCents: Int; let lastCents: Int?; let expectedCents: Int?; let category: String? }
     struct Entry: Decodable, Identifiable {
         let id: String; let kind: String; let category: String; let concept: String; let spentOn: String?; let amountCents: Int; let paidFrom: String; let voidedAt: String?
     }
@@ -332,6 +332,9 @@ enum MoneyInput {
     static func text(_ cents: Int) -> String { cents % 100 == 0 ? "\(cents / 100)" : String(format: "%.2f", Double(cents) / 100) }
 }
 
+/// Same form as "Registrar gasto" on the web: a one-off purchase or a fixed
+/// monthly cost (an existing one, or a new one paid for the first time), with
+/// the category and the account picked from the catalogs in D1 or added.
 struct ExpenseForm: View {
     let month: String?
     let onSaved: () async -> Void
@@ -339,6 +342,8 @@ struct ExpenseForm: View {
     @State private var options: ExpenseOptions?
     @State private var fixed = false
     @State private var recurringId = ""
+    @State private var newName = ""
+    @State private var auto = false
     @State private var category = ""
     @State private var concept = ""
     @State private var amount = ""
@@ -347,49 +352,48 @@ struct ExpenseForm: View {
     @State private var busy = false
     @State private var error: String?
 
+    static let newEntry = "__new__"
+    private static let fixedCategory = "Gastos fijos"
+    private var isNew: Bool { fixed && recurringId == Self.newEntry }
     private var cents: Int { MoneyInput.cents(amount) }
-    private var ready: Bool { cents > 0 && (fixed ? !recurringId.isEmpty : !category.trimmed.isEmpty && !concept.trimmed.isEmpty) }
+    private var ready: Bool {
+        cents > 0 && !category.trimmed.isEmpty && !paidFrom.trimmed.isEmpty
+            && (fixed ? (isNew ? !newName.trimmed.isEmpty : !recurringId.isEmpty) : !concept.trimmed.isEmpty)
+    }
+    private var fixedList: [ExpenseOptions.Recurring] { options?.recurring.filter { $0.active == 1 } ?? [] }
 
     var body: some View {
         Form {
             Section {
                 Picker("Tipo", selection: $fixed) {
-                    Text("Variable").tag(false)
-                    Text("Gasto fijo").tag(true)
+                    Text("De una sola vez").tag(false)
+                    Text("Fijo (cada mes)").tag(true)
                 }
                 .pickerStyle(.segmented)
+                .onChange(of: fixed) { pickCategoryForKind() }
                 if fixed {
                     Picker("Gasto fijo", selection: $recurringId) {
-                        Text("Elige…").tag("")
-                        ForEach(options?.recurring.filter { $0.active == 1 } ?? []) { r in Text(r.name).tag(r.id) }
+                        ForEach(fixedList) { r in Text(r.paidCents > 0 ? "\(r.name) (ya pagado)" : r.name).tag(r.id) }
+                        Text("+ Nuevo gasto fijo…").tag(Self.newEntry)
                     }
                     .onChange(of: recurringId) {
-                        if let r = options?.recurring.first(where: { $0.id == recurringId }), amount.isEmpty, let c = r.lastCents ?? r.expectedCents { amount = MoneyInput.text(c) }
+                        guard let r = fixedList.first(where: { $0.id == recurringId }) else { return }
+                        category = r.category ?? Self.fixedCategory
+                        if amount.isEmpty, r.paidCents == 0, let c = r.expectedCents ?? r.lastCents { amount = MoneyInput.text(c) }
+                    }
+                    if isNew {
+                        TextField("Nombre (p. ej. Internet)", text: $newName)
+                        Toggle("Siempre es el mismo monto: registrarlo solo cada mes", isOn: $auto)
                     }
                 } else {
-                    TextField("Categoría (p. ej. Limpieza)", text: $category)
-                    if let cats = options?.categories, !cats.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(cats, id: \.self) { c in
-                                    Button(c) { category = c }.font(.footnote.weight(.semibold))
-                                        .padding(.horizontal, 10).padding(.vertical, 6)
-                                        .background(category == c ? Color.ink : Color.passMid, in: Capsule())
-                                        .foregroundStyle(category == c ? Color.surface : Color.ink)
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
                     TextField("Concepto", text: $concept)
                 }
+                CatalogPicker(title: "Categoría", noun: "categoría", options: options?.categories ?? [], value: $category)
             }
             Section("Monto") {
                 TextField("$0", text: $amount).keyboardType(.decimalPad).font(.title2)
                 DatePicker("Día", selection: $date, in: ...Date(), displayedComponents: .date)
-                Picker("Salió de", selection: $paidFrom) {
-                    ForEach(options?.accounts ?? ["SLOU"], id: \.self) { Text($0).tag($0) }
-                }
+                CatalogPicker(title: "Salió de", noun: "cuenta", options: options?.accounts ?? ["SLOU"], value: $paidFrom)
             }
             if let error { Text(error).foregroundStyle(Color.danger) }
         }
@@ -401,11 +405,24 @@ struct ExpenseForm: View {
         }
         .task {
             options = try? await API.shared.get("/admin/finance/expenses" + (month.map { "?month=\($0)" } ?? ""), as: ExpenseOptions.self)
+            recurringId = fixedList.first?.id ?? Self.newEntry
+            pickCategoryForKind()
         }
     }
 
+    /// Fixed costs default to their own category; a one-off purchase has to pick one.
+    private func pickCategoryForKind() {
+        if fixed {
+            category = fixedList.first(where: { $0.id == recurringId })?.category ?? Self.fixedCategory
+        } else if category == Self.fixedCategory {
+            category = ""
+        }
+    }
+
+    private struct NewFixed: Encodable { let name: String; let auto: Bool }
     private struct Payload: Encodable {
-        let recurringId: String?; let category: String?; let concept: String?; let period: String; let spentOn: String; let amountCents: Int; let paidFrom: String
+        let recurringId: String?; let recurring: NewFixed?; let category: String; let concept: String?
+        let period: String; let spentOn: String; let amountCents: Int; let paidFrom: String
     }
 
     private func save() async {
@@ -414,12 +431,38 @@ struct ExpenseForm: View {
         let day = PayDate.iso(date)
         do {
             try await API.shared.post("/admin/finance/expenses", body: Payload(
-                recurringId: fixed ? recurringId : nil, category: fixed ? nil : category.trimmed, concept: fixed ? nil : concept.trimmed,
-                period: String(day.prefix(7)), spentOn: day, amountCents: cents, paidFrom: paidFrom))
+                recurringId: fixed && !isNew ? recurringId : nil, recurring: isNew ? NewFixed(name: newName.trimmed, auto: auto) : nil,
+                category: category.trimmed, concept: fixed ? nil : concept.trimmed,
+                period: String(day.prefix(7)), spentOn: day, amountCents: cents, paidFrom: paidFrom.trimmed))
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             await onSaved()
             dismiss()
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// A list from a catalog in D1 with "+ Agregar …" at the end, which turns
+/// into a text field for the new name (the server adds it, ignoring case).
+struct CatalogPicker: View {
+    let title: String
+    let noun: String
+    let options: [String]
+    @Binding var value: String
+    @State private var adding = false
+
+    var body: some View {
+        Picker(title, selection: Binding(
+            get: { adding ? ExpenseForm.newEntry : value },
+            set: { picked in
+                adding = picked == ExpenseForm.newEntry
+                value = adding ? "" : picked
+            })) {
+            if !adding && value.isEmpty { Text("Elige…").tag("") }
+            if !adding && !value.isEmpty && !options.contains(value) { Text(value).tag(value) }
+            ForEach(options, id: \.self) { Text($0).tag($0) }
+            Text("+ Agregar \(noun)…").tag(ExpenseForm.newEntry)
+        }
+        if adding { TextField("Nombre de la \(noun)", text: $value).autocorrectionDisabled() }
     }
 }
 

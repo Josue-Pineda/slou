@@ -436,6 +436,55 @@ const paidLease = await leaseRow();
 const homeAfter = (await admin("GET", "/staff/home")).body?.alerts ?? [];
 check("after 'Ya se pagó' it shows the date and the alert goes away", paidLease?.paidOn && !paidLease.unconfirmedId && !homeAfter.some((a) => a.text.startsWith(`Local ${run}`)), paidLease);
 
+// ---------- expense catalogs: categories and accounts live in D1 ----------
+const cat0 = (await admin("GET", "/admin/finance/catalogs")).body;
+check("catalogs: seeded categories, SLOU first among accounts", cat0?.categories?.some((k) => k.name === "Gastos fijos") && cat0.categories.some((k) => k.name === "Limpieza") && cat0.accounts?.[0]?.name === "SLOU", cat0);
+check("catalogs: names typed before (expenses) are in the catalog", cat0?.categories?.some((k) => k.name === "Insumos smoothies") && cat0.accounts.some((a) => a.name === `Montse ${run}`));
+const newCat = await admin("POST", "/admin/finance/categories", { name: `Obra ${run}` });
+const sameCat = await admin("POST", "/admin/finance/categories", { name: `  obra   ${run.toUpperCase()} ` });
+check("catalogs: a new category is created once; another spelling returns it", newCat.body?.created === true && sameCat.body?.created === false && sameCat.body.id === newCat.body.id && sameCat.body.name === `Obra ${run}`, [newCat.body, sameCat.body]);
+const newAcc = await admin("POST", "/admin/finance/accounts", { name: `Cuenta personal ${run}` });
+check("catalogs: a new account is created", newAcc.status === 200 && newAcc.body?.created === true && newAcc.body.id, newAcc.body);
+check("catalogs: a blank name is rejected", (await admin("POST", "/admin/finance/categories", { name: "   " })).body?.error === "invalid_name");
+check("expenses: unknown category or account ids are rejected",
+  (await admin("POST", "/admin/finance/expenses", { categoryId: "nope", concept: "x", period: curMonth, amountCents: 100, paidFrom: "SLOU" })).body?.error === "invalid_category"
+  && (await admin("POST", "/admin/finance/expenses", { category: "Otros", concept: "x", period: curMonth, amountCents: 100, accountId: "nope" })).body?.error === "invalid_paid_from");
+await admin("POST", "/admin/finance/expenses", { category: `Fantasma ${run}`, period: curMonth, amountCents: 100, paidFrom: `Fantasma ${run}` });
+const catGhost = (await admin("GET", "/admin/finance/catalogs")).body;
+check("expenses: a rejected expense adds nothing to the catalogs", !catGhost.categories.some((k) => k.name === `Fantasma ${run}`) && !catGhost.accounts.some((a) => a.name === `Fantasma ${run}`));
+const once = await admin("POST", "/admin/finance/expenses", { categoryId: newCat.body.id, concept: "Pintura", period: curMonth, spentOn: `${curMonth}-01`, amountCents: 50000, accountId: newAcc.body.id });
+const once2 = await admin("POST", "/admin/finance/expenses", { category: `OBRA ${run}`, concept: "Brochas", period: curMonth, amountCents: 12000, paidFrom: `cuenta PERSONAL ${run}` });
+const onceRows = (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body?.entries?.filter((e) => [once.body?.id, once2.body?.id].includes(e.id)) ?? [];
+check("one-off expense by id or by any spelling: stored with the catalog's name and ids", onceRows.length === 2 && onceRows.every((e) => e.kind === "variable" && e.category === `Obra ${run}` && e.categoryId === newCat.body.id && e.paidFrom === `Cuenta personal ${run}` && e.accountId === newAcc.body.id), onceRows);
+const gym = await admin("POST", "/admin/finance/expenses", { recurring: { name: `Gimnasio ${run}` }, category: `Obra ${run}`, period: curMonth, amountCents: 70000, paidFrom: "SLOU" });
+const gymExp = (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body;
+const gymRec = gymExp?.recurring?.find((r) => r.id === gym.body?.recurringId);
+const gymRow = gymExp?.entries?.find((e) => e.id === gym.body?.id);
+check("new fixed cost and its first payment in one step, under its category", gymRec?.name === `Gimnasio ${run}` && gymRec.paidCents === 70000 && gymRec.expectedCents === 70000 && gymRec.autoFrom === null && gymRec.categoryId === newCat.body.id
+  && gymRow?.kind === "fixed" && gymRow.recurringId === gymRec.id && gymRow.concept === `Gimnasio ${run}` && gymRow.categoryId === newCat.body.id && gymRow.accountId === "acc-slou", { gymRec, gymRow });
+check("a fixed cost with an existing name is refused", (await admin("POST", "/admin/finance/expenses", { recurring: { name: `gimnasio ${run}` }, period: curMonth, amountCents: 100, paidFrom: "SLOU" })).body?.error === "recurring_exists");
+const host = await admin("POST", "/admin/finance/expenses", { recurring: { name: `Hosting ${run}`, auto: true }, period: curMonth, amountCents: 9900, paidFrom: "SLOU" });
+const hostExp = (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body;
+const hostRows = hostExp?.entries?.filter((e) => e.recurringId === host.body?.recurringId) ?? [];
+check("a new automatic fixed cost is paid once this month (not booked twice), as \"Gastos fijos\"", hostExp?.recurring?.find((r) => r.id === host.body?.recurringId)?.autoFrom === curMonth && hostRows.length === 1 && hostRows[0].category === "Gastos fijos" && hostRows[0].categoryId === "cat-fijos", hostRows);
+await admin("PATCH", `/admin/finance/recurring/${host.body?.recurringId}`, { category: `obra ${run}` });
+check("a fixed cost's category can be changed by name", (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body?.recurring?.find((r) => r.id === host.body?.recurringId)?.categoryId === newCat.body.id);
+const books = await admin("POST", "/admin/finance/recurring", { name: `Contador ${run}`, expectedCents: 80000, auto: true, categoryId: newCat.body.id });
+const booked = (await admin("GET", `/admin/finance/expenses?month=${curMonth}`)).body?.entries?.find((e) => e.recurringId === books.body?.id);
+check("automatic months are booked under the fixed cost's category", booked?.category === `Obra ${run}` && booked.categoryId === newCat.body.id && booked.note === "Automático", booked);
+const byCat = (await admin("GET", `/admin/finance/expenses?month=${curMonth}&categoryId=${newCat.body.id}`)).body?.entries ?? [];
+const byAcc = (await admin("GET", `/admin/finance/expenses?month=${curMonth}&accountId=${newAcc.body.id}`)).body?.entries ?? [];
+const byBoth = (await admin("GET", `/admin/finance/expenses?month=${curMonth}&categoryId=${newCat.body.id}&accountId=acc-slou`)).body?.entries ?? [];
+check("filter by category: one-off and fixed alike", byCat.length === 4 && byCat.every((e) => e.categoryId === newCat.body.id) && byCat.some((e) => e.kind === "fixed"), byCat.map((e) => e.concept));
+check("filter by account", byAcc.length === 2 && byAcc.every((e) => e.accountId === newAcc.body.id), byAcc.map((e) => e.concept));
+check("filter by category and account together", byBoth.length === 2 && byBoth.every((e) => e.kind === "fixed"), byBoth.map((e) => e.concept));
+const cat1 = (await admin("GET", "/admin/finance/catalogs")).body;
+check("catalogs: spending per category and per account", cat1?.categories?.find((k) => k.id === newCat.body.id)?.cents === 50000 + 12000 + 70000 + 80000 && cat1.accounts.find((a) => a.id === newAcc.body.id)?.uses === 2, [cat1?.categories?.find((k) => k.id === newCat.body.id), cat1?.accounts?.find((a) => a.id === newAcc.body.id)]);
+const payAcc = await admin("POST", "/admin/finance/payments", { teacherId: meli, date: dayIn(15), amountCents: 100, method: "cash", paidFrom: `CUENTA personal ${run}` });
+const payRow = (await admin("GET", `/admin/finance/payments?month=${fm}`)).body?.payments?.find((p) => p.id === payAcc.body?.id);
+await admin("POST", `/admin/finance/payments/${payAcc.body?.id}/void`);
+check("payroll uses the same accounts: any spelling is stored as the catalog's", payRow?.paidFrom === `Cuenta personal ${run}`, payRow);
+
 // ---------- timetable & reception's day ----------
 const todayIso = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 10); // studio local day (UTC-6)
 const weekday = ((new Date(`${todayIso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
@@ -1266,6 +1315,7 @@ const stSched2 = await stBuyer("GET", "/me/schedule");
 check("stripe: the same session delivered twice records nothing more", stAgain.status === 200 && stSched2.body?.packages?.filter((p) => p.name === `En línea 5 ${run}`).length === 1 && (await staff("GET", "/staff/sales")).body?.sales?.filter((x) => x.id === stSid).length === 1);
 const stFees = (await admin("GET", "/admin/finance/expenses")).body?.entries?.filter((e) => e.note === stSid);
 check("stripe: Stripe's fee is an expense \"Comisiones Stripe\", once, with its VAT", stFees?.length === 1 && stFees[0].category === "Comisiones Stripe" && stFees[0].amountCents === 6612 && stFees[0].vatCents === 912 && stFees[0].paidFrom === "Stripe", stFees);
+check("stripe: the fee lands in the catalogs (category and account ids set by the trigger)", !!stFees?.[0]?.categoryId && !!stFees[0].accountId && (await admin("GET", "/admin/finance/catalogs")).body?.accounts?.some((a) => a.name === "Stripe"), stFees);
 const stHome = await staff("GET", "/staff/home");
 check("stripe: Inicio tells reception about today's online purchases", stHome.body?.alerts?.some((a) => /compras? en línea hoy/.test(a.text)), stHome.body?.alerts);
 

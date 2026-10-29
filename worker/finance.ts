@@ -42,6 +42,10 @@ const monthIndex = (m: string) => `(CAST(substr(${m}, 1, 4) AS INTEGER) * 12 + C
 export const dueIn = (m: string) =>
   `(r.every_months = 1 OR r.cycle_from IS NULL OR (${monthIndex(m)} - ${monthIndex("r.cycle_from")}) % r.every_months = 0)`;
 
+// The category a fixed cost's rows are booked under: its own, else "Gastos fijos".
+const FIXED_CATEGORY = "Gastos fijos";
+const FIXED_CATEGORY_SQL = `COALESCE((SELECT k.name FROM expense_categories k WHERE k.id = r.category_id), '${FIXED_CATEGORY}')`;
+
 // Books every automatic fixed cost (same amount each month) for each month
 // from its start up to the current one, in one statement. A month that already
 // has a row for it, even a voided one, is left alone: voiding means "not this month".
@@ -52,7 +56,7 @@ export function autoExpenses(c: Ctx) {
        UNION ALL SELECT strftime('%Y-%m', p || '-01', '+1 month') FROM m WHERE p < ?1
      )
      INSERT INTO expenses (id, kind, recurring_id, category, concept, period, spent_on, amount_cents, paid_from, note, created_by, created_at)
-     SELECT lower(hex(randomblob(16))), 'fixed', r.id, 'Gastos fijos', r.name, m.p, NULL, r.expected_cents,
+     SELECT lower(hex(randomblob(16))), 'fixed', r.id, ${FIXED_CATEGORY_SQL}, r.name, m.p, NULL, r.expected_cents,
             COALESCE((SELECT x.paid_from FROM expenses x WHERE x.recurring_id = r.id ORDER BY x.created_at DESC LIMIT 1), ?2),
             '${AUTO_NOTE}', ?3, ?4
      FROM recurring_expenses r JOIN m ON m.p >= r.auto_from AND m.p <= ?1
@@ -76,6 +80,25 @@ const weekOf = (day: string) => {
   return [mon.toISOString().slice(0, 10), new Date(mon.getTime() + 6 * 86_400_000).toISOString().slice(0, 10)];
 };
 const bad = (c: Ctx, error: string, status: 400 | 404 | 409 = 400) => c.json({ error }, status);
+
+// Expense categories and the accounts money leaves from are catalogs in D1
+// (migration 0032). Forms send the id of an existing entry or a new name; a
+// name matches any spelling already there (case-insensitive) or is added.
+type Catalog = "expense_categories" | "money_accounts";
+async function catalogEntry(c: Ctx, table: Catalog, id: unknown, name: unknown) {
+  const db = c.env.DB;
+  if (typeof id === "string" && id) return db.prepare(`SELECT id, name FROM ${table} WHERE id = ?`).bind(id).first<{ id: string; name: string }>();
+  const n = text(name, 40);
+  if (!n) return null;
+  const [, found] = await db.batch<{ id: string; name: string }>([
+    db.prepare(`INSERT OR IGNORE INTO ${table} (id, name, created_at) VALUES (?, ?, ?)`).bind(crypto.randomUUID(), n, now()),
+    db.prepare(`SELECT id, name FROM ${table} WHERE name = ?`).bind(n),
+  ]);
+  return found.results[0] ?? null;
+}
+// SQL for "the catalog's spelling of this account name, or the name as typed"
+// (a new one is added to the catalog by the insert trigger).
+const ACCOUNT_NAME_SQL = (v: string) => `COALESCE((SELECT a.name FROM money_accounts a WHERE a.name = ${v}), ${v})`;
 
 interface TeacherRow { id: string; name: string; pay_scheme: (typeof SCHEMES)[number]; rate_cents: number | null; active: number; balance_from: string }
 
@@ -378,7 +401,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const id = crypto.randomUUID();
     await c.env.DB.prepare(
       `INSERT INTO teacher_payments (id, teacher_id, paid_on, amount_cents, method, paid_from, note, week_start, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?1, ?2, ?3, ?4, ?5, ${ACCOUNT_NAME_SQL("?6")}, ?7, ?8, ?9, ?10)`,
     )
       .bind(id, b.teacherId, b.date, b.amountCents, method, paidFrom, optText(b.note, 200), weekOf(b.date!)[0], c.get("user").id, now())
       .run();
@@ -524,7 +547,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (found?.n !== ids.length) return bad(c, "teacher_not_found", 404);
     await c.env.DB.prepare(
       `INSERT INTO teacher_payments (id, teacher_id, paid_on, amount_cents, method, paid_from, note, week_start, created_by, created_at)
-       SELECT j.value ->> 'id', j.value ->> 'teacherId', ?, j.value ->> 'amountCents', j.value ->> 'method', j.value ->> 'paidFrom', NULL, ?, ?, ?
+       SELECT j.value ->> 'id', j.value ->> 'teacherId', ?, j.value ->> 'amountCents', j.value ->> 'method', ${ACCOUNT_NAME_SQL("(j.value ->> 'paidFrom')")}, NULL, ?, ?, ?
        FROM json_each(?) j`,
     ).bind(date, weekStart, c.get("user").id, now(), JSON.stringify(rows)).run();
     return c.json({ ids: rows.map((r) => r.id) });
@@ -603,12 +626,16 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
 
   app.get("/admin/finance/expenses", admin, async (c) => {
     const month = monthOf(c);
+    // Optional filters on the month's movements, by catalog id.
+    const categoryId = c.req.query("categoryId") || null;
+    const accountId = c.req.query("accountId") || null;
     const db = c.env.DB;
     await autoExpenses(c);
     const [recurring, entries, categories, accounts] = await db.batch([
       db.prepare(
         `SELECT r.id, r.name, r.expected_cents AS expectedCents, r.active, r.auto_from AS autoFrom,
                 r.every_months AS everyMonths, r.cycle_from AS cycleFrom, ${dueIn("?1")} AS due, r.due_day AS dueDay,
+                r.category_id AS categoryId, ${FIXED_CATEGORY_SQL} AS category,
                 ${unconfirmedIn("?1")} AS unconfirmedId,
                 (SELECT MAX(e.spent_on) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidOn,
                 (SELECT COALESCE(SUM(amount_cents), 0) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidCents,
@@ -616,68 +643,141 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
          FROM recurring_expenses r ORDER BY r.active DESC, r.name`,
       ).bind(month),
       db.prepare(
-        `SELECT id, kind, recurring_id AS recurringId, category, concept, period, spent_on AS spentOn, amount_cents AS amountCents,
-                paid_from AS paidFrom, note, vat_cents AS vatCents, voided_at AS voidedAt
-         FROM expenses WHERE period = ? ORDER BY kind, COALESCE(spent_on, period) DESC, created_at DESC`,
-      ).bind(month),
-      db.prepare("SELECT DISTINCT category FROM expenses WHERE kind = 'variable' ORDER BY category"),
-      accountsQuery(c),
+        `SELECT id, kind, recurring_id AS recurringId, category, category_id AS categoryId, concept, period, spent_on AS spentOn, amount_cents AS amountCents,
+                paid_from AS paidFrom, account_id AS accountId, note, vat_cents AS vatCents, voided_at AS voidedAt
+         FROM expenses WHERE period = ?1 AND (?2 IS NULL OR category_id = ?2) AND (?3 IS NULL OR account_id = ?3)
+         ORDER BY kind, COALESCE(spent_on, period) DESC, created_at DESC`,
+      ).bind(month, categoryId, accountId),
+      db.prepare("SELECT id, name FROM expense_categories ORDER BY name"),
+      db.prepare("SELECT id, name FROM money_accounts ORDER BY name"),
     ]);
+    const accountRows = studioFirst(accounts.results as { id: string; name: string }[]);
     return c.json({
       month,
       recurring: recurring.results,
       entries: entries.results,
-      categories: (categories.results as { category: string }[]).map((r) => r.category),
-      accounts: accountNames(accounts.results),
+      // Names only, for the app builds that predate the catalogs.
+      categories: (categories.results as { name: string }[]).map((r) => r.name),
+      accounts: accountRows.map((r) => r.name),
+      catalog: { categories: categories.results, accounts: accountRows },
     });
   });
 
+  // One form for every expense: a one-off purchase (category + concept), a
+  // month of an existing fixed cost (recurringId), or a new fixed cost and its
+  // first payment together (recurring: { name, auto }).
   app.post("/admin/finance/expenses", admin, async (c) => {
-    const b = await c.req.json<{ recurringId?: string; category?: string; concept?: string; period?: string; spentOn?: string | null; amountCents?: number; paidFrom?: string; note?: string; vatCents?: number | null }>();
+    const b = await c.req.json<{
+      recurringId?: string; recurring?: { name?: string; auto?: boolean }; categoryId?: string; category?: string; concept?: string;
+      period?: string; spentOn?: string | null; amountCents?: number; accountId?: string; paidFrom?: string; note?: string; vatCents?: number | null;
+    }>();
     if (!isMonth(b.period)) return bad(c, "invalid_period");
     if (b.vatCents !== undefined && b.vatCents !== null && !isCents(b.vatCents)) return bad(c, "invalid_amount");
     if (b.spentOn && !isDate(b.spentOn)) return bad(c, "invalid_date");
     if (!isCents(b.amountCents, 1)) return bad(c, "invalid_amount");
-    const paidFrom = text(b.paidFrom, 40);
-    if (!paidFrom) return bad(c, "invalid_paid_from");
-    let kind: "fixed" | "variable", category: string | null, concept: string | null, recurringId: string | null = null;
+    const db = c.env.DB;
+    let recurring: { id: string; name: string; categoryId: string | null; category: string } | null = null;
+    let newRecurring: string | null = null;
     if (b.recurringId) {
-      const r = await c.env.DB.prepare("SELECT id, name FROM recurring_expenses WHERE id = ?").bind(b.recurringId).first<{ id: string; name: string }>();
-      if (!r) return bad(c, "not_found", 404);
-      [kind, category, concept, recurringId] = ["fixed", "Gastos fijos", optText(b.concept, 80) ?? r.name, r.id];
-    } else {
-      [kind, category, concept] = ["variable", text(b.category, 40), text(b.concept, 80)];
+      recurring = await db.prepare(`SELECT r.id, r.name, r.category_id AS categoryId, ${FIXED_CATEGORY_SQL} AS category FROM recurring_expenses r WHERE r.id = ?`)
+        .bind(b.recurringId).first();
+      if (!recurring) return bad(c, "not_found", 404);
+    } else if (b.recurring) {
+      newRecurring = text(b.recurring.name, 60);
+      if (!newRecurring) return bad(c, "invalid_name");
+      if (await db.prepare("SELECT 1 FROM recurring_expenses WHERE name = ?").bind(newRecurring).first()) return bad(c, "recurring_exists", 409);
     }
-    if (!category) return bad(c, "invalid_category");
+    const fixed = !!(recurring || newRecurring);
+    const concept = fixed ? optText(b.concept, 80) ?? recurring?.name ?? newRecurring : text(b.concept, 80);
     if (!concept) return bad(c, "invalid_concept");
+    if (!b.accountId && !text(b.paidFrom, 40)) return bad(c, "invalid_paid_from");
+    if (!fixed && !b.categoryId && !text(b.category, 40)) return bad(c, "invalid_category");
+    // Everything else is valid: only now may a new category or account be added.
+    const account = await catalogEntry(c, "money_accounts", b.accountId, b.paidFrom);
+    if (!account) return bad(c, "invalid_paid_from");
+    const picked = b.categoryId || b.category ? await catalogEntry(c, "expense_categories", b.categoryId, b.category) : null;
+    if ((b.categoryId || b.category) && !picked) return bad(c, "invalid_category");
+    const category = picked ?? (recurring ? { id: recurring.categoryId, name: recurring.category } : { id: null, name: FIXED_CATEGORY });
+
     const id = crypto.randomUUID();
-    await c.env.DB.prepare(
-      `INSERT INTO expenses (id, kind, recurring_id, category, concept, period, spent_on, amount_cents, paid_from, note, vat_cents, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-      .bind(id, kind, recurringId, category, concept, b.period, b.spentOn || null, b.amountCents, paidFrom, optText(b.note, 200), b.vatCents ?? null, c.get("user").id, now())
-      .run();
-    return c.json({ id });
+    const recurringId = recurring?.id ?? (newRecurring ? crypto.randomUUID() : null);
+    const stmts = [];
+    if (newRecurring) {
+      // Its first payment is this one; "automatic" books the next months by itself.
+      const thisMonth = localToday(c.env).slice(0, 7);
+      stmts.push(db.prepare("INSERT INTO recurring_expenses (id, name, expected_cents, auto_from, category_id, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(recurringId, newRecurring, b.amountCents, b.recurring?.auto ? (b.period! > thisMonth ? b.period : thisMonth) : null, picked?.id ?? null, now()));
+    }
+    stmts.push(db.prepare(
+      `INSERT INTO expenses (id, kind, recurring_id, category, category_id, concept, period, spent_on, amount_cents, paid_from, account_id, note, vat_cents, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, fixed ? "fixed" : "variable", recurringId, category.name, category.id, concept, b.period, b.spentOn || null, b.amountCents,
+      account.name, account.id, optText(b.note, 200), b.vatCents ?? null, c.get("user").id, now()));
+    await db.batch(stmts);
+    return c.json({ id, recurringId });
   });
 
+  // ---------- catalogs: expense categories and accounts ----------
+
+  // Every entry with how much has gone through it (live rows, all months), so
+  // spending can be read by category or by account.
+  app.get("/admin/finance/catalogs", admin, async (c) => {
+    const db = c.env.DB;
+    const [categories, accounts] = await db.batch([
+      db.prepare(
+        `SELECT k.id, k.name, COUNT(e.id) AS uses, COALESCE(SUM(e.amount_cents), 0) AS cents
+         FROM expense_categories k LEFT JOIN expenses e ON e.category_id = k.id AND e.voided_at IS NULL
+         GROUP BY k.id ORDER BY k.name`,
+      ),
+      db.prepare(
+        `SELECT a.id, a.name, COUNT(m.account_id) AS uses, COALESCE(SUM(m.cents), 0) AS cents
+         FROM money_accounts a LEFT JOIN (
+           SELECT account_id, amount_cents AS cents FROM expenses WHERE voided_at IS NULL
+           UNION ALL SELECT account_id, amount_cents FROM teacher_payments WHERE voided_at IS NULL
+         ) m ON m.account_id = a.id
+         GROUP BY a.id ORDER BY a.name`,
+      ),
+    ]);
+    return c.json({ categories: categories.results, accounts: studioFirst(accounts.results as { id: string; name: string }[]) });
+  });
+
+  for (const [path, table] of [["categories", "expense_categories"], ["accounts", "money_accounts"]] as const) {
+    // Adding a name that exists (any case) returns that entry instead of a copy.
+    app.post(`/admin/finance/${path}`, admin, async (c) => {
+      const name = text((await c.req.json<{ name?: string }>()).name, 40);
+      if (!name) return bad(c, "invalid_name");
+      const existed = await c.env.DB.prepare(`SELECT 1 FROM ${table} WHERE name = ?`).bind(name).first();
+      const entry = await catalogEntry(c, table, undefined, name);
+      return entry ? c.json({ ...entry, created: !existed }) : bad(c, "invalid_name");
+    });
+  }
+
   app.post("/admin/finance/recurring", admin, async (c) => {
-    const b = await c.req.json<{ name?: string; expectedCents?: number | null; auto?: boolean }>();
+    const b = await c.req.json<{ name?: string; expectedCents?: number | null; auto?: boolean; categoryId?: string | null }>();
     const name = text(b.name, 60);
     if (!name) return bad(c, "invalid_name");
     if (b.expectedCents !== undefined && b.expectedCents !== null && !isCents(b.expectedCents, 1)) return bad(c, "invalid_amount");
     if (b.auto && !b.expectedCents) return bad(c, "auto_needs_amount");
+    const category = b.categoryId ? await catalogEntry(c, "expense_categories", b.categoryId, null) : null;
+    if (b.categoryId && !category) return bad(c, "invalid_category");
     const id = crypto.randomUUID();
-    const res = await c.env.DB.prepare("INSERT INTO recurring_expenses (id, name, expected_cents, auto_from, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
-      .bind(id, name, b.expectedCents ?? null, b.auto ? localToday(c.env).slice(0, 7) : null, now())
+    const res = await c.env.DB.prepare("INSERT INTO recurring_expenses (id, name, expected_cents, auto_from, category_id, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+      .bind(id, name, b.expectedCents ?? null, b.auto ? localToday(c.env).slice(0, 7) : null, category?.id ?? null, now())
       .run();
     if (!res.meta.changes) return bad(c, "recurring_exists", 409);
     return c.json({ id });
   });
 
   app.patch("/admin/finance/recurring/:id", admin, async (c) => {
-    const b = await c.req.json<{ expectedCents?: number | null; active?: boolean; auto?: boolean; everyMonths?: number; dueDay?: number | null }>();
+    const b = await c.req.json<{ expectedCents?: number | null; active?: boolean; auto?: boolean; everyMonths?: number; dueDay?: number | null; categoryId?: string | null; category?: string }>();
     if (b.dueDay !== undefined && b.dueDay !== null && !(Number.isInteger(b.dueDay) && b.dueDay >= 1 && b.dueDay <= 31)) return bad(c, "invalid_due_day");
     if (b.dueDay !== undefined) await c.env.DB.prepare("UPDATE recurring_expenses SET due_day = ? WHERE id = ?").bind(b.dueDay, c.req.param("id")).run();
+    // The category of the months booked from now on; months already booked keep theirs.
+    if (b.categoryId !== undefined || b.category !== undefined) {
+      const category = b.categoryId || b.category ? await catalogEntry(c, "expense_categories", b.categoryId, b.category) : null;
+      if ((b.categoryId || b.category) && !category) return bad(c, "invalid_category");
+      await c.env.DB.prepare("UPDATE recurring_expenses SET category_id = ? WHERE id = ?").bind(category?.id ?? null, c.req.param("id")).run();
+    }
     if (b.expectedCents !== undefined && b.expectedCents !== null && !isCents(b.expectedCents, 1)) return bad(c, "invalid_amount");
     if (b.everyMonths !== undefined && !(Number.isInteger(b.everyMonths) && b.everyMonths >= 1 && b.everyMonths <= 12)) return bad(c, "invalid_every_months");
     if (b.everyMonths !== undefined) {
@@ -865,13 +965,12 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   });
 }
 
-// Accounts money left from: the studio's, plus anyone who has paid before.
+// Accounts money leaves from: the studio's first, then the rest of the catalog.
 function accountsQuery(c: Ctx) {
-  return c.env.DB.prepare(
-    `SELECT paid_from AS name FROM teacher_payments UNION SELECT paid_from FROM expenses ORDER BY name`,
-  );
+  return c.env.DB.prepare("SELECT name FROM money_accounts ORDER BY name");
 }
 const accountNames = (rows: unknown[]) => [STUDIO_ACCOUNT, ...(rows as { name: string }[]).map((r) => r.name).filter((n) => n !== STUDIO_ACCOUNT)];
+const studioFirst = <T extends { name: string }>(rows: T[]) => [...rows.filter((r) => r.name === STUDIO_ACCOUNT), ...rows.filter((r) => r.name !== STUDIO_ACCOUNT)];
 
 // ---------- classes, shared by admin (with pay) and reception (without) ----------
 
