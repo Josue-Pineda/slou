@@ -594,6 +594,10 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .week-board { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); align-items: stretch; }
 .pay-days { display: flex; flex-direction: column; gap: 10px; flex: 1; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
 .week-board .pay-row > .muted.small-note { flex: 1; }
+.pay-filters input[type="search"] { max-width: 360px; }
+.pay-filter-row { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; }
+.pay-filter-row .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pay-filter-row .tag { margin-right: 2px; }
 .pay-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
 .pay-day-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; text-transform: capitalize; margin-bottom: 4px; color: var(--ink-soft); }
 .pay-day.today .pay-day-head { color: var(--ink); }

@@ -42,6 +42,18 @@ const why = (r: Row, k: Item) =>
   : k.people != null ? filled(k.people) : "";
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" });
 const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
+// Ways to order the week's cards; the biggest pay comes first by default.
+const classesOf = (r: Row) => r.days.reduce((n, x) => n + x.classes, 0);
+const SORTS: { key: string; label: string; by: (a: Row, b: Row) => number }[] = [
+  { key: "amount", label: "Mayor monto", by: (a, b) => b.weekCents - a.weekCents },
+  { key: "due", label: "Más por pagar", by: (a, b) => (b.pendingCents + b.earlierCents) - (a.pendingCents + a.earlierCents) },
+  { key: "classes", label: "Más clases", by: (a, b) => classesOf(b) - classesOf(a) },
+  { key: "name", label: "Nombre A–Z", by: (a, b) => a.name.localeCompare(b.name, "es") },
+];
+const SHOW: { key: string; label: string }[] = [{ key: "all", label: "Todas" }, { key: "due", label: "Por pagar" }, { key: "paid", label: "Pagadas" }];
+// The chosen order is kept per browser; storage can be blocked, so it is optional.
+const remembered = () => { try { return localStorage.getItem("payroll-sort") ?? "amount"; } catch { return "amount"; } };
+const fold = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const shift = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 export default function PayrollPage({ user, onLogout }: { user: User; onLogout: () => void }) {
@@ -53,6 +65,10 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
   const [method, setMethod] = useState<Record<string, Method>>({});
   const [other, setOther] = useState<Row | null>(null);
   const [all, setAll] = useState(false);
+  const [sort, setSort] = useState(remembered);
+  const [show, setShow] = useState("all");
+  const [q, setQ] = useState("");
+  const pickSort = (k: string) => { setSort(k); try { localStorage.setItem("payroll-sort", k); } catch { /* optional */ } };
 
   const load = useCallback(() => {
     api<Board>(`/admin/finance/payroll${week ? `?week=${week}` : ""}`).then((b) => { setD(b); setWeek(b.week.start); }).catch((e) => setError(errorText(e)));
@@ -85,6 +101,11 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
   const due = (t: Row) => t.pendingCents + t.earlierCents;
   const payable = teachers.filter((t) => !t.partner && due(t) > 0);
   const totals = teachers.reduce((a, t) => ({ week: a.week + t.weekCents, paid: a.paid + t.paidCents, pending: a.pending + (t.partner ? 0 : due(t)) }), { week: 0, paid: 0, pending: 0 });
+  const order = SORTS.find((x) => x.key === sort) ?? SORTS[0];
+  const shown = teachers
+    .filter((t) => !q.trim() || fold(t.name).includes(fold(q.trim())))
+    .filter((t) => show === "all" || (show === "due" ? !t.partner && due(t) > 0 : !t.partner && t.weekCents > 0 && due(t) === 0))
+    .sort((a, b) => order.by(a, b) || a.name.localeCompare(b.name, "es"));
   const isCurrent = d ? d.week.start <= d.today && d.today <= d.week.end : false;
 
   return (
@@ -114,8 +135,22 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
             </div>
           </div>
 
+          <div className="filters pay-filters">
+            <input type="search" placeholder="Buscar maestra" aria-label="Buscar maestra" value={q} onChange={(e) => setQ(e.target.value)} />
+            <div className="pay-filter-row">
+              <div className="chips" role="radiogroup" aria-label="Ordenar por">
+                <span className="tag">Ordenar</span>
+                {SORTS.map((x) => <button key={x.key} role="radio" aria-checked={sort === x.key} className={sort === x.key ? "chip on" : "chip"} onClick={() => pickSort(x.key)}>{x.label}</button>)}
+              </div>
+              <div className="chips" role="radiogroup" aria-label="Mostrar">
+                <span className="tag">Mostrar</span>
+                {SHOW.map((x) => <button key={x.key} role="radio" aria-checked={show === x.key} className={show === x.key ? "chip on" : "chip"} onClick={() => setShow(x.key)}>{x.label}</button>)}
+              </div>
+            </div>
+          </div>
+          {shown.length === 0 ? <p className="muted">{q.trim() ? `Ninguna maestra coincide con "${q.trim()}".` : "No hay maestras en este filtro."}</p> : null}
           <div className="pay-list week-board">
-            {teachers.map((r) => (
+            {shown.map((r) => (
               <article key={r.id} className="panel pay-row">
                 <div className="pay-main">
                   <div className="pay-who">
