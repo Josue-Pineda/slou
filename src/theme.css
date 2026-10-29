@@ -341,3 +341,10 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
    pulled the next card over the title (Inicio › Clientas). */
 .work .section-title { margin: 4px 0 12px; }
 .work .home-side .section-title { margin-top: 0; }
+/* Forms breathe: fields, notes and the button were stacked with no space at all
+   (Registrar clase: the hint touched "Agendar clase"). */
+.work .product-form { display: flex; flex-direction: column; gap: 14px; }
+.work .product-form > .primary, .work .product-form > button[type="submit"] { margin-top: 4px; align-self: flex-start; }
+.work .product-form > .primary.big { align-self: stretch; }
+/* timetable slot: the client tag sat 2px under the teacher's name */
+.work .board-slot { gap: 4px; }

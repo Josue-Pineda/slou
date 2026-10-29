@@ -15,6 +15,9 @@
 //   hidden    content tucked in a scroll inside the page (it looks cut, and is missed)
 //   tight     a title glued to (or under) the box that follows it (a negative margin
 //             pulled the Clientas card over its title)
+//   crowded   a button or field stacked too close to its neighbour: 10 px from text,
+//             6 px from another control, 4 px for a small link or tag (a form hint
+//             touched "Agendar clase")
 //   table     a row or cell that stopped being one (a generic class like .result
 //             made the income statement's last row a flex box)
 //   radius    a filled box rounded off the scale (theme.css: 28, 20, 14 or a pill),
@@ -175,6 +178,28 @@ function auditDocument(win, root = null) {
     const bottom = Math.max(...[...range.getClientRects()].map((r) => r.bottom));
     const gap = next.getBoundingClientRect().top - bottom;
     if (gap < 6) add("tight", h, `${label(next)} empieza a ${Math.round(gap)}px del título`);
+  }
+
+  // crowded: stacked neighbours where one is a control need room between them
+  // A link styled as text ("Anular", a customer's name) reads as text, not as a control.
+  const control = (el) => el.matches("button:not(.link), input, select, textarea, .seg, a.button, label:has(input, select, textarea)");
+  for (const el of all) {
+    if (el.tagName === "LABEL" || el.children.length < 2) continue;
+    const kids = [...el.children].filter((k) => visible(k) && !/(absolute|fixed)/.test(win.getComputedStyle(k).position));
+    for (let i = 1; i < kids.length; i++) {
+      const a = kids[i - 1], b = kids[i];
+      if (!control(a) && !control(b)) continue;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      if (rb.left >= ra.right - 1 || rb.right <= ra.left + 1) continue; // side by side, not stacked
+      // Words and links in a line of text wrap like text: not a layout gap.
+      const inline = (x) => win.getComputedStyle(x).display.startsWith("inline");
+      if (win.getComputedStyle(el).display === "block" && inline(a) && inline(b)) continue;
+      // How much room: a control next to text 10 px, two controls 6 px, a small link or tag 4 px.
+      const small = (x) => x.matches(".chip, .client-tag, .link, .tag");
+      const need = small(a) || small(b) ? 4 : control(a) && control(b) ? 6 : 10;
+      const gap = rb.top - ra.bottom;
+      if (gap < need) add("crowded", b, `a ${Math.round(gap)}px de ${label(a)} «${text(a).slice(0, 25)}»`);
+    }
   }
 
   // table: rows and cells laid out as table parts (not hidden on purpose)
