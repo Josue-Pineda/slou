@@ -60,7 +60,8 @@ struct BookView: View {
             }
             .refreshable { await model.refreshSchedule() }
             .sheet(item: $picked) { k in BookSheet(k: k).environmentObject(model).presentationDetents([.medium, .large]) }
-            .overlay { if model.schedule == nil { ProgressView() } }
+            .overlay(alignment: .top) { if model.schedule == nil { SkeletonList(rows: 4).background(Color.page) } }
+            .animation(Motion.rise, value: model.schedule == nil)
         }
     }
 }

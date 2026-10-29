@@ -16,15 +16,16 @@ struct HomeView: View {
                         Text("Hola, \(model.me?.user.firstName ?? "")").font(.largeTitle.weight(.bold)).foregroundStyle(Color.ink)
                     }
 
-                    NextClassCard()
+                    NextClassCard().riseIn(0)
 
-                    if let stats { StreakCard(stats: stats) }
+                    if let stats { StreakCard(stats: stats).riseIn(1) }
 
                     HStack(spacing: 12) {
                         QuickAction(title: "Reservar", icon: "calendar.badge.plus") { model.tab = "reservar"; model.showMine = false }
                         QuickAction(title: "Mi código", icon: "qrcode") { model.tab = "tarjeta" }
                         QuickAction(title: "Paquetes", icon: "bag", url: APIConfig.base.appending(path: "sitio/comprar"))
                     }
+                    .riseIn(2)
 
                     Panel {
                         TagText("Tu paquete")
@@ -42,8 +43,9 @@ struct HomeView: View {
                             Link("Ver paquetes", destination: APIConfig.base.appending(path: "sitio/comprar")).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
                         }
                     }
+                    .riseIn(3)
 
-                    if let stats { StatsGrid(stats: stats) }
+                    if let stats { StatsGrid(stats: stats).riseIn(4) }
 
                     if let p = latest {
                         Button { model.tab = "comunidad" } label: {
@@ -129,6 +131,6 @@ struct QuickAction: View {
         .frame(maxWidth: .infinity, minHeight: 68)
         .foregroundStyle(Color.ink)
         .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        if let url { Link(destination: url) { label } } else { Button { action?() } label: { label }.buttonStyle(.plain) }
+        if let url { Link(destination: url) { label }.buttonStyle(Pressable()) } else { Button { action?() } label: { label }.buttonStyle(Pressable()) }
     }
 }

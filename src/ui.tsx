@@ -45,7 +45,29 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   );
 }
 
-export const Loading = ({ text = "Cargando…" }: { text?: string }) => <p className="loading muted">{text}</p>;
+// A grey outline of the content while it loads, so the page does not jump when
+// the data lands. It fades in only if loading takes a moment; "small" is one
+// line, for a search under a field.
+export const Loading = ({ text = "Cargando…", small = false }: { text?: string; small?: boolean }) => (
+  <div className={small ? "skeleton small" : "skeleton"} role="status">
+    <span className="sr-only">{text}</span>
+    <i aria-hidden /><i aria-hidden />{small ? null : <i aria-hidden />}
+  </div>
+);
+
+// Something that slides away before it unmounts: `close` marks it "closing"
+// (the CSS plays the exit) and then calls `onClose`. Without motion it is at once.
+const EXIT_MS = 160;
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function useExit(onClose: () => void) {
+  const [closing, setClosing] = useState(false);
+  const close = useCallback(() => {
+    if (reducedMotion()) return onClose();
+    setClosing(true);
+    setTimeout(() => { setClosing(false); onClose(); }, EXIT_MS);
+  }, [onClose]);
+  return [closing, close] as const;
+}
 
 // ---------- work-area chrome (reception & admin) ----------
 // Two levels, always visible: sections in the side menu (a rail on an iPad, a
@@ -204,6 +226,7 @@ export function WorkBar({ title, nav, onLogout }: { title: string; user?: string
   // The link just tapped, highlighted at once while the next page loads.
   const [going, setGoing] = useState<string | null>(null);
   const [more, setMore] = useState(false);
+  const [sheetClosing, closeSheet] = useExit(useCallback(() => setMore(false), []));
   const home = nav.some((n) => n.href === "/admin") ? "/admin" : "/staff";
   const sections = SECTIONS.map((s) => ({ ...s, pages: nav.filter((n) => n.section === s.name) })).filter((s) => s.pages.length);
   const here = going ? sections.find((s) => s.pages.some((p) => p.href === going))?.name : current?.section;
@@ -212,10 +235,10 @@ export function WorkBar({ title, nav, onLogout }: { title: string; user?: string
   const inMore = sections.length > BAR_MAX && !inBar.some((s) => s.name === here);
   useEffect(() => {
     if (!more) return;
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMore(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && closeSheet();
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
-  }, [more]);
+  }, [more, closeSheet]);
   const go = (href: string) => { setGoing(href); setMore(false); };
   // On a narrow screen the tabs scroll: bring the current one into view.
   const tabs = useRef<HTMLElement>(null);
@@ -255,15 +278,15 @@ export function WorkBar({ title, nav, onLogout }: { title: string; user?: string
       <nav className="bottom-nav" aria-label={`Menú de ${title}`}>
         {inBar.map((s) => sectionLink(s, "bottom-link"))}
         {sections.length > BAR_MAX ? (
-          <button className={`bottom-link${inMore || more ? " on" : ""}`} aria-expanded={more} onClick={() => setMore((v) => !v)}>
+          <button className={`bottom-link${inMore || more ? " on" : ""}`} aria-expanded={more} onClick={() => (more ? closeSheet() : setMore(true))}>
             <span className="nav-icon"><LayoutGrid aria-hidden /></span><span className="nav-label">Más</span>
           </button>
         ) : null}
       </nav>
       {more ? (
-        <div className="sheet-backdrop" onClick={() => setMore(false)}>
+        <div className={sheetClosing ? "sheet-backdrop closing" : "sheet-backdrop"} onClick={closeSheet}>
           <nav className="sheet" aria-label="Todas las secciones" onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-head"><strong>Secciones</strong><button className="icon-btn" aria-label="Cerrar" onClick={() => setMore(false)}><X aria-hidden /></button></div>
+            <div className="sheet-head"><strong>Secciones</strong><button className="icon-btn" aria-label="Cerrar" onClick={closeSheet}><X aria-hidden /></button></div>
             {sections.map((s) => (
               <div key={s.name} className={here === s.name ? "sheet-section on" : "sheet-section"}>
                 {s.pages.length === 1 ? (
@@ -357,7 +380,7 @@ export function MemberSearch({ onPick, autoFocus = false }: { onPick: (m: Member
         onChange={(e) => setQ(e.target.value)}
       />
       {state.status === "idle" ? <p className="muted hint">Escribe al menos 2 letras, o los últimos 4 dígitos del teléfono.</p> : null}
-      {state.status === "loading" ? <Loading text="Buscando…" /> : null}
+      {state.status === "loading" ? <Loading text="Buscando…" small /> : null}
       {state.status === "error" ? <p className="error">{state.error}</p> : null}
       {state.status === "done" && state.results.length === 0 ? (
         <Empty title={`No encontramos a nadie con “${state.for}”`}>
@@ -389,17 +412,18 @@ export function MemberSearch({ onPick, autoFocus = false }: { onPick: (m: Member
 
 // ---------- modal ----------
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const [closing, close] = useExit(onClose);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [close]);
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className={closing ? "modal-backdrop closing" : "modal-backdrop"} onClick={close}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="icon-btn" aria-label="Cerrar" onClick={onClose}><X aria-hidden /></button>
+          <button className="icon-btn" aria-label="Cerrar" onClick={close}><X aria-hidden /></button>
         </div>
         {children}
       </div>

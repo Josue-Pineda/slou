@@ -147,7 +147,7 @@ private struct PayrollWeekView: View {
                     }
                 }
             } else if error == nil {
-                ProgressView().frame(maxWidth: .infinity)
+                SkeletonList().listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             }
             if let error { Text(error).foregroundStyle(Color.danger) }
         }
@@ -399,7 +399,7 @@ private struct PayrollMonthView: View {
                     }
                 }
             } else if error == nil {
-                ProgressView().frame(maxWidth: .infinity)
+                SkeletonList().listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             }
             if let error { Text(error).foregroundStyle(Color.danger) }
         }

@@ -354,3 +354,90 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 @media (max-width: 420px) {
   .work .seg.compact button { padding: 8px 10px; }
 }
+
+/* ---------- Motion ----------
+   Short (150–280 ms) so the counter never waits on an animation. Everything
+   here turns off with "Reducir movimiento" (block at the end). */
+:root { --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1); }
+@keyframes rise { from { opacity: 0; translate: 0 8px; } }
+@keyframes fade-out { to { opacity: 0; } }
+
+/* Page changes (nav.ts, and page loads in Chrome/Safari 18.2+): the menu and
+   the top bar stay put, the title morphs, the content slides the way you went. */
+.sidebar { view-transition-name: sidebar; }
+.topbar { view-transition-name: topbar; }
+.bottom-nav { view-transition-name: bottom-nav; }
+main.work { view-transition-name: page; }
+.work .page-head h1 { view-transition-name: page-title; width: fit-content; }
+::view-transition-group(page) { animation: none; }
+::view-transition-old(page) { animation: 0.14s ease-in both page-out; }
+::view-transition-new(page) { animation: 0.24s var(--ease-out) both page-in; }
+::view-transition-group(page-title) { animation-duration: 0.24s; animation-timing-function: var(--ease-out); }
+@keyframes page-out { to { opacity: 0; translate: -12px 0; } }
+@keyframes page-in { from { opacity: 0; translate: 16px 0; } }
+@keyframes page-out-back { to { opacity: 0; translate: 12px 0; } }
+@keyframes page-in-back { from { opacity: 0; translate: -16px 0; } }
+html[data-nav="back"]::view-transition-old(page) { animation-name: page-out-back; }
+html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back; }
+.work h1[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+
+/* Loading: a grey outline of the content, shown only if loading takes a moment. */
+.skeleton { display: grid; gap: 12px; padding: 4px 0; animation: fade-in 0.2s 0.15s both; }
+.skeleton i { display: block; height: 56px; border-radius: 14px;
+  background: linear-gradient(100deg, rgb(40 35 19 / 6%) 40%, rgb(40 35 19 / 11%) 50%, rgb(40 35 19 / 6%) 60%) 0 0 / 300% 100%;
+  animation: shimmer 1.4s linear infinite; }
+.skeleton i:first-of-type { height: 96px; }
+.skeleton i:last-of-type { width: 60%; }
+.skeleton.small i { height: 44px; }
+.skeleton.small i:last-of-type { width: 45%; height: 20px; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* Figures and charts come in one after another. sibling-index() where it
+   exists; --i from nth-child elsewhere. */
+.work :is(.kpis > .kpi, .chart-grid > .panel, .tiles > .tile) {
+  animation: rise 0.28s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 35ms);
+  animation-delay: calc(min(sibling-index() - 1, 8) * 35ms);
+}
+.work :is(.kpis, .chart-grid, .tiles) > :nth-child(2) { --i: 1; }
+.work :is(.kpis, .chart-grid, .tiles) > :nth-child(3) { --i: 2; }
+.work :is(.kpis, .chart-grid, .tiles) > :nth-child(4) { --i: 3; }
+.work :is(.kpis, .chart-grid, .tiles) > :nth-child(5) { --i: 4; }
+.work :is(.kpis, .chart-grid, .tiles) > :nth-child(6) { --i: 5; }
+.work :is(.kpis, .chart-grid, .tiles) > :nth-child(7) { --i: 6; }
+.work :is(.kpis, .chart-grid, .tiles) > :nth-child(n + 8) { --i: 7; }
+
+/* Switches: the dark pill slides (motion.ts draws it under the options). */
+.seg { position: relative; }
+.seg > button { position: relative; z-index: 1; transition: color 0.2s ease, background-color 0.2s ease; }
+.seg.sliding > button.on { background: transparent; }
+.seg-pill { position: absolute; z-index: 0; pointer-events: none; }
+
+/* A tap answers right away; a new ticket line slides in. */
+.work :is(button.primary, button.secondary, .chip) { transition: scale 0.1s ease, background-color 0.15s ease, color 0.15s ease; }
+.work :is(button.primary, button.secondary, .chip):not(:disabled):active { scale: 0.97; }
+.work .lines > li { animation: rise 0.2s var(--ease-out) both; }
+
+/* Dialogs and the "Más" sheet open and close. */
+.modal-backdrop { animation: fade-in 0.18s ease-out both; }
+.modal { animation: rise 0.24s var(--ease-out) both; }
+.modal-backdrop.closing { animation: fade-out 0.16s ease-in both; }
+.modal-backdrop.closing .modal { animation: modal-out 0.16s ease-in both; }
+@keyframes modal-out { to { opacity: 0; translate: 0 8px; } }
+@media (max-width: 767px) {
+  .modal { animation: sheet-up 0.24s var(--ease-out) both; }
+  .modal-backdrop.closing .modal { animation: sheet-down 0.16s ease-in both; }
+}
+.sheet-backdrop.closing { animation: fade-out 0.16s ease-in both; }
+.sheet-backdrop.closing .sheet { animation: sheet-down 0.16s ease-in both; }
+@keyframes sheet-down { to { transform: translateY(24px); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .skeleton, .skeleton i { animation: none; }
+  .skeleton { opacity: 1; }
+  .work :is(.kpis > .kpi, .chart-grid > .panel, .tiles > .tile, .lines > li) { animation: none; }
+  .modal-backdrop, .modal { animation: none; }
+  .seg > button, .work :is(button.primary, button.secondary, .chip) { transition: none; }
+  .work :is(button.primary, button.secondary, .chip):not(:disabled):active { scale: none; }
+}

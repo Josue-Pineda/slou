@@ -88,7 +88,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
   useEffect(() => {
     const id = new URLSearchParams(location.search).get("canjear");
     if (!id) return;
-    history.replaceState(null, "", "/staff");
+    history.replaceState(history.state, "", "/staff");
     onScan(id);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { navigate } from "./nav";
 import { api, errorText, mxn, pct, type Category, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
 import { Empty, Loading, staffNav, WorkBar } from "./ui";
@@ -164,7 +165,7 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
                     <thead><tr><th>Producto</th><th>Grupo</th><th className="num">Piezas</th><th className="num">Ingresos</th><th className="num">Margen</th></tr></thead>
                     <tbody>
                       {r.byProduct.map((p) => (
-                        <tr key={p.id} onClick={() => (location.href = `/staff/productos/${p.id}`)}>
+                        <tr key={p.id} onClick={() => navigate(`/staff/productos/${p.id}`)}>
                           <td><strong>{p.name}</strong>{p.rewards ? <span className="muted block small">{p.rewards} gratis por premio</span> : null}</td>
                           <td>{p.group}</td>
                           <td className="num">{p.units}</td>

@@ -44,7 +44,7 @@ function useMonth(): [string, (m: string) => void] {
   const set = (m: string) => {
     const url = new URL(location.href);
     url.searchParams.set("mes", m);
-    history.replaceState(null, "", url);
+    history.replaceState(history.state, "", url);
     setMonth(m);
   };
   return [month, set];

@@ -63,20 +63,97 @@ struct SectionTitle: View {
 struct PillSwitch<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
+    // The dark pill slides to the tapped option (as on the web) with a light tick.
+    @Namespace private var pill
     var body: some View {
         HStack(spacing: 2) {
             ForEach(options, id: \.0) { value, label in
-                Button { selection = value } label: {
+                Button { withAnimation(Motion.snappy) { selection = value } } label: {
                     Text(label).font(.subheadline.weight(.semibold))
                         .foregroundStyle(selection == value ? Color.surface : Color.ink)
                         .padding(.horizontal, 14).frame(minHeight: 34)
-                        .background(selection == value ? Color.ink : Color.clear, in: Capsule())
+                        .background {
+                            if selection == value { Capsule().fill(Color.ink).matchedGeometryEffect(id: "on", in: pill) }
+                        }
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selection == value ? [.isButton, .isSelected] : .isButton)
             }
         }
         .padding(3)
+        .sensoryFeedback(.selection, trigger: selection)
+    }
+}
+
+// MARK: - Motion
+
+/// The app's motion, short like the web's (150–280 ms). Every helper here
+/// stands still when "Reducir movimiento" is on.
+enum Motion {
+    static let snappy = Animation.snappy(duration: 0.25)
+    static let rise = Animation.easeOut(duration: 0.28)
+}
+
+/// Cards come in one after another: fade and a small rise, `index` steps later.
+struct RiseIn: ViewModifier {
+    let index: Int
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown || still ? 1 : 0)
+            .offset(y: shown || still ? 0 : 8)
+            .onAppear {
+                guard !shown, !still else { return }
+                withAnimation(Motion.rise.delay(Double(min(index, 8)) * 0.035)) { shown = true }
+            }
+    }
+}
+
+extension View {
+    func riseIn(_ index: Int = 0) -> some View { modifier(RiseIn(index: index)) }
+}
+
+/// A tap answers right away: the button gives a little under the finger.
+struct Pressable: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var still
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !still ? 0.96 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// A grey outline of the content while it loads, instead of a spinner, so the
+/// screen does not jump when the data lands. A soft shimmer runs across it.
+struct SkeletonList: View {
+    var rows = 3
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var phase: CGFloat = -1
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(0..<rows, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.ink.opacity(0.06))
+                    .frame(height: i == 0 ? 96 : 56)
+                    .frame(maxWidth: i == rows - 1 ? 220 : .infinity, alignment: .leading)
+            }
+        }
+        .overlay {
+            if !still {
+                GeometryReader { g in
+                    LinearGradient(colors: [.clear, Color.white.opacity(0.45), .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: g.size.width * 0.5)
+                        .offset(x: phase * g.size.width)
+                }
+                .mask { VStack(alignment: .leading, spacing: 12) { ForEach(0..<rows, id: \.self) { i in RoundedRectangle(cornerRadius: 14, style: .continuous).frame(height: i == 0 ? 96 : 56).frame(maxWidth: i == rows - 1 ? 220 : .infinity, alignment: .leading) } } }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .top)
+        .onAppear { if !still { withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { phase = 1.5 } } }
+        .accessibilityElement().accessibilityLabel("Cargando")
+        .transition(.opacity)
     }
 }
 

@@ -220,7 +220,7 @@ struct NewSaleView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let receipt { Section { Label(receipt, systemImage: "checkmark.circle.fill").foregroundStyle(Color.ok) } }
+                if let receipt { Section { Label(receipt, systemImage: "checkmark.circle.fill").foregroundStyle(Color.ok).transition(.opacity) } }
                 Section("Clienta") {
                     if let m = staff.saleMember {
                         HStack {
@@ -239,7 +239,8 @@ struct NewSaleView: View {
                     }
                 }
                 Section {
-                    LabeledContent("Total", value: Money.mxn(total)).font(.headline)
+                    LabeledContent("Total") { Text(Money.mxn(total)).contentTransition(.numericText(value: Double(total))) }.font(.headline)
+                        .animation(Motion.snappy, value: total)
                     if total > 0 {
                         Picker("Pago", selection: $pay) {
                             Text("Tarjeta").tag("card")
@@ -272,10 +273,13 @@ struct NewSaleView: View {
             let body = SaleBody(saleId: saleId, customerPublicId: staff.saleMember?.publicId, items: cart.map { .init(productId: $0.key, qty: $0.value) }, paymentMethod: total > 0 ? pay : nil)
             let r = try await API.shared.post("/staff/sales", body: body, as: SaleResult.self)
             let method = ["card": "Tarjeta", "cash": "Efectivo", "free": "Gratis"][r.sale.paymentMethod] ?? r.sale.paymentMethod
-            receipt = "Venta registrada: \(Money.mxn(r.sale.totalCents)) · \(method)."
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            if let m = r.member { staff.saleMember = m }
-            cart = [:]; saleId = UUID().uuidString.lowercased()
+            withAnimation(Motion.snappy) {
+                receipt = "Venta registrada: \(Money.mxn(r.sale.totalCents)) · \(method)."
+                if let m = r.member { staff.saleMember = m }
+                cart = [:]
+            }
+            saleId = UUID().uuidString.lowercased()
             await staff.loadProducts() // stock badges
         } catch { self.error = error.localizedDescription }
         busy = false
@@ -297,10 +301,14 @@ struct ProductLine: View {
             }
             Spacer()
             if qty > 0 {
-                Button { qty -= 1 } label: { Image(systemName: "minus.circle") }.buttonStyle(.plain)
+                Button { withAnimation(Motion.snappy) { qty -= 1 } } label: { Image(systemName: "minus.circle") }.buttonStyle(Pressable())
+                    .transition(.scale.combined(with: .opacity))
                 Text("\(qty)").font(.headline.monospacedDigit()).frame(minWidth: 22)
+                    .contentTransition(.numericText(value: Double(qty)))
+                    .transition(.opacity)
             }
-            Button { qty += 1 } label: { Image(systemName: "plus.circle.fill") }.buttonStyle(.plain)
+            Button { withAnimation(Motion.snappy) { qty += 1 } } label: { Image(systemName: "plus.circle.fill") }.buttonStyle(Pressable())
+                .sensoryFeedback(.increase, trigger: qty)
                 .disabled(product.trackStock && (product.stock ?? 0) <= qty)
         }
         .font(.title3)
@@ -449,7 +457,7 @@ struct SummaryView: View {
                         HStack(spacing: 12) {
                             MetricTile(label: "Ventas de hoy", value: Money.mxn(h.sales.cents), note: h.sales.sales == 1 ? "1 ticket" : "\(h.sales.sales) tickets", dark: true)
                             MetricTile(label: "Clases registradas", value: "\(h.classes.recorded)/\(h.classes.scheduled)",
-                                       note: h.classes.recorded < h.classes.scheduled ? "faltan \(h.classes.scheduled - h.classes.recorded)" : "todas al día")
+                                       note: h.classes.recorded < h.classes.scheduled ? "faltan \(h.classes.scheduled - h.classes.recorded)" : "todas al día", index: 1)
                         }
                         if !h.alerts.isEmpty {
                             SectionTitle("Pendientes")
@@ -464,13 +472,13 @@ struct SummaryView: View {
                             SectionTitle("El mes")
                             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
                                 MetricTile(label: "Resultado", value: Money.mxn(f.result), dark: true)
-                                MetricTile(label: "Ingresos", value: Money.mxn(f.income))
-                                MetricTile(label: "Gastos", value: Money.mxn(f.expenses))
-                                if f.owed > 0 { MetricTile(label: "Por pagar a maestras", value: Money.mxn(f.owed), warn: true) }
+                                MetricTile(label: "Ingresos", value: Money.mxn(f.income), index: 1)
+                                MetricTile(label: "Gastos", value: Money.mxn(f.expenses), index: 2)
+                                if f.owed > 0 { MetricTile(label: "Por pagar a maestras", value: Money.mxn(f.owed), warn: true, index: 3) }
                             }
                         }
                     } else if error == nil {
-                        ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+                        SkeletonList(rows: 3).padding(.horizontal, -16)
                     }
                     SectionTitle("Comunidad")
                     VStack(spacing: 0) {
@@ -522,6 +530,7 @@ struct MetricTile: View {
     var note: String? = nil
     var dark = false
     var warn = false
+    var index = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.tag).foregroundStyle(dark ? Color.brand : warn ? Color.warnText : Color.muted)
@@ -533,6 +542,7 @@ struct MetricTile: View {
         .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
         .background(dark ? Color.ink : warn ? Color.warnBg : Color.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .combine)
+        .riseIn(index)
     }
 }
 

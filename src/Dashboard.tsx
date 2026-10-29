@@ -17,7 +17,7 @@ export default function Dashboard({ user, onLogout }: { user: User; onLogout: ()
         <h1>Estadísticas</h1>
         <div className="seg compact" role="radiogroup" aria-label="Qué ver">
           {([["classes", "Clases"], ["retention", "Retención"]] as const).map(([v, label]) => (
-            <button key={v} role="radio" aria-checked={view === v} className={view === v ? "on" : ""} onClick={() => { setView(v); history.replaceState(null, "", v === "retention" ? "?ver=retencion" : location.pathname); }}>{label}</button>
+            <button key={v} role="radio" aria-checked={view === v} className={view === v ? "on" : ""} onClick={() => { setView(v); history.replaceState(history.state, "", v === "retention" ? "?ver=retencion" : location.pathname); }}>{label}</button>
           ))}
         </div>
         {view === "classes" ? <div className="seg compact" role="radiogroup" aria-label="Periodo">

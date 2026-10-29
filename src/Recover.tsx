@@ -8,7 +8,7 @@ export default function Recover() {
 
   useEffect(() => {
     const token = location.hash.slice(1);
-    history.replaceState(null, "", "/recuperar"); // do not leave the code in the address bar
+    history.replaceState(history.state, "", "/recuperar"); // do not leave the code in the address bar
     if (!token) return setError(errorText({ code: "invalid_token" }));
     api("/recover", { method: "POST", body: { token } })
       .then(() => location.replace("/"))

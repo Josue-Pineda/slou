@@ -44,7 +44,7 @@ export default function Messages({ user, onLogout }: { user: User; onLogout: () 
       <div className="seg compact tabs" role="tablist">
         {tabs.map((t) => (
           <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? "on" : ""}
-            onClick={() => { setTab(t.key); history.replaceState(null, "", `/staff/mensajes${t.key === "queue" ? "" : `?tab=${t.key}`}`); }}>{t.label}</button>
+            onClick={() => { setTab(t.key); history.replaceState(history.state, "", `/staff/mensajes${t.key === "queue" ? "" : `?tab=${t.key}`}`); }}>{t.label}</button>
         ))}
       </div>
       {tab === "queue" ? <Queue isAdmin={isAdmin} goImport={() => setTab("import")} /> : null}

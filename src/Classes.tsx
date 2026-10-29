@@ -70,7 +70,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
     if (v === "week") setSub({});
     if (on) setDate(on);
     setView(v);
-    history.replaceState(null, "", v === "week" ? location.pathname : `?vista=dia${on ?? date ? `&fecha=${on ?? date}` : ""}`);
+    history.replaceState(history.state, "", v === "week" ? location.pathname : `?vista=dia${on ?? date ? `&fecha=${on ?? date}` : ""}`);
   };
 
   const changeDay = (to: string) => {

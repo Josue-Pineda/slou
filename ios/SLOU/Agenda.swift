@@ -44,7 +44,8 @@ struct AgendaView: View {
             .refreshable { await load() }
             .task(id: weekStart) { await load() }
             .onAppear { if agenda != nil { Task { await load() } } }
-            .overlay { if agenda == nil && error == nil { ProgressView() } }
+            .overlay(alignment: .top) { if agenda == nil && error == nil { SkeletonList(rows: 4).background(Color.page) } }
+            .animation(Motion.rise, value: agenda == nil)
         }
     }
 

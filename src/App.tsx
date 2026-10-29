@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, setStudioBeds, type Card as CardData, type Config, type History, type User } from "./api";
 import Login from "./Login";
 import Register from "./Register";
@@ -23,13 +23,17 @@ import PayrollPage from "./Payroll";
 import SchedulePage from "./ScheduleBoard";
 import BookingSettings from "./BookingSettings";
 import Messages from "./Messages";
+import { startNavigation, useLocation } from "./nav";
+import { startMotion } from "./motion";
 
 export default function App() {
-  const path = window.location.pathname;
+  // Work-area links change the page in place (nav.ts); this re-renders on each one.
+  const path = useLocation().split("?")[0];
   const [config, setConfig] = useState<Config | null>(null);
   const [me, setMe] = useState<{ user: User; card: CardData; history: History | null } | null | undefined>(undefined);
 
   const justLoggedIn = useRef(false);
+  const firstPath = useRef(path);
   const [registering, setRegistering] = useState(false);
   const refresh = useCallback(async () => {
     try {
@@ -40,6 +44,7 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => { startNavigation(); startMotion(); }, []);
   useEffect(() => {
     api<Config>("/config").then((cfg) => { setStudioBeds(cfg.beds); setConfig(cfg); });
     refresh();
@@ -79,11 +84,13 @@ export default function App() {
   if (role === "customer" && path !== CUSTOMER_HOME) return go(`${CUSTOMER_HOME}${location.search}`);
   // Admins start on Negocio, reception on Mostrador. "/staff" only when entering
   // (after signing in, a bookmark), so an admin can still open the Mostrador tab.
-  const entering = justLoggedIn.current || !document.referrer || new URL(document.referrer).origin !== location.origin;
+  // Only the first page of a visit counts: later in-app changes keep the referrer.
+  const entering = justLoggedIn.current || (path === firstPath.current && (!document.referrer || new URL(document.referrer).origin !== location.origin));
   if (role === "admin" && (path === "/" || path === "/entrar" || (entering && path === "/staff"))) return go("/admin");
   if (role === "staff" && (path === "/" || path === "/entrar")) return go("/staff");
   justLoggedIn.current = false;
-  const work = (el: React.ReactNode) => <ToastProvider>{el}</ToastProvider>;
+  // Keyed by path: each page mounts fresh and loads its own data, as after a page load.
+  const work = (el: React.ReactNode) => <ToastProvider><Fragment key={path}>{el}</Fragment></ToastProvider>;
   const props = { user: me.user, onLogout: logout };
   setSignedIn(me.user);
   if (role !== "customer") {

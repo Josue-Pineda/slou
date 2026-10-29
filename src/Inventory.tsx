@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { navigate } from "./nav";
 import { api, dateOf, errorText, mxn, type Product, type User } from "./api";
 import { Empty, Loading, staffNav, WorkBar } from "./ui";
 
@@ -66,7 +67,7 @@ export default function Inventory({ user, onLogout }: { user: User; onLogout: ()
                 </thead>
                 <tbody>
                   {rows.map((i) => (
-                    <tr key={i.id} onClick={() => (location.href = `/staff/productos/${i.id}`)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && (location.href = `/staff/productos/${i.id}`)}>
+                    <tr key={i.id} onClick={() => navigate(`/staff/productos/${i.id}`)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && navigate(`/staff/productos/${i.id}`)}>
                       <td><strong>{i.name}</strong>{!i.active ? <span className="chip">Oculto</span> : null}</td>
                       <td>{i.group}</td>
                       <td className="num"><span className={`stock ${i.status}`}>{i.stock}</span>{statusLabel(i) ? <span className={`chip st-${i.status}`}>{statusLabel(i)}</span> : null}</td>
