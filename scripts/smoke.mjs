@@ -1056,12 +1056,15 @@ check("visits per platform with who took them", pl_wh?.visits >= 1 && pl_wh.peop
 // ---------- Invoices (RESICO) ----------
 check("reception cannot see invoices", (await staff("GET", "/admin/invoices")).status === 403);
 const inv_month = fu_fd(0).slice(0, 7);
-const iv = await admin("POST", "/admin/invoices", { issuedOn: fu_fd(0), period: inv_month, customer: `Plataforma ${run}`, rfc: "FIT150101AB1", kind: "moral", subtotalCents: 1_000_000, sourceId: "src-fitpass" });
+const iv = await admin("POST", "/admin/invoices", { issuedOn: fu_fd(0), period: inv_month, customer: `Plataforma ${run}`, rfc: "FIT150101AB1", kind: "moral", retainsVat: true, subtotalCents: 1_000_000, sourceId: "src-fitpass" });
+const ivNoVat = await admin("POST", "/admin/invoices", { issuedOn: fu_fd(0), period: inv_month, customer: `Empresa ${run}`, rfc: "EMP150101AB1", kind: "moral", subtotalCents: 100_000 });
+check("by default a company withholds only ISR, not VAT", ivNoVat.status === 200 && ivNoVat.body.vatRet === 0 && ivNoVat.body.isrRet === 1_250, ivNoVat.body);
+if (ivNoVat.body?.id) await admin("POST", `/admin/invoices/${ivNoVat.body.id}/void`);
 check("an invoice to a company: 16 % VAT, 1.25 % ISR and 10.6667 % VAT withheld", iv.status === 200 && iv.body.vat === 160_000 && iv.body.isrRet === 12_500 && iv.body.vatRet === 106_667 && iv.body.total === 1_040_833, iv.body);
 const iv2 = await admin("POST", "/admin/invoices", { issuedOn: fu_fd(0), period: inv_month, customer: "Público en general", kind: "general", subtotalCents: 50_000 });
 const iv3 = await admin("POST", "/admin/invoices", { issuedOn: fu_fd(0), period: inv_month, customer: "TOTAL PASS", rfc: "TPA1806208Q6", kind: "moral", retainsVat: false, subtotalCents: 1_273_578 });
 check("TotalPass withholds only ISR, as on its CFDI folio 17 (total 14,614.30)", iv3.body?.total === 1_461_430 && iv3.body.vatRet === 0 && iv3.body.isrRet === 15_920, iv3.body);
-const iv4 = await admin("POST", "/admin/invoices", { issuedOn: fu_fd(0), period: inv_month, customer: "FITPASS", rfc: "FIT151125976", kind: "moral", subtotalCents: 1_637_069 });
+const iv4 = await admin("POST", "/admin/invoices", { issuedOn: fu_fd(0), period: inv_month, customer: "FITPASS", rfc: "FIT151125976", kind: "moral", retainsVat: true, subtotalCents: 1_637_069 });
 check("Fitpass matches its CFDI folio 10 to the cent (total 17,039.16)", iv4.body?.total === 1_703_916 && iv4.body.vatRet === 174_621 && iv4.body.isrRet === 20_463, iv4.body);
 check("an invoice to the public withholds nothing", iv2.body?.total === 58_000 && iv2.body.isrRet === 0, iv2.body);
 check("a bad RFC is refused", (await admin("POST", "/admin/invoices", { issuedOn: fu_fd(0), period: inv_month, customer: "X", rfc: "NOPE", kind: "moral", subtotalCents: 100 })).body?.error === "invalid_rfc");

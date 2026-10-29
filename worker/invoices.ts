@@ -135,7 +135,8 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
     if (b.paidOn && !isDate(b.paidOn)) return bad(c, "invalid_date");
     if (b.sourceId && !(await c.env.DB.prepare("SELECT 1 FROM income_sources WHERE id = ?").bind(b.sourceId).first())) return bad(c, "source_not_found", 404);
     const id = crypto.randomUUID();
-    const rates = ratesFor(b.kind, b.retainsVat !== false);
+    // Most companies withhold only ISR: VAT is withheld only when asked (Fitpass does).
+    const rates = ratesFor(b.kind, b.retainsVat === true);
     await c.env.DB.prepare(
       `INSERT INTO invoices (id, issued_on, period, customer, rfc, kind, customer_id, source_id, concept, subtotal_cents, vat_ppm, isr_ret_ppm, vat_ret_ppm, uuid, paid_on, note, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

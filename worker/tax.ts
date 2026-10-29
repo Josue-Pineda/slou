@@ -55,8 +55,10 @@ export function monthTaxes(o: { subtotal: number; vat: number; isrRet: number; v
   const isr = part(o.subtotal, rate);
   const isrDue = Math.max(0, isr - o.isrRet);
   const vatDue = Math.max(0, o.vat - o.vatRet - o.vatCredit);
+  // More VAT paid on expenses (and withheld) than charged: a balance in her favor for the next months (LIVA 6).
+  const vatInFavor = Math.max(0, o.vatRet + o.vatCredit - o.vat);
   const received = o.subtotal + o.vat - o.isrRet - o.vatRet;
-  return { rate, isr, isrDue, isrInFavor: Math.max(0, o.isrRet - isr), vatDue, received, net: received - isrDue - vatDue };
+  return { rate, isr, isrDue, isrInFavor: Math.max(0, o.isrRet - isr), vatDue, vatInFavor, received, net: received - isrDue - vatDue };
 }
 
 export const pct = (ppm: number) => `${(ppm / 10_000).toLocaleString("es-MX", { maximumFractionDigits: 4 })} %`;

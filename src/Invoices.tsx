@@ -34,8 +34,9 @@ function Row({ label, cents, sign, strong, note }: { label: string; cents: numbe
 
 // ---------------------------------------------------------------- Simulator
 
-function Simulator({ platforms, monthIncome }: { platforms: Platform[]; monthIncome: number }) {
-  const [f, setF] = useState<{ amount: string; from: From; kind: InvoiceKind; retainsVat: boolean; rate: number | "auto" }>({ amount: "", from: "subtotal", kind: "moral", retainsVat: true, rate: "auto" });
+// The month's VAT on invoiced expenses (rent, power…) is subtracted here too, as in the month's summary.
+function Simulator({ platforms, monthIncome, vatCredit }: { platforms: Platform[]; monthIncome: number; vatCredit: number }) {
+  const [f, setF] = useState<{ amount: string; from: From; kind: InvoiceKind; retainsVat: boolean; rate: number | "auto" }>({ amount: "", from: "subtotal", kind: "moral", retainsVat: false, rate: "auto" });
   const cents = f.amount.trim() ? pesos(f.amount) : 0;
   const ok = Number.isFinite(cents) && cents > 0;
   const rates = ratesFor(f.kind, f.retainsVat);
@@ -43,7 +44,7 @@ function Simulator({ platforms, monthIncome }: { platforms: Platform[]; monthInc
   const m = invoiceMath(sub, rates);
   // The ISR rate depends on the whole month's income (Finanzas), not this invoice alone.
   const ratePpm = f.rate === "auto" ? resicoRate(monthIncome) : f.rate;
-  const t = monthTaxes({ subtotal: sub, vat: m.vat, isrRet: m.isrRet, vatRet: m.vatRet, vatCredit: 0, ratePpm });
+  const t = monthTaxes({ subtotal: sub, vat: m.vat, isrRet: m.isrRet, vatRet: m.vatRet, vatCredit, ratePpm });
   return (
     <section className="panel">
       <h2>Simulador de factura</h2>
@@ -84,9 +85,11 @@ function Simulator({ platforms, monthIncome }: { platforms: Platform[]; monthInc
           <h3 className="tag">Lo que todavía pagas al SAT</h3>
           <Row label="ISR del mes" note={`${pct(t.rate)} del subtotal${m.isrRet ? `, menos ${mxn(m.isrRet)} ya retenido` : ""}`} cents={t.isrDue} sign="−" />
           {t.isrInFavor ? <p className="muted small">La retención de 1.25&nbsp;% es mayor que tu tasa: {mxn(t.isrInFavor)} quedan a tu favor.</p> : null}
-          <Row label="IVA por pagar" note={m.vatRet ? "el IVA cobrado menos el retenido" : "el IVA cobrado"} cents={t.vatDue} sign="−" />
+          {vatCredit ? <Row label="IVA de tus gastos del mes" note="renta, luz y demás con factura" cents={vatCredit} sign="−" /> : null}
+          <Row label="IVA por pagar" note={[m.vatRet ? "el IVA cobrado menos el retenido" : "el IVA cobrado", vatCredit ? "menos el de tus gastos" : null].filter(Boolean).join(", ")} cents={t.vatDue} sign="−" />
+          {t.vatInFavor ? <p className="muted small">El IVA de tus gastos es mayor: {mxn(t.vatInFavor)} quedan a tu favor para los meses siguientes.</p> : null}
           <Row label="Te queda neto" cents={t.net} strong note={`${Math.round((t.net / m.subtotal) * 1000) / 10}\u00a0% del subtotal`} />
-          <p className="muted small">El IVA de tus gastos con factura (renta, luz, insumos) se resta del IVA por pagar; eso se ve en el resumen del mes.</p>
+          {!vatCredit ? <p className="muted small">Este mes no hay IVA de gastos registrado. Si la renta, la luz o el teléfono traen factura a tu nombre, regístralo en Gastos → + factura y se resta aquí y en el resumen del mes.</p> : null}
         </div>
       ) : null}
     </section>
@@ -98,7 +101,7 @@ function Simulator({ platforms, monthIncome }: { platforms: Platform[]; monthInc
 interface Customer { id: string; name: string; rfc: string | null; kind: InvoiceKind; retainsVat: number; regime: string | null; zip: string | null; cfdiUse: string | null; productKey: string | null; unitKey: string | null; concept: string | null; sourceId: string | null; active: number }
 interface Issuer { name: string; rfc: string; regime: string; zip: string }
 interface OpenIncome { id: string; sourceId: string; period: string; receivedOn: string | null; amountCents: number }
-interface Taxes { subtotal: number; vat: number; isrRet: number; vatRet: number; count: number; rate: number; isr: number; isrDue: number; isrInFavor: number; vatDue: number; vatCredit: number; vatCreditCount: number; deadline: string }
+interface Taxes { subtotal: number; vat: number; isrRet: number; vatRet: number; count: number; rate: number; isr: number; isrDue: number; isrInFavor: number; vatDue: number; vatInFavor: number; vatCredit: number; vatCreditCount: number; deadline: string }
 interface MonthData { month: string; invoices: Invoice[]; customers: Customer[]; issuer: Issuer | null; taxes: Taxes; year: { collectedCents: number; limitCents: number }; counter: { salesCents: number; sales: number; globalCents: number }; openIncome: OpenIncome[] }
 
 const GLOBAL = "txc-publico";
@@ -138,6 +141,8 @@ export function Invoices({ month }: { month: string }) {
           <div className="kpi"><span className="tag">Se declara a más tardar</span><strong>{dayLabel(t.deadline)}</strong><span className="muted">{t.count} {t.count === 1 ? "factura cobrada" : "facturas cobradas"} en el mes</span></div>
         </div>
         {t.isrInFavor ? <p className="muted small">Te retuvieron {mxn(t.isrInFavor)} más del ISR que te toca: queda a tu favor.</p> : null}
+        {t.vatInFavor ? <p className="muted small">El IVA de tus gastos y el retenido suman {mxn(t.vatInFavor)} más que el IVA cobrado: queda a tu favor para los meses siguientes.</p> : null}
+        {!t.vatCredit ? <p className="muted small">Ningún gasto del mes tiene su IVA registrado, así que no se está restando. Regístralo en Gastos → + factura (renta, luz, teléfono, suscripciones).</p> : null}
         <details className="more">
           <summary>Cómo se calcula</summary>
           <div className="tax-lines">
@@ -216,7 +221,7 @@ export function Invoices({ month }: { month: string }) {
 
       <details className="more">
         <summary>Calculadora: ¿cuánto me queda de un pago?</summary>
-        <Simulator platforms={p.data?.platforms ?? []} monthIncome={t.subtotal} />
+        <Simulator platforms={p.data?.platforms ?? []} monthIncome={t.subtotal} vatCredit={t.vatCredit} />
       </details>
 
       {modal?.kind === "new" ? <NewInvoice month={month} customers={data.customers.filter((c) => c.active)} preset={modal.preset} onClose={() => setModal(null)} onSaved={after} onNewCustomer={() => setModal({ kind: "customer" })} /> : null}
