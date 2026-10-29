@@ -1,0 +1,167 @@
+package mx.com.sloustudio.app.ui.shell
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Banknote
+import com.composables.icons.lucide.Calendar
+import com.composables.icons.lucide.CalendarPlus
+import com.composables.icons.lucide.ChartColumn
+import com.composables.icons.lucide.ChartPie
+import com.composables.icons.lucide.CircleUser
+import com.composables.icons.lucide.House
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MessagesSquare
+import com.composables.icons.lucide.QrCode
+import com.composables.icons.lucide.ShoppingCart
+import com.composables.icons.lucide.Users
+import mx.com.sloustudio.app.platform.QrImage
+import mx.com.sloustudio.app.session.AppViewModel
+import mx.com.sloustudio.app.ui.components.Logo
+import mx.com.sloustudio.app.ui.components.Panel
+import mx.com.sloustudio.app.ui.components.PrimaryButton
+import mx.com.sloustudio.app.ui.components.SectionTitle
+import mx.com.sloustudio.app.ui.components.Tag
+import mx.com.sloustudio.app.ui.components.riseIn
+import mx.com.sloustudio.app.ui.theme.Slou
+
+// The signed-in app: the client's five tabs or the staff's (by role), as in
+// ios/SLOU/SLOUApp.swift and StaffViews.swift. Phase 1 lays out the navigation;
+// the screens behind each tab come in phases 2 (client) and 3 (staff).
+
+data class TabSpec(val id: String, val label: String, val icon: ImageVector)
+
+private val clientTabs = listOf(
+    TabSpec("inicio", "Inicio", Lucide.House),
+    TabSpec("reservar", "Reservar", Lucide.CalendarPlus),
+    TabSpec("comunidad", "Comunidad", Lucide.MessagesSquare),
+    TabSpec("tarjeta", "Mi código", Lucide.QrCode),
+    TabSpec("cuenta", "Cuenta", Lucide.CircleUser),
+)
+
+// Admin: Resumen · Agenda · Nómina · Venta · Estadísticas (Clientas from Resumen).
+// Reception: Agenda · Venta · Clientas.
+private fun staffTabs(admin: Boolean) = buildList {
+    if (admin) add(TabSpec("resumen", "Resumen", Lucide.ChartColumn))
+    add(TabSpec("agenda", "Agenda", Lucide.Calendar))
+    if (admin) add(TabSpec("nomina", "Nómina", Lucide.Banknote))
+    add(TabSpec("venta", "Venta", Lucide.ShoppingCart))
+    if (admin) add(TabSpec("estadisticas", "Estadísticas", Lucide.ChartPie)) else add(TabSpec("clientas", "Clientas", Lucide.Users))
+}
+
+@Composable
+fun SignedIn(model: AppViewModel) {
+    val tabs = if (model.isStaff) staffTabs(model.isAdmin) else clientTabs
+    var tab by rememberSaveable { mutableStateOf(model.tab?.takeIf { t -> tabs.any { it.id == t } } ?: tabs.first().id) }
+    Scaffold(
+        containerColor = Slou.page,
+        bottomBar = {
+            NavigationBar(containerColor = Slou.surface, tonalElevation = 0.dp) {
+                tabs.forEach { t ->
+                    NavigationBarItem(
+                        selected = tab == t.id,
+                        onClick = { tab = t.id },
+                        icon = { Icon(t.icon, contentDescription = null) },
+                        label = { Text(t.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Slou.ink, selectedTextColor = Slou.ink, indicatorColor = Slou.brand,
+                            unselectedIconColor = Slou.muted, unselectedTextColor = Slou.muted,
+                        ),
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            val spec = tabs.first { it.id == tab }
+            when (tab) {
+                "tarjeta" -> MyCode(model)
+                "cuenta" -> Account(model)
+                else -> Placeholder(spec.label, model)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Placeholder(title: String, model: AppViewModel) {
+    SectionTitle(title)
+    Panel(Modifier.riseIn(0)) {
+        Text("Hola, ${model.me?.user?.firstName ?: model.me?.user?.name ?: ""}", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
+        Text(
+            if (model.isStaff) "Esta sección llega en la fase 3 de la app Android." else "Esta sección llega en la fase 2 de la app Android.",
+            style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText,
+        )
+    }
+    if (model.isStaff) PrimaryButton("Salir", tint = Slou.brand, onClick = model::signOut, modifier = Modifier.riseIn(1))
+}
+
+/** Mi código: the QR reception scans to find her and check her in ("SLOU:<publicId>"). */
+@Composable
+private fun MyCode(model: AppViewModel) {
+    val publicId = model.me?.user?.publicId ?: return
+    // Drawn off the main thread: the first QR of a launch loads ZXing.
+    val qr by produceState<ImageBitmap?>(null, publicId) {
+        value = withContext(Dispatchers.Default) { QrImage.bitmap("SLOU:$publicId").asImageBitmap() }
+    }
+    SectionTitle("Mi código")
+    Panel(Modifier.riseIn(0)) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Logo(height = 24.dp)
+                val image = qr
+                if (image != null) Image(
+                    image, contentDescription = "Tu código QR", filterQuality = FilterQuality.None,
+                    modifier = Modifier.padding(top = 14.dp).size(220.dp).background(Slou.surface),
+                ) else Box(Modifier.padding(top = 14.dp).size(220.dp).background(Slou.passMid, Slou.fieldShape))
+                Tag("Muéstralo en recepción", modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Account(model: AppViewModel) {
+    val user = model.me?.user ?: return
+    SectionTitle("Cuenta")
+    Panel(Modifier.riseIn(0)) {
+        Tag("Nombre")
+        Text(listOfNotNull(user.firstName, user.lastName).joinToString(" ").ifBlank { user.name ?: "" }, style = MaterialTheme.typography.bodyLarge, color = Slou.ink)
+        Tag("Correo")
+        Text(user.email, style = MaterialTheme.typography.bodyLarge, color = Slou.ink)
+    }
+    PrimaryButton("Salir", tint = Slou.brand, onClick = model::signOut, modifier = Modifier.riseIn(1))
+}

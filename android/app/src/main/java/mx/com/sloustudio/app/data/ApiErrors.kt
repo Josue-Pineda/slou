@@ -1,0 +1,53 @@
+package mx.com.sloustudio.app.data
+
+// The server answers errors as { "error": "<code>" }; these are the words she reads.
+// Same codes and same text as the iOS app (ios/SLOU/API.swift): ApiErrorsTest
+// fails if the two lists drift apart.
+object ApiErrors {
+    val messages: Map<String, String> = mapOf(
+        "no_credits" to "No tienes clases disponibles en tu paquete para ese día.",
+        "class_full" to "La clase está llena.",
+        "bed_taken" to "Alguien acaba de tomar esa cama. Elige otra.",
+        "already_booked" to "Ya estás en esta clase.",
+        "booking_closed" to "Por ahora las reservas se hacen en recepción o en Fitune.",
+        "first_time_used" to "El First Time es solo una vez por persona. Elige otro paquete.",
+        "product_not_for_sale" to "Ese paquete ya no se vende en línea.",
+        "payment_provider_error" to "No pudimos abrir el pago. Intenta de nuevo en un momento.",
+        "online_sales_off" to "La compra en línea no está disponible por ahora.",
+        "too_far_ahead" to "Esa clase todavía no abre reservas.",
+        "class_started" to "Esa clase ya empezó.",
+        "weekly_limit" to "Llegaste a tu límite de clases de la semana.",
+        "platform_full" to "Ya no hay lugares para tu plataforma en esta clase.",
+        "invalid_phone" to "Revisa tu teléfono: 10 dígitos.",
+        "invalid_email" to "Revisa tu correo.",
+        "invalid_name" to "Escribe tu nombre y apellido.",
+        "privacy_required" to "Necesitamos que aceptes el aviso de privacidad.",
+        "phone_taken" to "Ese teléfono ya tiene una cuenta. Pide en recepción tu código para entrar.",
+        "email_taken" to "Ese correo ya tiene una cuenta. Pide en recepción tu código para entrar.",
+        "invalid_token" to "Ese código no es válido o ya se usó. Pide uno nuevo en recepción.",
+        "bot_check_failed" to "No pudimos verificar el registro. Regístrate en recepción.",
+        "attest_unsupported" to "Este dispositivo no puede verificar la app. Crea tu cuenta en recepción.",
+        "attest_failed" to "No pudimos verificar la app con Apple. Intenta de nuevo en un momento.",
+        "no_booking_now" to "No tiene una clase reservada en este momento.",
+        "member_not_found" to "No encontramos esa tarjeta.",
+        "not_staff" to "Esa cuenta de Google no es del equipo SLOU.",
+        "invalid_credential" to "Google no confirmó la cuenta. Intenta de nuevo.",
+        "google_failed" to "No se pudo entrar con Google. Intenta de nuevo.",
+        "empty_sale" to "Agrega al menos un producto.",
+        "payment_required" to "Elige cómo pagó.",
+        "not_enough_stamps" to "Ya no tiene smoothie gratis disponible.",
+        "reward_needs_customer" to "Para canjear el gratis, elige a la clienta en Clientas.",
+        "package_needs_customer" to "Un paquete se vende a una clienta: elígela en Clientas.",
+        "cannot_stamp_self" to "No puedes venderte a ti misma con sellos.",
+        "forbidden" to "Tu cuenta no tiene permiso para esto.",
+        "comment_blocked" to "Tu comentario tiene palabras que no van con la comunidad.",
+        "community_banned" to "Tu cuenta ya no puede comentar. Escríbenos si crees que es un error.",
+        "too_many_comments" to "Vas muy rápido. Intenta comentar en un rato.",
+        "invalid_comment" to "Escribe un comentario de hasta 500 caracteres.",
+        "cannot_change" to "Esa reserva ya no se puede cambiar.",
+        "invalid_image" to "Esa imagen no se pudo leer. Prueba con otra foto.",
+        "image_too_large" to "La foto es muy pesada. Prueba con otra.",
+        "too_many_images" to "Máximo 4 fotos por publicación.",
+        "offline" to "Sin conexión. Revisa tu internet.",
+    )
+}
