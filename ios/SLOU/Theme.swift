@@ -1,43 +1,123 @@
 import SwiftUI
 
-// The studio's brand (BRAND.md in the repo): cream page, ink text, tan primary.
+// The studio's brand (BRAND.md in the repo), design v2 like the web work area:
+// a warm canvas with white rounded cards on it, ink for emphasis and navigation,
+// tan for "you are here". The app is light only, like the brand: in dark mode
+// the system colors turned lists black and titles white over the cream page.
 extension Color {
     init(hex: UInt32) {
         self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
-    static let page = Color(hex: 0xF6F1EA)
+    static let page = Color(hex: 0xEBE4DA) // the canvas behind the cards
     static let ink = Color(hex: 0x282313)
     static let brand = Color(hex: 0xB79E81)
     static let bodyText = Color(hex: 0x3B3129)
-    static let muted = Color(hex: 0x8A7D70)
-    static let surface = Color(hex: 0xFFFDFA)
-    static let passMid = Color(hex: 0xF1E9DF)
+    static let muted = Color(hex: 0x6F6357) // 4.6:1 on the canvas, 5.7:1 on a card (WCAG AA)
+    static let surface = Color(hex: 0xFFFDF9)
+    static let passMid = Color(hex: 0xF5F0E8) // wells inside a card
+    static let warnBg = Color(hex: 0xF7E7D3)
+    static let warnText = Color(hex: 0x6B4320)
     static let ok = Color(hex: 0x3D6B4F)
     static let danger = Color(hex: 0xA5331F)
 }
 
 extension Font {
-    /// Small uppercase labels, like the monospace tags of the web app.
-    static let tag = Font.system(size: 12, weight: .medium, design: .monospaced)
+    /// Small labels over a value or a group: sentence case, like the web.
+    static let tag = Font.footnote.weight(.semibold)
 }
 
 struct TagText: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    var color: Color = .muted
+    init(_ text: String, color: Color = .muted) { self.text = text; self.color = color }
     var body: some View {
-        Text(text.uppercased()).font(.tag).tracking(0.8).foregroundStyle(Color.muted)
+        Text(text).font(.tag).foregroundStyle(color)
     }
 }
 
-/// A card on the cream page.
+/// A card on the canvas: white, rounded, no outline.
 struct Panel<Content: View>: View {
+    var dark = false
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 10) { content }
-            .padding(16)
+            .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.ink.opacity(0.08)))
+            .foregroundStyle(dark ? Color.surface : Color.ink)
+            .background(dark ? Color.ink : Color.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+}
+
+/// A section title over cards: bigger than a list header, ink on the canvas.
+struct SectionTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.title3.weight(.semibold)).foregroundStyle(Color.ink).padding(.top, 6)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Two or three choices as pills: ink for the chosen one, like the web's page tabs.
+/// Used in toolbars, where iOS 26 glass ignores the segmented control's tint.
+struct PillSwitch<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(Value, String)]
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.0) { value, label in
+                Button { selection = value } label: {
+                    Text(label).font(.subheadline.weight(.semibold))
+                        .foregroundStyle(selection == value ? Color.surface : Color.ink)
+                        .padding(.horizontal, 14).frame(minHeight: 34)
+                        .background(selection == value ? Color.ink : Color.clear, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == value ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(3)
+    }
+}
+
+enum Appearance {
+    /// UIKit chrome in brand colors: titles in ink, the tab bar and segmented
+    /// pickers in ink and cream, list backgrounds see-through to the canvas.
+    @MainActor static func apply() {
+        let ink = UIColor(Color.ink), page = UIColor(Color.page), surface = UIColor(Color.surface), muted = UIColor(Color.muted)
+
+        let nav = UINavigationBarAppearance()
+        nav.configureWithTransparentBackground()
+        nav.largeTitleTextAttributes = [.foregroundColor: ink, .font: UIFont.systemFont(ofSize: 34, weight: .semibold)]
+        nav.titleTextAttributes = [.foregroundColor: ink, .font: UIFont.systemFont(ofSize: 17, weight: .semibold)]
+        let scrolled = UINavigationBarAppearance()
+        scrolled.configureWithDefaultBackground()
+        scrolled.backgroundColor = page.withAlphaComponent(0.92)
+        scrolled.shadowColor = .clear
+        scrolled.titleTextAttributes = nav.titleTextAttributes
+        scrolled.largeTitleTextAttributes = nav.largeTitleTextAttributes
+        UINavigationBar.appearance().standardAppearance = scrolled
+        UINavigationBar.appearance().compactAppearance = scrolled
+        UINavigationBar.appearance().scrollEdgeAppearance = nav
+        UINavigationBar.appearance().tintColor = ink
+
+        let tab = UITabBarAppearance()
+        tab.configureWithDefaultBackground()
+        tab.backgroundColor = page.withAlphaComponent(0.92)
+        tab.shadowColor = UIColor(Color.ink.opacity(0.08))
+        for item in [tab.stackedLayoutAppearance, tab.inlineLayoutAppearance, tab.compactInlineLayoutAppearance] {
+            item.normal.iconColor = muted
+            item.normal.titleTextAttributes = [.foregroundColor: muted]
+            item.selected.iconColor = ink
+            item.selected.titleTextAttributes = [.foregroundColor: ink]
+        }
+        UITabBar.appearance().standardAppearance = tab
+        UITabBar.appearance().scrollEdgeAppearance = tab
+
+        UISegmentedControl.appearance().selectedSegmentTintColor = ink
+        UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: surface], for: .selected)
+        UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: ink], for: .normal)
+        UISegmentedControl.appearance().backgroundColor = UIColor(Color.ink.opacity(0.06))
     }
 }
 
@@ -47,7 +127,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.body.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: 50)
-            .foregroundStyle(tint == .ink ? Color.page : Color.ink)
+            .foregroundStyle(tint == .ink ? Color.surface : Color.ink)
             .background(tint.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
     }
 }

@@ -104,12 +104,21 @@ private struct PayrollWeekView: View {
                         Spacer()
                         Button { go(7) } label: { Image(systemName: "chevron.right") }.buttonStyle(.borderless).disabled(isCurrent)
                     }
-                    LabeledContent("Generado", value: "\(Money.mxn(totals.week)) · \(totals.classes) clases")
-                    LabeledContent("Pagado", value: Money.mxn(totals.paid))
-                    LabeledContent("Por pagar") { Text(Money.mxn(totals.pending)).foregroundStyle(totals.pending > 0 ? Color.danger : Color.ok).fontWeight(.semibold) }
-                    if payable.count > 1 {
-                        Button("Pagar a todas · \(Money.mxn(totals.pending))") { confirmAll = true }.disabled(busy)
+                }
+                Section {
+                    // The week's numbers as tiles, like the web: what is owed is the one in ink.
+                    VStack(spacing: 12) {
+                        MetricTile(label: "Por pagar", value: Money.mxn(totals.pending), note: totals.pending > 0 ? nil : "semana al día", dark: true)
+                        HStack(spacing: 12) {
+                            MetricTile(label: "Generado", value: Money.mxn(totals.week), note: totals.classes == 1 ? "1 clase" : "\(totals.classes) clases")
+                            MetricTile(label: "Pagado", value: Money.mxn(totals.paid))
+                        }
+                        if payable.count > 1 {
+                            Button("Pagar a todas · \(Money.mxn(totals.pending))") { confirmAll = true }
+                                .buttonStyle(PrimaryButtonStyle()).disabled(busy)
+                        }
                     }
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 } footer: {
                     if !b.tiers.isEmpty { Text("Se paga al cierre de cada semana, lunes a domingo. Tabulador: \(tierText(b.tiers))") }
                 }
@@ -189,7 +198,7 @@ private struct PayrollWeekView: View {
             if t.days.allSatisfy({ $0.items.isEmpty }) { Text("Sin clases esta semana.").foregroundStyle(Color.muted) }
             if !t.partner {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(t.pendingCents > 0 ? "Por pagar \(Money.mxn(t.pendingCents))" : t.weekCents > 0 ? "Semana pagada ✓" : "Sin clases")
+                    Text(t.pendingCents > 0 ? "Por pagar \(Money.mxn(t.pendingCents))" : t.weekCents > 0 ? "Semana pagada" : "Sin clases")
                         .fontWeight(.semibold).foregroundStyle(t.pendingCents > 0 ? Color.danger : Color.ok)
                     if t.paidCents > 0 { Text("Pagado \(Money.mxn(t.paidCents))").font(.subheadline).foregroundStyle(Color.muted) }
                     if t.earlierCents > 0 { Text("Debe \(Money.mxn(t.earlierCents)) de semanas anteriores").font(.subheadline).foregroundStyle(Color.danger) }

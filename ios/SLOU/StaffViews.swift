@@ -460,45 +460,53 @@ struct SummaryView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if let h = home {
-                    Section("Hoy") {
-                        LabeledContent("Ventas", value: "\(h.sales.sales) · \(Money.mxn(h.sales.cents))")
-                        LabeledContent("Clases registradas", value: "\(h.classes.recorded) de \(h.classes.scheduled)")
-                    }
-                    if !h.alerts.isEmpty {
-                        Section("Pendientes") {
-                            ForEach(h.alerts, id: \.self) { a in
-                                Button { route(a.href) } label: {
-                                    HStack(alignment: .top) {
-                                        Image(systemName: a.tone == "warn" ? "exclamationmark.circle.fill" : "info.circle").foregroundStyle(a.tone == "warn" ? Color.danger : Color.muted)
-                                        Text(a.text).foregroundStyle(Color.ink)
-                                        Spacer()
-                                        if let action = a.action { Text(action).font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand) }
-                                    }
-                                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let h = home {
+                        HStack(spacing: 12) {
+                            MetricTile(label: "Ventas de hoy", value: Money.mxn(h.sales.cents), note: h.sales.sales == 1 ? "1 ticket" : "\(h.sales.sales) tickets", dark: true)
+                            MetricTile(label: "Clases registradas", value: "\(h.classes.recorded)/\(h.classes.scheduled)",
+                                       note: h.classes.recorded < h.classes.scheduled ? "faltan \(h.classes.scheduled - h.classes.recorded)" : "todas al día")
+                        }
+                        if !h.alerts.isEmpty {
+                            SectionTitle("Pendientes")
+                            ForEach(h.alerts, id: \.self) { a in AlertCard(alert: a) { route(a.href) } }
+                        } else {
+                            Label("Todo al día: no hay pendientes.", systemImage: "checkmark.circle")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ok)
+                                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        }
+                        if let f = h.finance {
+                            SectionTitle("El mes")
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+                                MetricTile(label: "Resultado", value: Money.mxn(f.result), dark: true)
+                                MetricTile(label: "Ingresos", value: Money.mxn(f.income))
+                                MetricTile(label: "Gastos", value: Money.mxn(f.expenses))
+                                if f.owed > 0 { MetricTile(label: "Por pagar a maestras", value: Money.mxn(f.owed), warn: true) }
                             }
                         }
+                    } else if error == nil {
+                        ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                     }
-                    if let f = h.finance {
-                        Section("El mes") {
-                            LabeledContent("Ingresos", value: Money.mxn(f.income))
-                            LabeledContent("Gastos", value: Money.mxn(f.expenses))
-                            LabeledContent("Resultado", value: Money.mxn(f.result)).font(.headline)
-                            if f.owed > 0 { LabeledContent("Por pagar a maestras", value: Money.mxn(f.owed)) }
+                    SectionTitle("Comunidad")
+                    VStack(spacing: 0) {
+                        NavigationLink { CommunityView(staff: true) } label: { RowLabel(text: "Publicaciones", icon: "bubble.left.and.bubble.right") }
+                        Divider().padding(.leading, 52)
+                        NavigationLink { ReportsView() } label: {
+                            RowLabel(text: reports > 0 ? "Reportes por revisar (\(reports))" : "Reportes", icon: "flag", tint: reports > 0 ? .danger : .ink)
                         }
                     }
-                }
-                Section("Comunidad") {
-                    NavigationLink { CommunityView(staff: true) } label: { Label("Publicaciones", systemImage: "bubble.left.and.bubble.right") }
-                    NavigationLink { ReportsView() } label: {
-                        Label(reports > 0 ? "Reportes por revisar (\(reports))" : "Reportes", systemImage: "flag").foregroundStyle(reports > 0 ? Color.danger : Color.ink)
+                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    Link(destination: APIConfig.base.appending(path: "admin")) {
+                        RowLabel(text: "Finanzas y catálogo en la web", icon: "safari")
+                            .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
+                    if let error { Text(error).foregroundStyle(Color.danger) }
                 }
-                Section { Link("Finanzas y catálogo en la web", destination: APIConfig.base.appending(path: "admin")) }
-                if let error { Text(error).foregroundStyle(Color.danger) }
+                .padding(.horizontal, 16).padding(.bottom, 24)
             }
-            .scrollContentBackground(.hidden).background(Color.page)
+            .background(Color.page)
             .navigationTitle("Resumen")
             .staffAccountMenu()
             .refreshable { await load() }
@@ -519,5 +527,70 @@ struct SummaryView: View {
         else if href == "/staff" { staff.tab = "venta" }
         else if href.contains("clientas") { staff.tab = "clientas" }
         else if let url = URL(string: href, relativeTo: APIConfig.base) { openURL(url.absoluteURL) }
+    }
+}
+
+// MARK: - Shared cards (design v2)
+
+/// A number with its label: white on the canvas, or ink when it is the one that matters.
+struct MetricTile: View {
+    let label: String
+    let value: String
+    var note: String? = nil
+    var dark = false
+    var warn = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.tag).foregroundStyle(dark ? Color.brand : warn ? Color.warnText : Color.muted)
+            Text(value).font(.system(size: 28, weight: .semibold)).monospacedDigit().tracking(-0.6)
+                .foregroundStyle(dark ? Color.surface : Color.ink).lineLimit(1).minimumScaleFactor(0.6)
+            if let note { Text(note).font(.caption).foregroundStyle(dark ? Color.surface.opacity(0.7) : Color.muted) }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+        .background(dark ? Color.ink : warn ? Color.warnBg : Color.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One pending item from /staff/home, with its action on the right.
+struct AlertCard: View {
+    let alert: StaffHome.Alert
+    let action: () -> Void
+    private var warn: Bool { alert.tone == "warn" }
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: warn ? "exclamationmark.circle" : "info.circle").font(.body.weight(.medium))
+                    .foregroundStyle(warn ? Color.danger : Color.muted)
+                Text(alert.text).font(.subheadline.weight(.medium)).foregroundStyle(warn ? Color.warnText : Color.ink)
+                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                if let label = alert.action {
+                    Text(label).font(.footnote.weight(.semibold)).foregroundStyle(Color.ink)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(warn ? Color.surface : Color.passMid, in: Capsule())
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .background(warn ? Color.warnBg : Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A row inside a white card: icon, text and a chevron.
+struct RowLabel: View {
+    let text: String
+    let icon: String
+    var tint: Color = .ink
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.body).frame(width: 24).foregroundStyle(tint)
+            Text(text).font(.body.weight(.medium)).foregroundStyle(tint)
+            Spacer()
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.muted)
+        }
+        .padding(.horizontal, 16).frame(minHeight: 54)
+        .contentShape(Rectangle())
     }
 }

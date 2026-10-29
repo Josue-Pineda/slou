@@ -89,14 +89,14 @@ struct NextClassCard: View {
         let b = model.nextBooking
         let k = b.flatMap { b in model.schedule?.classes.first { $0.date == b.date && $0.time == b.time } }
         VStack(alignment: .leading, spacing: 10) {
-            Text("TU PRÓXIMA CLASE").font(.tag).tracking(0.8).foregroundStyle(Color.page.opacity(0.7))
+            Text("Tu próxima clase").font(.tag).foregroundStyle(Color.brand)
             if let b {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(Fmt.time(b.time)).font(.system(size: 40, weight: .bold, design: .rounded))
+                    Text(Fmt.time(b.time)).font(.system(size: 40, weight: .semibold)).tracking(-0.8)
                     Spacer()
                     if let bed = b.bed {
                         VStack(spacing: 0) {
-                            Text("CAMA").font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            Text("Cama").font(.caption2.weight(.semibold))
                             Text("\(bed)").font(.title.weight(.bold))
                         }
                         .frame(width: 58, height: 58)
@@ -105,7 +105,7 @@ struct NextClassCard: View {
                     }
                 }
                 Text("\(k?.name ?? "Pilates") · \(Fmt.long(b.date))").font(.headline)
-                if let t = k?.teacher { Text("con \(t)").foregroundStyle(Color.page.opacity(0.75)) }
+                if let t = k?.teacher { Text("con \(t)").foregroundStyle(Color.surface.opacity(0.75)) }
                 Button("Ver mis clases") { model.tab = "reservar"; model.showMine = true }
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand).padding(.top, 2)
             } else {
@@ -114,10 +114,10 @@ struct NextClassCard: View {
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand)
             }
         }
-        .foregroundStyle(Color.page)
-        .padding(18)
+        .foregroundStyle(Color.surface)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ink, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Color.ink, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 }
 
@@ -137,8 +137,7 @@ struct QuickAction: View {
         }
         .frame(maxWidth: .infinity, minHeight: 68)
         .foregroundStyle(Color.ink)
-        .background(Color.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.ink.opacity(0.08)))
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         if let url { Link(destination: url) { label } } else { Button { action?() } label: { label }.buttonStyle(.plain) }
     }
 }

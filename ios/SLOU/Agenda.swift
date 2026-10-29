@@ -56,12 +56,12 @@ struct AgendaView: View {
                 let count = agenda?.classes.filter { $0.date == d }.reduce(0) { $0 + $1.inBeds.count } ?? 0
                 Button { day = d } label: {
                     VStack(spacing: 2) {
-                        Text(Fmt.weekday(d)).font(.system(size: 11, weight: .medium, design: .monospaced))
+                        Text(Fmt.weekday(d)).font(.system(size: 12, weight: .semibold))
                         Text(Fmt.dayNumber(d)).font(.headline)
                         Text(count > 0 ? "\(count)" : "·").font(.system(size: 10, weight: .semibold)).opacity(count > 0 ? 1 : 0.4)
                     }
                     .frame(maxWidth: .infinity, minHeight: 56)
-                    .foregroundStyle(on ? Color.page : Color.ink)
+                    .foregroundStyle(on ? Color.surface : Color.ink)
                     .background(on ? Color.ink : d == agenda?.today ? Color.passMid : Color.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
@@ -112,7 +112,7 @@ struct ClassCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(Fmt.time(k.time)).font(.system(.title3, design: .monospaced).weight(.semibold)).foregroundStyle(Color.ink)
+                Text(Fmt.time(k.time)).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(Color.ink)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(k.name).font(.headline).foregroundStyle(Color.ink)
                     Text("con \(k.teacher)").font(.caption).foregroundStyle(Color.muted)
@@ -130,7 +130,6 @@ struct ClassCard: View {
         }
         .padding(14)
         .background(Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.ink.opacity(0.08)))
         .opacity(k.started && k.date < Agenda.todayGuess ? 0.75 : 1)
     }
 }
@@ -149,7 +148,7 @@ struct BedTile: View {
             if let b = booking {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(b.firstName).font(.caption.weight(.semibold)).lineLimit(1)
-                    Text(b.status == "attended" ? "✓ \(short(b))" : b.status == "no_show" ? "No llegó" : short(b)).font(.system(size: 9, weight: .medium)).lineLimit(1).opacity(0.85)
+                    (b.status == "attended" ? Text("\(Image(systemName: "checkmark")) \(short(b))") : Text(b.status == "no_show" ? "No llegó" : short(b))).font(.system(size: 10, weight: .medium)).lineLimit(1).opacity(0.85)
                 }
             } else {
                 Text("Libre").font(.caption).opacity(0.5)

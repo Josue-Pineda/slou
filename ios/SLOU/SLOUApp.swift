@@ -5,6 +5,8 @@ struct SLOUApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
 
+    init() { Appearance.apply() }
+
     var body: some Scene {
         WindowGroup {
             Group {
@@ -17,6 +19,7 @@ struct SLOUApp: App {
             .faceIDOffer()
             .environmentObject(model)
             .tint(.ink)
+            .preferredColorScheme(.light)
             .task { await model.start() }
         }
     }

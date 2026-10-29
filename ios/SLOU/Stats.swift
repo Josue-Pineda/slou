@@ -53,7 +53,7 @@ struct StreakCard: View {
                 ForEach(Array(stats.week.enumerated()), id: \.offset) { i, d in
                     let today = d.date == AgendaView.iso(.now)
                     VStack(spacing: 6) {
-                        Text(Self.letters[i]).font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(today ? Color.ink : Color.muted)
+                        Text(Self.letters[i]).font(.system(size: 12, weight: .semibold)).foregroundStyle(today ? Color.ink : Color.muted)
                         ZStack {
                             Circle().fill(d.attended ? Color.brand : Color.passMid)
                             if d.booked && !d.attended { Circle().stroke(Color.ink, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])) }
@@ -111,13 +111,12 @@ struct StatTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Image(systemName: icon).font(.subheadline).foregroundStyle(Color.brand)
-            Text(value).font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(Color.ink)
+            Text(value).font(.system(size: 28, weight: .semibold)).monospacedDigit().tracking(-0.6).foregroundStyle(Color.ink)
             Text(label).font(.caption).foregroundStyle(Color.bodyText).lineLimit(2, reservesSpace: true)
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.ink.opacity(0.08)))
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -132,7 +131,7 @@ struct MonthBars: View {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(m.month == months.last?.month ? Color.ink : Color.brand)
                         .frame(height: max(4, CGFloat(m.classes) / CGFloat(top) * 70))
-                    Text(Fmt.monthShort(m.month)).font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(Color.muted)
+                    Text(Fmt.monthShort(m.month)).font(.caption2.weight(.medium)).foregroundStyle(Color.muted)
                 }
                 .frame(maxWidth: .infinity)
             }

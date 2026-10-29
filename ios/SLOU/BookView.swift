@@ -30,7 +30,7 @@ struct BookView: View {
                                         Text(Fmt.dayNumber(d)).font(.title3.weight(.semibold))
                                     }
                                     .frame(width: 56, height: 62)
-                                    .foregroundStyle(on ? Color.page : Color.ink)
+                                    .foregroundStyle(on ? Color.surface : Color.ink)
                                     .background(on ? Color.ink : Color.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
@@ -55,11 +55,7 @@ struct BookView: View {
             .navigationTitle(model.showMine ? "Mis clases" : "Reservar")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Picker("Vista", selection: $model.showMine) {
-                        Text("Clases").tag(false)
-                        Text("Mis clases").tag(true)
-                    }
-                    .pickerStyle(.segmented).frame(width: 190)
+                    PillSwitch(selection: $model.showMine, options: [(false, "Clases"), (true, "Mis clases")])
                 }
             }
             .refreshable { await model.refreshSchedule() }
@@ -73,7 +69,7 @@ struct ClassRow: View {
     let k: Schedule.Klass
     var body: some View {
         HStack(spacing: 14) {
-            Text(Fmt.time(k.time)).font(.system(.subheadline, design: .monospaced)).foregroundStyle(Color.muted).lineLimit(1).fixedSize().frame(minWidth: 74, alignment: .leading)
+            Text(Fmt.time(k.time)).font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(Color.muted).lineLimit(1).fixedSize().frame(minWidth: 74, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(k.name).font(.headline).foregroundStyle(Color.ink)
                 Text("con \(k.teacher)").font(.subheadline).foregroundStyle(Color.muted)
@@ -176,7 +172,7 @@ struct BedGrid: View {
                         Text("\(n)").font(.headline)
                     }
                     .frame(maxWidth: .infinity, minHeight: 64)
-                    .foregroundStyle(isTaken ? Color.muted : on ? Color.page : Color.ink)
+                    .foregroundStyle(isTaken ? Color.muted : on ? Color.surface : Color.ink)
                     .background(isTaken ? Color.passMid : on ? Color.ink : Color.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.ink.opacity(0.12)))
                 }
