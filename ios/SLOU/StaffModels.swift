@@ -84,6 +84,26 @@ struct StaffHome: Decodable {
     let classes: Classes
     let alerts: [Alert]
     let finance: Finance?
+    let insights: Insights?
+
+    /// Admins only: what the charts on Resumen draw, and the sentences that read them.
+    struct Insights: Decodable {
+        struct Slice: Decodable, Hashable { let label: String; let cents: Int }
+        struct Day: Decodable, Hashable { let date: String; let visits: Int }
+        struct Visits: Decodable, Hashable { let label: String; let visits: Int }
+        struct Hour: Decodable, Hashable { let label: String; let classes: Int; let avg: Double }
+        struct WinBack: Decodable { let count: Int; let names: [String] }
+        let incomeMix: [Slice]
+        let expenseMix: [Slice]
+        let week: [Day]
+        let thisWeek: Int
+        let lastWeek: Int
+        let visitsMix: [Visits]
+        let occupancy: [Hour]
+        let beds: Int
+        let winBack: WinBack
+        let highlights: [String]
+    }
 }
 
 struct Profile: Decodable {
@@ -96,6 +116,12 @@ struct Profile: Decodable {
     let sales: [SaleRow]
     let bookings: [Booking]?
     let healthNotes: String?
+    // Her contact data, to edit it from the app (same PATCH as the web).
+    let firstName: String?
+    let lastName: String?
+    let phone: String?
+    let email: String?
+    let marketingOptIn: Int?
 }
 
 struct Recovery: Decodable { let url: String; let expiresAt: String }

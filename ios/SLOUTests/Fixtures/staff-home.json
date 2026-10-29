@@ -1,8 +1,8 @@
 {
-  "today": "2026-10-27",
+  "today": "2026-10-29",
   "sales": {
-    "sales": 13,
-    "cents": 527000
+    "sales": 14,
+    "cents": 1144250
   },
   "classes": {
     "scheduled": 4,
@@ -11,6 +11,12 @@
   },
   "alerts": [
     {
+      "tone": "info",
+      "text": "Inventario bajo: Calcetas antiderrapantes de algodón orgánico talla grande dm (0)",
+      "href": "/staff/inventario",
+      "action": "Ver"
+    },
+    {
       "tone": "warn",
       "text": "Renta de $22,480.80 venció el día 10",
       "href": "/admin/finanzas/gastos?mes=2026-10",
@@ -18,13 +24,13 @@
     },
     {
       "tone": "warn",
-      "text": "Gastos fijos sin registrar este mes: Luz, Renta, Software mvqz26mn",
+      "text": "Gastos fijos sin registrar este mes: Luz, Renta, Software mvtxdk0q",
       "href": "/admin/finanzas/gastos?mes=2026-10",
       "action": "Ir a gastos"
     },
     {
       "tone": "info",
-      "text": "Por pagar a maestras: Jess mvqz26mn $7,100 y Meli mvqz26mn $400 y Sof mvqz26mn $400",
+      "text": "Por pagar a maestras: María Fernanda de los Ángeles Soto dmim $1,000,650, Jess mvtxdk0q $7,100, Meli mvtxdk0q $400 y 3 más",
       "href": "/admin/pagos",
       "action": "Pagar"
     },
@@ -33,20 +39,14 @@
       "text": "4 clientas de First Time esperan su mensaje de seguimiento",
       "href": "/staff/mensajes",
       "action": "Escribir"
-    },
-    {
-      "tone": "info",
-      "text": "1 clienta tiene un smoothie gratis por canjear",
-      "href": "/admin/clientas?filtro=premio",
-      "action": "Canjear"
     }
   ],
   "finance": {
     "month": "2026-10",
-    "income": 535500,
-    "expenses": 313500,
-    "result": 222000,
-    "owed": 790000,
+    "income": 4078875,
+    "expenses": 101313498,
+    "result": -97234623,
+    "owed": 100919999,
     "fixedPending": [
       {
         "name": "Luz",
@@ -57,9 +57,216 @@
         "lastCents": 3800000
       },
       {
-        "name": "Software mvqz26mn",
+        "name": "Software mvtxdk0q",
         "lastCents": null
       }
+    ]
+  },
+  "insights": {
+    "incomeMix": [
+      {
+        "label": "Koltin",
+        "cents": 2926125
+      },
+      {
+        "label": "Front Desk",
+        "cents": 1152750
+      }
+    ],
+    "expenseMix": [
+      {
+        "label": "Remodelación del local nuevo y recepción",
+        "cents": 99999999
+      },
+      {
+        "label": "Maestras",
+        "cents": 999999
+      },
+      {
+        "label": "Gastos fijos",
+        "cents": 313500
+      }
+    ],
+    "week": [
+      {
+        "date": "2026-10-16",
+        "visits": 0
+      },
+      {
+        "date": "2026-10-17",
+        "visits": 0
+      },
+      {
+        "date": "2026-10-18",
+        "visits": 1
+      },
+      {
+        "date": "2026-10-19",
+        "visits": 1
+      },
+      {
+        "date": "2026-10-20",
+        "visits": 4
+      },
+      {
+        "date": "2026-10-21",
+        "visits": 2
+      },
+      {
+        "date": "2026-10-22",
+        "visits": 1
+      },
+      {
+        "date": "2026-10-23",
+        "visits": 2
+      },
+      {
+        "date": "2026-10-24",
+        "visits": 2
+      },
+      {
+        "date": "2026-10-25",
+        "visits": 3
+      },
+      {
+        "date": "2026-10-26",
+        "visits": 3
+      },
+      {
+        "date": "2026-10-27",
+        "visits": 5
+      },
+      {
+        "date": "2026-10-28",
+        "visits": 4
+      },
+      {
+        "date": "2026-10-29",
+        "visits": 4
+      }
+    ],
+    "thisWeek": 23,
+    "lastWeek": 9,
+    "visitsMix": [
+      {
+        "label": "Paquete",
+        "visits": 31
+      },
+      {
+        "label": "Fitpass",
+        "visits": 3
+      },
+      {
+        "label": "Cortesía",
+        "visits": 3
+      },
+      {
+        "label": "Wellhub",
+        "visits": 1
+      },
+      {
+        "label": "ClassPass",
+        "visits": 1
+      }
+    ],
+    "occupancy": [
+      {
+        "label": "00:00",
+        "classes": 1,
+        "avg": 3
+      },
+      {
+        "label": "06:00",
+        "classes": 1,
+        "avg": 6
+      },
+      {
+        "label": "07:00",
+        "classes": 2,
+        "avg": 1
+      },
+      {
+        "label": "08:00",
+        "classes": 2,
+        "avg": 0.5
+      },
+      {
+        "label": "09:00",
+        "classes": 1,
+        "avg": 2
+      },
+      {
+        "label": "10:00",
+        "classes": 2,
+        "avg": 3.5
+      },
+      {
+        "label": "11:00",
+        "classes": 1,
+        "avg": 4
+      },
+      {
+        "label": "12:00",
+        "classes": 1,
+        "avg": 5
+      },
+      {
+        "label": "13:00",
+        "classes": 2,
+        "avg": 3.5
+      },
+      {
+        "label": "14:00",
+        "classes": 1,
+        "avg": 0
+      },
+      {
+        "label": "15:00",
+        "classes": 1,
+        "avg": 1
+      },
+      {
+        "label": "16:00",
+        "classes": 1,
+        "avg": 2
+      },
+      {
+        "label": "17:00",
+        "classes": 1,
+        "avg": 3
+      },
+      {
+        "label": "18:00",
+        "classes": 1,
+        "avg": 4
+      },
+      {
+        "label": "19:00",
+        "classes": 1,
+        "avg": 5
+      },
+      {
+        "label": "20:00",
+        "classes": 1,
+        "avg": 6
+      },
+      {
+        "label": "21:00",
+        "classes": 2,
+        "avg": 3
+      }
+    ],
+    "beds": 6,
+    "winBack": {
+      "count": 0,
+      "names": []
+    },
+    "highlights": [
+      "Últimos 7 días: 23 visitas, 156 % más que la semana anterior.",
+      "Horario más lleno: 10:00, con 3.5 de 6 camas en promedio.",
+      "Horario más vacío: 08:00, con 0.5 de 6.",
+      "Koltin aporta el 72 % de los ingresos del mes.",
+      "Margen del mes: -2384 %."
     ]
   }
 }

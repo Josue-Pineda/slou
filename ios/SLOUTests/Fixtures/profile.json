@@ -8,7 +8,7 @@
     "cancelled": 0,
     "firstClass": null,
     "lastClass": null,
-    "nextBooking": "2026-10-27 12:00",
+    "nextBooking": "2026-10-29 14:00",
     "spentCents": 0,
     "sales": 0
   },
@@ -16,14 +16,19 @@
   "messages": [],
   "bookings": [
     {
-      "id": "5fe021a3-31f3-457a-87ac-82109095d8b5",
-      "date": "2026-10-27",
-      "time": "12:00",
+      "id": "3a990dd6-37af-45b7-9ad7-6f873bd4f147",
+      "date": "2026-10-29",
+      "time": "14:00",
       "bed": 1,
       "via": "courtesy",
       "status": "booked"
     }
   ],
   "waiverAt": null,
-  "healthNotes": null
+  "healthNotes": null,
+  "firstName": "Fixture",
+  "lastName": "mvtxdpwg",
+  "phone": "5501449085",
+  "email": "fixture-mvtxdpwg@slou.test",
+  "marketingOptIn": 0
 }

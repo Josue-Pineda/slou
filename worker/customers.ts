@@ -171,7 +171,10 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
         `SELECT b.id, b.class_date AS date, b.class_time AS time, b.bed, b.via, b.status FROM bookings b
          WHERE b.user_id = ? AND b.class_date >= ? AND b.status IN ('booked', 'waitlist') ORDER BY b.class_date, b.class_time LIMIT 20`,
       ).bind(id, today),
-      db.prepare("SELECT waiver_accepted_at AS waiverAt, health_notes AS healthNotes FROM users WHERE id = ?").bind(id),
+      db.prepare(
+        `SELECT waiver_accepted_at AS waiverAt, health_notes AS healthNotes, first_name AS firstName, last_name AS lastName,
+                phone, email, marketing_opt_in AS marketingOptIn FROM users WHERE id = ?`,
+      ).bind(id),
     ]);
     const t = (totals.results[0] ?? {}) as Record<string, number | string | null>;
     const s = (spent.results[0] ?? {}) as { cents?: number; n?: number };
@@ -190,6 +193,7 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
       sales: sales.results,
       messages: messages.results,
       bookings: upcoming.results,
+      // Her contact data too, so the app can edit it with PATCH /staff/customers/:id.
       ...((health.results[0] ?? {}) as { waiverAt?: string | null; healthNotes?: string | null }),
     });
   });

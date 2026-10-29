@@ -1,0 +1,312 @@
+{
+  "month": "2026-10",
+  "income": {
+    "platforms": 2926125,
+    "counter": 1152750,
+    "other": 0,
+    "total": 4078875,
+    "platforms_detail": [
+      {
+        "name": "Koltin",
+        "kind": "platform",
+        "cents": 2926125,
+        "visits": null
+      }
+    ],
+    "other_detail": [],
+    "counter_detail": [
+      {
+        "category": "merch",
+        "cents": 746250,
+        "units": 55
+      },
+      {
+        "category": "other",
+        "cents": 59000,
+        "units": 3
+      },
+      {
+        "category": "smoothie",
+        "cents": 347500,
+        "units": 41
+      }
+    ]
+  },
+  "expenses": {
+    "teachers": 999999,
+    "fixed": 313500,
+    "variable": 99999999,
+    "total": 101313498,
+    "teachers_detail": [
+      {
+        "name": "Dani dmim",
+        "cents": 999999
+      }
+    ],
+    "fixed_detail": [
+      {
+        "kind": "fixed",
+        "category": "Gastos fijos",
+        "concept": "Suscripción Fitune",
+        "cents": 130000
+      },
+      {
+        "kind": "fixed",
+        "category": "Gastos fijos",
+        "concept": "Local mvtxdk0q",
+        "cents": 100000
+      },
+      {
+        "kind": "fixed",
+        "category": "Gastos fijos",
+        "concept": "Internet y teléfono",
+        "cents": 53500
+      },
+      {
+        "kind": "fixed",
+        "category": "Gastos fijos",
+        "concept": "Agua mvtxdk0q",
+        "cents": 30000
+      }
+    ],
+    "variable_detail": [
+      {
+        "kind": "variable",
+        "category": "Remodelación del local nuevo y recepción",
+        "concept": "Pago Daniel por la instalación eléctrica del segundo piso y materiales",
+        "cents": 99999999
+      }
+    ]
+  },
+  "result": -97234623,
+  "margin": -2384,
+  "earnedByTeacher": [
+    {
+      "name": "María Fernanda de los Ángeles Soto dmim",
+      "classes": 2,
+      "people": 2,
+      "cents": 100064999
+    },
+    {
+      "name": "Jess mvtxdk0q",
+      "classes": 1,
+      "people": 4,
+      "cents": 355000
+    },
+    {
+      "name": "Dani dmim",
+      "classes": 16,
+      "people": 48,
+      "cents": 290000
+    },
+    {
+      "name": "Sof mvtxdk0q",
+      "classes": 1,
+      "people": 6,
+      "cents": 20000
+    },
+    {
+      "name": "Meli mvtxdk0q",
+      "classes": 1,
+      "people": 3,
+      "cents": 20000
+    },
+    {
+      "name": "Brania mvtxdk0q",
+      "classes": 1,
+      "people": 1,
+      "cents": 0
+    }
+  ],
+  "partnerSavings": [
+    {
+      "name": "Brania mvtxdk0q",
+      "classes": 1,
+      "cents": 20000
+    }
+  ],
+  "groups": [
+    {
+      "grp": "Estudio",
+      "classes": 21,
+      "people": 60,
+      "cents": 385000
+    },
+    {
+      "grp": "Koltin",
+      "classes": 1,
+      "people": 4,
+      "cents": 355000
+    }
+  ],
+  "clients": [
+    {
+      "id": "src-koltin",
+      "name": "Koltin",
+      "rateCents": 150000,
+      "classes": 1,
+      "people": 4,
+      "teacherCents": 355000,
+      "receivedCents": 2926125,
+      "expectedCents": 150000,
+      "marginCents": 2571125
+    }
+  ],
+  "teachersOwedCents": 100919999,
+  "paidFrom": [
+    {
+      "account": "SLOU",
+      "cents": 100313499
+    },
+    {
+      "account": "Cuenta personal de Montse",
+      "cents": 999999
+    }
+  ],
+  "trend": [
+    {
+      "month": "2025-11",
+      "platforms": 0,
+      "other": 0,
+      "counter": 0,
+      "teachers": 0,
+      "fixed": 0,
+      "variable": 0,
+      "income": 0,
+      "expenses": 0,
+      "result": 0
+    },
+    {
+      "month": "2025-12",
+      "platforms": 0,
+      "other": 0,
+      "counter": 0,
+      "teachers": 0,
+      "fixed": 0,
+      "variable": 0,
+      "income": 0,
+      "expenses": 0,
+      "result": 0
+    },
+    {
+      "month": "2026-01",
+      "platforms": 0,
+      "other": 0,
+      "counter": 0,
+      "teachers": 0,
+      "fixed": 0,
+      "variable": 0,
+      "income": 0,
+      "expenses": 0,
+      "result": 0
+    },
+    {
+      "month": "2026-02",
+      "platforms": 0,
+      "other": 0,
+      "counter": 0,
+      "teachers": 0,
+      "fixed": 0,
+      "variable": 0,
+      "income": 0,
+      "expenses": 0,
+      "result": 0
+    },
+    {
+      "month": "2026-03",
+      "platforms": 0,
+      "other": 0,
+      "counter": 0,
+      "teachers": 0,
+      "fixed": 0,
+      "variable": 0,
+      "income": 0,
+      "expenses": 0,
+      "result": 0
+    },
+    {
+      "month": "2026-04",
+      "platforms": 0,
+      "other": 0,
+      "counter": 0,
+      "teachers": 0,
+      "fixed": 0,
+      "variable": 0,
+      "income": 0,
+      "expenses": 0,
+      "result": 0
+    },
+    {
+      "month": "2026-05",
+      "platforms": 0,
+      "other": 0,
+      "counter": 0,
+      "teachers": 0,
+      "fixed": 0,
+      "variable": 0,
+      "income": 0,
+      "expenses": 0,
+      "result": 0
+    },
+    {
+      "month": "2026-06",
+      "platforms": 0,
+      "other": 0,
+      "counter": 0,
+      "teachers": 0,
+      "fixed": 0,
+      "variable": 0,
+      "income": 0,
+      "expenses": 0,
+      "result": 0
+    },
+    {
+      "month": "2026-07",
+      "platforms": 0,
+      "other": 0,
+      "counter": 0,
+      "teachers": 0,
+      "fixed": 0,
+      "variable": 0,
+      "income": 0,
+      "expenses": 0,
+      "result": 0
+    },
+    {
+      "month": "2026-08",
+      "platforms": 0,
+      "other": 0,
+      "counter": 0,
+      "teachers": 0,
+      "fixed": 0,
+      "variable": 0,
+      "income": 0,
+      "expenses": 0,
+      "result": 0
+    },
+    {
+      "month": "2026-09",
+      "platforms": 0,
+      "other": 0,
+      "counter": 0,
+      "teachers": 0,
+      "fixed": 0,
+      "variable": 0,
+      "income": 0,
+      "expenses": 0,
+      "result": 0
+    },
+    {
+      "month": "2026-10",
+      "platforms": 2926125,
+      "other": 0,
+      "counter": 1152750,
+      "teachers": 999999,
+      "fixed": 313500,
+      "variable": 99999999,
+      "income": 4078875,
+      "expenses": 101313498,
+      "result": -97234623
+    }
+  ]
+}

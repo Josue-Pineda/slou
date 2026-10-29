@@ -461,6 +461,11 @@ check("the slot shows as recorded with its head count", after?.classId === rec1.
 check("reception can undo its own class", (await staff("POST", `/staff/classes/${rec1.body.id}/void`)).status === 200 && (await staff("POST", `/staff/classes/${rec1.body.id}/restore`)).status === 200);
 const adminHome = await admin("GET", "/staff/home");
 check("admin home carries the month and pending alerts", adminHome.body?.finance && typeof adminHome.body.finance.result === "number" && Array.isArray(adminHome.body.alerts), adminHome.body?.finance);
+const ins = adminHome.body?.insights;
+check("admin home carries its charts: two weeks of visits, occupancy by hour, income and expense mix, sentences", ins && ins.week?.length === 14 && ins.beds === 6
+  && Array.isArray(ins.occupancy) && ins.occupancy.every((o) => /^\d\d:00$/.test(o.label) && o.avg <= 6) && Array.isArray(ins.incomeMix) && Array.isArray(ins.expenseMix)
+  && Array.isArray(ins.highlights) && typeof ins.winBack?.count === "number", ins);
+check("reception's home has no charts (they carry money)", homeBefore.body?.insights === null, homeBefore.body?.insights);
 const tomorrowIso = new Date(Date.parse(`${todayIso}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 check("a class cannot be recorded ahead of its day", (await staff("POST", "/staff/classes", { teacherId: meli, date: tomorrowIso, time: "09:00", people: 2 })).body?.error === "future_class");
 const tmSlot = (await staff("GET", `/staff/classes/day?date=${tomorrowIso}`)).body?.slots?.find((x) => x.slotId && x.regularTeacherId === meli && x.time === slotTime);
@@ -634,6 +639,7 @@ check("home tells reception there are follow-ups", fu_homeFu && /First Time/.tes
 const fu_sentLog = await staff("POST", "/staff/messages/log", { userId: fu_lucia.userId, templateKey: fu_lucia.templateKey, triggerKey: fu_lucia.triggerKey, text: fu_lucia.text, status: "sent" });
 check("sending records it and it leaves the queue", fu_sentLog.status === 200 && !(await staff("GET", "/staff/messages/queue")).body.items.some((i) => i.triggerKey === fu_lucia.triggerKey));
 const fu_prof = await staff("GET", `/staff/customers/${fu_lucia.userId}/profile`);
+check("the profile carries her contact data, for the app to edit it", fu_prof.body?.phone && fu_prof.body.email && "firstName" in fu_prof.body && "marketingOptIn" in fu_prof.body, fu_prof.body);
 check("client profile: package with classes used, attendance and the message sent", fu_prof.status === 200 && fu_prof.body.packages?.length === 1 && fu_prof.body.packages[0].used === 1 && fu_prof.body.totals?.attended === 1 && fu_prof.body.visits?.[0]?.className === "Morning Pulse" && fu_prof.body.messages?.length === 1, fu_prof.body);
 check("without a staff session the profile is closed", [401, 403].includes((await anon("GET", `/staff/customers/${fu_lucia.userId}/profile`)).status));
 check("the same follow-up cannot be logged twice", (await staff("POST", "/staff/messages/log", { userId: fu_lucia.userId, triggerKey: fu_lucia.triggerKey, text: "x", status: "sent" })).status === 409);

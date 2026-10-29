@@ -62,5 +62,9 @@ save("recovery", await admin("POST", "/staff/recovery", { publicId: search.membe
 save("reports", await admin("GET", "/staff/community/reports"));
 save("payroll-week", await admin("GET", "/admin/finance/payroll"));
 save("payroll-month", await admin("GET", "/admin/finance/teachers"));
+save("finance-summary", await admin("GET", "/admin/finance/summary"));
+save("expenses", await admin("GET", "/admin/finance/expenses"));
+save("income", await admin("GET", "/admin/finance/income"));
+save("catalog", await admin("GET", "/staff/catalog"));
 
 console.log(`saved ${saved.length} fixtures: ${saved.join(", ")}`);

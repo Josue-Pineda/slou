@@ -39,6 +39,18 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(Plural.people(0), "0 personas")
     }
 
+    func testMoneyInputAndCompact() {
+        XCTAssertEqual(MoneyInput.cents("1,250.50"), 125050)
+        XCTAssertEqual(MoneyInput.cents("$400"), 40000)
+        XCTAssertEqual(MoneyInput.cents("abc"), 0)
+        XCTAssertEqual(MoneyInput.text(40000), "400")
+        XCTAssertEqual(MoneyInput.text(125050), "1250.50")
+        XCTAssertEqual(Compact.mxn(4_520_000), "$45.2k")
+        XCTAssertEqual(Compact.mxn(99_900), "$999")
+        XCTAssertEqual(Compact.mxn(25_000_000), "$250k")
+        XCTAssertEqual(Compact.mxn(101_313_498), "$1.0M")
+    }
+
     func testFavoriteWeekday() {
         XCTAssertEqual(StatsGrid.weekdayName(1), "lunes")
         XCTAssertEqual(StatsGrid.weekdayName(7), "domingos")

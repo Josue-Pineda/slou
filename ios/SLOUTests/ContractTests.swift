@@ -72,4 +72,18 @@ final class ContractTests: XCTestCase {
         _ = try decode("payroll-week", as: PayrollWeek.self)
         _ = try decode("payroll-month", as: PayrollMonth.self)
     }
+
+    func testStatsAndEditing() throws {
+        let summary = try decode("finance-summary", as: FinanceSummary.self)
+        XCTAssertEqual(summary.trend.count, 12)
+        _ = try decode("expenses", as: ExpenseOptions.self)
+        _ = try decode("income", as: IncomeOptions.self)
+        let catalog = try decode("catalog", as: ProductList.self)
+        XCTAssertFalse(catalog.products.isEmpty)
+        let home = try decode("staff-home", as: StaffHome.self)
+        XCTAssertNotNil(home.insights, "admins get the home charts")
+        XCTAssertEqual(home.insights?.week.count, 14)
+        let profile = try decode("profile", as: Profile.self)
+        XCTAssertNotNil(profile.phone, "the app edits her contact data from the profile")
+    }
 }

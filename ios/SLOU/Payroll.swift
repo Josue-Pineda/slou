@@ -1,14 +1,16 @@
+import Charts
 import SwiftUI
 
 // Nómina, for admins: the same two views the web has. Semana is the board
 // teachers are paid from (/admin/pagos): each day's classes and why each pays
 // what it pays, the week's total, and one tap to pay at the close of the week
-// with "Deshacer". Mes is the month per teacher (/admin/finanzas/maestras).
+// with "Deshacer". A class's amount and the extras are edited here too, with
+// the web's endpoints. Mes is the month per teacher (/admin/finanzas/maestras).
 
 struct PayrollWeek: Decodable {
     struct Week: Decodable { let start: String; let end: String }
     // kind "extra" is money owed that is not a class; custom is a class paid a specific amount.
-    struct Item: Decodable { let kind: String?; let time: String?; let people: Int?; let cancelled: Bool; let payCents: Int; let custom: Bool?; let note: String?; let client: String?; let recorded: Bool }
+    struct Item: Decodable { let id: String?; let kind: String?; let time: String?; let people: Int?; let cancelled: Bool; let payCents: Int; let custom: Bool?; let note: String?; let client: String?; let recorded: Bool }
     struct Day: Decodable { let date: String; let classes: Int; let cents: Int; let items: [Item] }
     struct Teacher: Decodable, Identifiable {
         let id: String; let name: String; let partner: Bool; let scheme: String; let perClassCents: Int?
@@ -82,7 +84,7 @@ struct PayrollView: View {
 
 // MARK: - Semana
 
-private struct PayrollWeekView: View {
+struct PayrollWeekView: View {
     @Binding var mode: String
     @State private var week: String?
     @State private var board: PayrollWeek?
@@ -92,6 +94,10 @@ private struct PayrollWeekView: View {
     @State private var confirmAll = false
     @State private var other: PayrollWeek.Teacher?
     @State private var done: (text: String, ids: [String])?
+    @State private var editing: ClassEdit?
+    @State private var addingExtra: PayrollWeek.Teacher?
+
+    struct ClassEdit: Identifiable { let teacher: PayrollWeek.Teacher; let item: PayrollWeek.Item; let date: String; var id: String { item.id ?? "" } }
 
     var body: some View {
         List {
@@ -114,6 +120,7 @@ private struct PayrollWeekView: View {
                             MetricTile(label: "Generado", value: Money.mxn(totals.week), note: totals.classes == 1 ? "1 clase" : "\(totals.classes) clases")
                             MetricTile(label: "Pagado", value: Money.mxn(totals.paid))
                         }
+                        if !chartRows.isEmpty { teacherChart }
                         if payable.count > 1 {
                             Button("Pagar a todas · \(Money.mxn(totals.pending))") { confirmAll = true }
                                 .buttonStyle(PrimaryButtonStyle()).disabled(busy)
@@ -168,6 +175,55 @@ private struct PayrollWeekView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .sheet(item: $editing) { e in
+            NavigationStack { ClassPaySheet(edit: e) { await load() } }.presentationDetents([.medium, .large])
+        }
+        .sheet(item: $addingExtra) { t in
+            NavigationStack { ExtraSheet(teacher: t, week: board?.week, today: board?.today ?? PayDate.iso(.now)) { await load() } }.presentationDetents([.medium, .large])
+        }
+    }
+
+    // Each teacher's week: what is paid and what is still owed, biggest first.
+    private var chartRows: [(name: String, kind: String, cents: Int)] {
+        (board?.teachers ?? []).filter { !$0.partner && ($0.weekCents > 0 || $0.due > 0) }
+            .sorted { $0.weekCents + $0.earlierCents > $1.weekCents + $1.earlierCents }
+            .flatMap { t in [(t.name, "Pagado", min(t.paidCents, t.weekCents + t.earlierCents)), (t.name, "Por pagar", t.due)] }
+    }
+    private var teacherChart: some View {
+        Panel {
+            Text("Por maestra").font(.headline)
+            Chart(Array(chartRows.enumerated()), id: \.offset) { _, r in
+                BarMark(x: .value("Pesos", Double(r.cents) / 100), y: .value("Maestra", r.name))
+                    .foregroundStyle(by: .value("Estado", r.kind)).cornerRadius(4)
+            }
+            .chartForegroundStyleScale(["Pagado": Color.ok, "Por pagar": Color.ink])
+            .chartXAxis { AxisMarks { v in AxisGridLine(); AxisValueLabel { if let p = v.as(Double.self) { Text(Compact.mxn(Int(p * 100))) } } } }
+            .chartLegend(position: .bottom, alignment: .leading)
+            .frame(height: CGFloat(chartRows.count / 2) * 34 + 50)
+        }
+    }
+
+    // A recorded class opens its amount; an extra can be voided with a swipe.
+    @ViewBuilder
+    private func itemRow(_ t: PayrollWeek.Teacher, _ k: PayrollWeek.Item, _ d: PayrollWeek.Day, _ b: PayrollWeek) -> some View {
+        let row = HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(k.kind == "extra" ? "Adicional" : k.time.map(Fmt.time) ?? "Sin hora").foregroundStyle(Color.ink)
+                Text(k.recorded ? why(t, k) : d.date >= b.today ? "por dar" : "sin registrar")
+                    .font(.footnote).foregroundStyle(k.recorded ? Color.muted : Color.danger)
+            }
+            if let client = k.client { Text(client).font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.passMid, in: Capsule()) }
+            Spacer()
+            Text(k.recorded ? Money.mxn(k.payCents) : "—").foregroundStyle(Color.ink)
+            if k.recorded && !k.cancelled && k.kind != "extra" && k.id != nil { Image(systemName: "pencil").font(.caption).foregroundStyle(Color.muted) }
+        }
+        if k.kind == "extra", let id = k.id {
+            row.swipeActions { Button("Anular", role: .destructive) { Task { await voidExtra(id) } }.tint(Color.danger) }
+        } else if k.recorded, !k.cancelled, k.id != nil {
+            Button { editing = ClassEdit(teacher: t, item: k, date: d.date) } label: { row.contentShape(Rectangle()) }.buttonStyle(.plain)
+        } else {
+            row
+        }
     }
 
     @ViewBuilder
@@ -175,18 +231,7 @@ private struct PayrollWeekView: View {
         Section {
             ForEach(t.days.filter { !$0.items.isEmpty }, id: \.date) { d in
                 DisclosureGroup {
-                    ForEach(Array(d.items.enumerated()), id: \.offset) { _, k in
-                        HStack(alignment: .firstTextBaseline) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(k.kind == "extra" ? "Adicional" : k.time.map(Fmt.time) ?? "Sin hora").foregroundStyle(Color.ink)
-                                Text(k.recorded ? why(t, k) : d.date >= b.today ? "por dar" : "sin registrar")
-                                    .font(.footnote).foregroundStyle(k.recorded ? Color.muted : Color.danger)
-                            }
-                            if let client = k.client { Text(client).font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.passMid, in: Capsule()) }
-                            Spacer()
-                            Text(k.recorded ? Money.mxn(k.payCents) : "—").foregroundStyle(Color.ink)
-                        }
-                    }
+                    ForEach(Array(d.items.enumerated()), id: \.offset) { _, k in itemRow(t, k, d, b) }
                 } label: {
                     HStack {
                         Text("\(d.date == b.today ? "Hoy · " : "")\(Fmt.weekday(d.date)) \(Fmt.dayNumber(d.date))").foregroundStyle(Color.ink)
@@ -219,6 +264,7 @@ private struct PayrollWeekView: View {
                     .buttonStyle(PrimaryButtonStyle()).listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)).disabled(busy)
                     Button("Otro monto, otro día o de otra cuenta") { other = t }.font(.subheadline)
                 }
+                Button { addingExtra = t } label: { Label("Agregar monto adicional", systemImage: "plus.circle") }.font(.subheadline)
             }
         } header: {
             HStack {
@@ -306,6 +352,13 @@ private struct PayrollWeekView: View {
         catch { self.error = error.localizedDescription }
     }
 
+    private func voidExtra(_ id: String) async {
+        do {
+            try await API.shared.post("/admin/finance/extras/\(id)/void", body: Optional<[String: String]>.none)
+            await load()
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func void(_ p: PayrollWeek.Payment) async {
         do {
             try await API.shared.post("/admin/finance/payments/\(p.id)/void", body: Optional<[String: String]>.none)
@@ -355,6 +408,109 @@ private struct OtherAmountSheet: View {
             }
             .navigationTitle("Pago a \(teacher.name)").navigationBarTitleDisplayMode(.inline)
         }
+    }
+}
+
+// A specific amount for one class ("le pagué $400 por esa clase"), or back to the rate.
+private struct ClassPaySheet: View {
+    let edit: PayrollWeekView.ClassEdit
+    let onSaved: () async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var amount: String
+    @State private var note: String
+    @State private var busy = false
+    @State private var error: String?
+
+    init(edit: PayrollWeekView.ClassEdit, onSaved: @escaping () async -> Void) {
+        self.edit = edit; self.onSaved = onSaved
+        _amount = State(initialValue: MoneyInput.text(edit.item.payCents))
+        _note = State(initialValue: edit.item.note ?? "")
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("$0", text: $amount).keyboardType(.decimalPad).font(.title2)
+                TextField("Motivo (opcional)", text: $note)
+            } header: { Text("Monto de esta clase") } footer: {
+                Text("\(edit.teacher.name) · \(Fmt.weekday(edit.date)) \(Fmt.dayNumber(edit.date))\(edit.item.time.map { " · " + Fmt.time($0) } ?? "")\(edit.item.people.map { " · \($0)/6" } ?? "")")
+            }
+            if edit.item.custom == true && edit.teacher.scheme != "weekly_fixed" {
+                Button("Volver a la tarifa") { Task { await save(nil) } }.disabled(busy)
+            }
+            if let error { Text(error).foregroundStyle(Color.danger) }
+        }
+        .scrollContentBackground(.hidden).background(Color.page)
+        .navigationTitle("Editar clase").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) { Button("Guardar") { Task { await save(MoneyInput.cents(amount)) } }.disabled(busy || amount.trimmed.isEmpty) }
+        }
+    }
+
+    // payCents nil goes back to the tiers or the flat rate.
+    private struct Payload: Encodable { let payCents: Int?; let note: String? }
+
+    private func save(_ cents: Int?) async {
+        guard let id = edit.item.id else { return }
+        busy = true; error = nil
+        defer { busy = false }
+        do {
+            try await API.shared.post("/admin/finance/classes/\(id)/pay", body: Payload(payCents: cents, note: note.trimmed.isEmpty ? nil : note.trimmed))
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            await onSaved()
+            dismiss()
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+// Money owed that is not a class: a bonus, extra work, a difference paid on purpose.
+private struct ExtraSheet: View {
+    let teacher: PayrollWeek.Teacher
+    let week: PayrollWeek.Week?
+    let today: String
+    let onSaved: () async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var amount = ""
+    @State private var concept = ""
+    @State private var date = Date()
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("$0", text: $amount).keyboardType(.decimalPad).font(.title2)
+                TextField("Concepto (p. ej. Bono, limpieza)", text: $concept)
+                DatePicker("Día", selection: $date, in: ...Fmt.day(today), displayedComponents: .date)
+            } header: { Text("Monto adicional") } footer: {
+                Text("Se suma a lo que se le debe a \(teacher.name) en la semana de ese día.")
+            }
+            if let error { Text(error).foregroundStyle(Color.danger) }
+        }
+        .scrollContentBackground(.hidden).background(Color.page)
+        .navigationTitle("Adicional").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Guardar") { Task { await save() } }.disabled(busy || MoneyInput.cents(amount) <= 0 || concept.trimmed.isEmpty)
+            }
+        }
+        // Inside the week being viewed: its last day, up to today.
+        .onAppear { if let w = week { date = Fmt.day(min(w.end, today)) } }
+    }
+
+    private struct Payload: Encodable { let teacherId: String; let date: String; let amountCents: Int; let concept: String }
+
+    private func save() async {
+        busy = true; error = nil
+        defer { busy = false }
+        do {
+            try await API.shared.post("/admin/finance/extras", body: Payload(teacherId: teacher.id, date: PayDate.iso(date), amountCents: MoneyInput.cents(amount), concept: concept.trimmed))
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            await onSaved()
+            dismiss()
+        } catch { self.error = error.localizedDescription }
     }
 }
 

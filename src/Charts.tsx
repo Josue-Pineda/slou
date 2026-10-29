@@ -81,3 +81,47 @@ export function Legend({ series }: { series: Series[] }) {
     </div>
   );
 }
+
+// Slices in the app's palette, darkest first, so the biggest share reads first.
+export const PALETTE = ["var(--ink)", "var(--cup)", "var(--chart-3)", "var(--chart-2)", "var(--ink-soft)", "#cdb8a5", "var(--cup-dark)"];
+
+// A ring with its legend: what each part is worth and its share of the whole.
+export function Donut({ rows, format, ariaLabel, center }: { rows: { label: string; value: number }[]; format: (v: number) => string; ariaLabel: string; center?: string }) {
+  // Past six slices the rest are lumped together so the ring stays legible.
+  const shown = rows.length > 6 ? [...rows.slice(0, 5), { label: "Otros", value: rows.slice(5).reduce((n, r) => n + r.value, 0) }] : rows;
+  const total = shown.reduce((n, r) => n + r.value, 0);
+  const R = 15.915; // a circumference of 100 makes each dash its percentage
+  let acc = 0;
+  return (
+    <div className="donut">
+      <svg viewBox="0 0 42 42" role="img" aria-label={ariaLabel} className="donut-ring">
+        <circle cx="21" cy="21" r={R} fill="none" className="donut-track" strokeWidth="6" />
+        {total > 0
+          ? shown.map((r, i) => {
+              const pct = (r.value / total) * 100;
+              const offset = 25 - acc; // start at twelve o'clock
+              acc += pct;
+              return (
+                <circle key={r.label} cx="21" cy="21" r={R} fill="none" stroke={PALETTE[i % PALETTE.length]} strokeWidth="6" strokeDasharray={`${pct} ${100 - pct}`} strokeDashoffset={offset}>
+                  <title>{`${r.label}: ${format(r.value)}`}</title>
+                </circle>
+              );
+            })
+          : null}
+        {center ? <text x="21" y="22.8" textAnchor="middle" className="donut-center">{center}</text> : null}
+      </svg>
+      <ul className="donut-legend">
+        {shown.map((r, i) => (
+          <li key={r.label}>
+            <i style={{ background: PALETTE[i % PALETTE.length] }} />
+            {/* Label on top, amount and share below: a long name never squeezes a number. */}
+            <span className="donut-text">
+              <span className="donut-label">{r.label}</span>
+              <span className="donut-value">{format(r.value)}<span className="muted">{` ${total ? Math.round((r.value / total) * 100) : 0} %`}</span></span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

@@ -441,3 +441,22 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
   .seg > button, .work :is(button.primary, button.secondary, .chip) { transition: none; }
   .work :is(button.primary, button.secondary, .chip):not(:disabled):active { scale: none; }
 }
+
+/* home: donut charts and the sentences that read them */
+.donut { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; justify-content: center; }
+.donut-ring { width: 128px; height: 128px; flex: none; }
+.donut-track { stroke: var(--card-2); }
+.donut-center { font-family: var(--sans); font-size: 5.4px; font-weight: 700; fill: var(--ink); }
+/* Beside the ring while it has room; below it otherwise. */
+.donut-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; flex: 1 1 170px; min-width: 0; font-size: 14px; }
+.donut-legend li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.donut-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.donut-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.donut-label { overflow-wrap: break-word; }
+.donut-value { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.donut-value .muted { font-weight: 400; }
+.work .highlights { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.work .highlights li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; align-items: start; }
+.work .highlights svg { width: 18px; height: 18px; color: var(--cup); margin-top: 2px; }
+.work .urgent-head { display: flex; align-items: baseline; gap: 10px; }
+.work .chart-note { margin: 0; font-size: 13px; }

@@ -204,7 +204,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
     const low = lowStock as { name: string; stock: number }[];
     if (low.length) alerts.push({ tone: "info", text: `Inventario bajo: ${list(low.map((p) => `${p.name} (${Math.max(0, p.stock)})`))}`, href: "/staff/inventario", action: "Ver" });
 
-    let finance = null;
+    let finance: { month: string; income: number; expenses: number; result: number; owed: number; fixedPending: { name: string; lastCents: number | null }[] } | null = null;
     if (isAdmin) {
       const [money, owed, fixed, deadlines, missing] = res.slice(base.length).map((r) => r.results) as [
         { income: number; expenses: number }[], { name: string; owed: number }[], { name: string; lastCents: number | null }[],
@@ -228,6 +228,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       if (owed.length) alerts.push({ tone: "info", text: `Por pagar a maestras: ${list(owed.map((o) => `${o.name} ${mxn(o.owed)}`), 3)}`, href: "/admin/pagos", action: "Pagar" });
       finance = { month, income: money[0].income, expenses: money[0].expenses, result: money[0].income - money[0].expenses, owed: owed.reduce((n, o) => n + o.owed, 0), fixedPending: fixed };
     }
+    const insights = isAdmin ? await homeInsights(c.env.DB, today, off, finance!) : null;
     const pendingFollowUps = (await followUps(c.env)).length;
     if (pendingFollowUps) alerts.push({ tone: "info", text: `${pendingFollowUps} ${pendingFollowUps === 1 ? "clienta de First Time espera" : "clientas de First Time esperan"} su mensaje de seguimiento`, href: "/staff/mensajes", action: "Escribir" });
 
@@ -237,6 +238,94 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       classes: { scheduled: k.scheduled, recorded: k.recorded ?? 0, overdue: k.overdue ?? 0 },
       alerts,
       finance,
+      insights,
     });
   });
+}
+
+const PLATFORM_LABEL: Record<string, string> = { fitpass: "Fitpass", totalpass: "TotalPass", wellhub: "Wellhub", courtesy: "Cortesía", classpass: "ClassPass", koltin: "Koltin" };
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const pct = (n: number) => `${Math.round(n)}\u00a0%`;
+
+// The charts on the admin home, plus a few sentences that say what they mean,
+// so the web and the app read the same thing.
+async function homeInsights(db: D1Database, today: string, off: string, finance: { month: string; income: number; result: number }) {
+  const month = finance.month;
+  const from14 = addDays(today, -13), from30 = addDays(today, -29);
+  const [incomeMix, salesMonth, expenseMix, teacherPay, days, visitsMix, occupancy, winBack] = (await db.batch([
+    db.prepare(
+      `SELECT s.name AS label, SUM(e.amount_cents) AS cents FROM income_entries e JOIN income_sources s ON s.id = e.source_id
+       WHERE e.voided_at IS NULL AND e.period = ? GROUP BY s.id HAVING cents > 0 ORDER BY cents DESC`,
+    ).bind(month),
+    db.prepare(`SELECT COALESCE(SUM(total_cents), 0) AS cents FROM sales WHERE voided_at IS NULL AND strftime('%Y-%m', created_at, '${off}') = ?`).bind(month),
+    db.prepare(
+      `SELECT CASE WHEN kind = 'fixed' THEN 'Gastos fijos' ELSE COALESCE(NULLIF(category, ''), 'Otros gastos') END AS label, SUM(amount_cents) AS cents
+       FROM expenses WHERE voided_at IS NULL AND period = ? GROUP BY label HAVING cents > 0 ORDER BY cents DESC`,
+    ).bind(month),
+    db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM teacher_payments WHERE voided_at IS NULL AND substr(paid_on, 1, 7) = ?").bind(month),
+    db.prepare("SELECT class_date AS date, COUNT(*) AS visits FROM client_visits WHERE status = 'attended' AND class_date BETWEEN ? AND ? GROUP BY class_date").bind(from14, today),
+    db.prepare(
+      `SELECT COALESCE(platform, 'package') AS via, COUNT(*) AS visits FROM client_visits
+       WHERE status = 'attended' AND substr(class_date, 1, 7) = ? GROUP BY via ORDER BY visits DESC`,
+    ).bind(month),
+    // Beds taken per hour over the last 30 days, from the classes recorded with a head count.
+    db.prepare(
+      `SELECT printf('%02d:00', CAST(class_time AS INTEGER)) AS label, COUNT(*) AS classes, ROUND(AVG(people), 1) AS avg
+       FROM teacher_classes WHERE voided_at IS NULL AND cancelled = 0 AND people IS NOT NULL AND class_time IS NOT NULL
+         AND class_date BETWEEN ? AND ? GROUP BY label ORDER BY label`,
+    ).bind(from30, today),
+    // Came in the 30 days before the last 30, and not since: the ones to invite back.
+    db.prepare(
+      `SELECT TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name FROM users u
+       WHERE u.deleted_at IS NULL
+         AND EXISTS (SELECT 1 FROM client_visits v WHERE v.user_id = u.id AND v.status = 'attended' AND v.class_date BETWEEN ?1 AND ?2)
+         AND NOT EXISTS (SELECT 1 FROM client_visits v WHERE v.user_id = u.id AND v.status IN ('attended', 'booked') AND v.class_date >= ?3)
+         AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.user_id = u.id AND b.status IN ('booked', 'attended') AND b.class_date >= ?3)
+       ORDER BY name`,
+    ).bind(addDays(today, -59), addDays(today, -30), from30),
+  ])).map((r) => r.results) as [
+    { label: string; cents: number }[], { cents: number }[], { label: string; cents: number }[], { cents: number }[],
+    { date: string; visits: number }[], { via: string; visits: number }[], { label: string; classes: number; avg: number }[], { name: string }[],
+  ];
+
+  const income = [...incomeMix];
+  if (salesMonth[0].cents > 0) income.push({ label: "Front Desk", cents: salesMonth[0].cents });
+  income.sort((a, b) => b.cents - a.cents);
+  const expenses = [...expenseMix];
+  if (teacherPay[0].cents > 0) expenses.push({ label: "Maestras", cents: teacherPay[0].cents });
+  expenses.sort((a, b) => b.cents - a.cents);
+
+  const byDay = new Map(days.map((d) => [d.date, d.visits]));
+  const week = Array.from({ length: 14 }, (_, i) => { const date = addDays(from14, i); return { date, visits: byDay.get(date) ?? 0 }; });
+  const thisWeek = week.slice(7).reduce((n, d) => n + d.visits, 0);
+  const lastWeek = week.slice(0, 7).reduce((n, d) => n + d.visits, 0);
+
+  const highlights: string[] = [];
+  if (thisWeek || lastWeek) {
+    const change = lastWeek ? Math.round(((thisWeek - lastWeek) / lastWeek) * 100) : null;
+    highlights.push(`Últimos 7 días: ${thisWeek} ${thisWeek === 1 ? "visita" : "visitas"}${change === null ? "" : change === 0 ? ", igual que la semana anterior" : `, ${pct(Math.abs(change))} ${change > 0 ? "más" : "menos"} que la semana anterior`}.`);
+  }
+  const ranked = occupancy.filter((o) => o.classes >= 2).sort((a, b) => b.avg - a.avg);
+  if (ranked.length) highlights.push(`Horario más lleno: ${ranked[0].label}, con ${ranked[0].avg} de ${STUDIO_BEDS} camas en promedio.`);
+  if (ranked.length > 1) {
+    const low = ranked[ranked.length - 1];
+    if (low.avg < ranked[0].avg) highlights.push(`Horario más vacío: ${low.label}, con ${low.avg} de ${STUDIO_BEDS}.`);
+  }
+  const totalIn = income.reduce((n, r) => n + r.cents, 0);
+  if (income.length && totalIn) highlights.push(`${income[0].label} aporta el ${pct((income[0].cents / totalIn) * 100)} de los ingresos del mes.`);
+  if (finance.income > 0) highlights.push(`Margen del mes: ${pct((finance.result / finance.income) * 100)}.`);
+  if (winBack.length) highlights.push(`${winBack.length} ${winBack.length === 1 ? "clienta vino el mes pasado y no ha vuelto" : "clientas vinieron el mes pasado y no han vuelto"} en 30 días.`);
+
+  return {
+    incomeMix: income,
+    expenseMix: expenses,
+    week,
+    thisWeek,
+    lastWeek,
+    visitsMix: visitsMix.map((v) => ({ label: v.via === "package" ? "Paquete" : PLATFORM_LABEL[v.via] ?? v.via, visits: v.visits })),
+    occupancy,
+    beds: STUDIO_BEDS,
+    winBack: { count: winBack.length, names: winBack.slice(0, 5).map((w) => w.name || "Clienta") },
+    highlights,
+  };
 }

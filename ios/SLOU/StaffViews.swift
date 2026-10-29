@@ -1,9 +1,10 @@
 import SwiftUI
 
 // The app for reception and admins: the counter work, native. Agenda (classes,
-// beds and arrivals), Venta, Clientas, and for admins Resumen and Nómina (paying
-// teachers). Finance, catalog and imports stay on the web, one tap away in the
-// account menu.
+// beds and arrivals) and Venta for everyone; reception also has Clientas. Admins
+// get Resumen, Nómina (paying teachers) and Estadísticas (the month's money) in
+// its place; Clientas stays one tap away from Resumen and from Venta. Imports
+// and the rest of the admin stay on the web, in the account menu.
 
 @MainActor
 final class StaffModel: ObservableObject {
@@ -33,7 +34,11 @@ struct StaffTabs: View {
             AgendaView().tabItem { Label("Agenda", systemImage: "calendar") }.tag("agenda")
             if isAdmin { PayrollView().tabItem { Label("Nómina", systemImage: "banknote") }.tag("nomina") }
             NewSaleView().tabItem { Label("Venta", systemImage: "cart") }.tag("venta")
-            ClientsView().tabItem { Label("Clientas", systemImage: "person.2") }.tag("clientas")
+            if isAdmin {
+                StatsView().tabItem { Label("Estadísticas", systemImage: "chart.pie") }.tag("estadisticas")
+            } else {
+                ClientsView().tabItem { Label("Clientas", systemImage: "person.2") }.tag("clientas")
+            }
         }
         .environmentObject(staff)
         .onAppear {
@@ -208,6 +213,7 @@ struct NewSaleView: View {
     @State private var saleId = UUID().uuidString.lowercased()
     @State private var receipt: String?
     @State private var error: String?
+    @State private var searching = false
 
     private static let sectionName = ["merch": "Tienda", "other": "Otros"]
     private var sections: [(String, [Product])] {
@@ -230,7 +236,7 @@ struct NewSaleView: View {
                         }
                     } else {
                         Text("Venta en Front Desk, sin clienta.").foregroundStyle(Color.muted)
-                        Button("Buscar a la clienta") { staff.tab = "clientas" }
+                        Button("Buscar a la clienta") { searching = true }
                     }
                 }
                 ForEach(sections, id: \.0) { name, products in
@@ -257,6 +263,11 @@ struct NewSaleView: View {
             .scrollContentBackground(.hidden).background(Color.page)
             .navigationTitle("Nueva venta")
             .staffAccountMenu()
+            // Picking her in the search comes back to the sale.
+            .navigationDestination(isPresented: $searching) {
+                ClientSearchList { m in staff.saleMember = m; searching = false }
+                    .navigationTitle("Elegir clienta").navigationBarTitleDisplayMode(.inline)
+            }
             .task { if staff.products.isEmpty { await staff.loadProducts() } }
             .refreshable { await staff.loadProducts() }
         }
@@ -319,17 +330,30 @@ struct ProductLine: View {
 // MARK: - Clientas
 
 struct ClientsView: View {
+    var body: some View {
+        NavigationStack {
+            ClientSearchList()
+                .navigationTitle("Clientas")
+                .staffAccountMenu()
+        }
+    }
+}
+
+/// Search by name, email or phone. With `onPick`, tapping her picks her (Venta);
+/// without it, it opens her profile.
+struct ClientSearchList: View {
+    var onPick: ((Member) -> Void)? = nil
     @State private var query = ""
     @State private var results: [Member] = []
     @State private var searched = false
 
     var body: some View {
-        NavigationStack {
             List(results) { m in
-                NavigationLink { ClientDetail(member: m) } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(m.displayName).font(.headline).foregroundStyle(Color.ink)
-                        Text([m.email, m.phoneLast4.map { "···\($0)" }].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Color.muted)
+                Group {
+                    if let onPick {
+                        Button { onPick(m) } label: { label(m) }
+                    } else {
+                        NavigationLink { ClientDetail(member: m) } label: { label(m) }
                     }
                 }
                 .listRowBackground(Color.surface)
@@ -341,8 +365,6 @@ struct ClientsView: View {
                         .foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(32)
                 }
             }
-            .navigationTitle("Clientas")
-            .staffAccountMenu()
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Nombre, correo o teléfono")
             .task(id: query) {
                 guard query.count >= 2 else { results = []; searched = false; return }
@@ -352,6 +374,12 @@ struct ClientsView: View {
                 results = (try? await API.shared.get("/staff/search?q=\(q)", as: MemberList.self).members) ?? []
                 searched = true
             }
+    }
+
+    private func label(_ m: Member) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(m.displayName).font(.headline).foregroundStyle(Color.ink)
+            Text([m.email, m.phoneLast4.map { "···\($0)" }].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Color.muted)
         }
     }
 }
@@ -363,17 +391,20 @@ struct ClientDetail: View {
     let member: Member
     @State private var profile: Profile?
     @State private var recovery: Recovery?
+    @State private var editing = false
+    @State private var saved: String?
     @State private var error: String?
 
     var body: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(member.displayName).font(.title3.weight(.bold)).foregroundStyle(Color.ink)
+                    Text(saved ?? member.displayName).font(.title3.weight(.bold)).foregroundStyle(Color.ink)
                     Text([member.email, member.phoneLast4.map { "Tel. ···\($0)" }].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Color.muted)
                 }
                 .padding(.vertical, 4)
                 Button("Nueva venta") { staff.sell(to: member) }
+                if profile?.phone != nil { Button("Editar sus datos") { editing = true } }
                 Button("Código para entrar en un celular nuevo") { Task { await makeRecovery() } }
             }
             if let p = profile {
@@ -410,6 +441,11 @@ struct ClientDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .sheet(item: $recovery) { r in RecoverySheet(recovery: r, name: member.displayName).presentationDetents([.medium]) }
+        .sheet(isPresented: $editing) {
+            if let p = profile {
+                NavigationStack { ClientEditSheet(id: member.id, profile: p) { name in saved = name; await load() } }
+            }
+        }
     }
 
     private func load() async {
@@ -440,6 +476,67 @@ struct RecoverySheet: View {
     }
 }
 
+/// Her name, phone, email and marketing consent: the same PATCH the web uses,
+/// so the change is in the database and on the web right away.
+struct ClientEditSheet: View {
+    let id: String
+    let onSaved: (String) async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var firstName: String
+    @State private var lastName: String
+    @State private var phone: String
+    @State private var email: String
+    @State private var optIn: Bool
+    @State private var busy = false
+    @State private var error: String?
+
+    init(id: String, profile: Profile, onSaved: @escaping (String) async -> Void) {
+        self.id = id; self.onSaved = onSaved
+        _firstName = State(initialValue: profile.firstName ?? "")
+        _lastName = State(initialValue: profile.lastName ?? "")
+        _phone = State(initialValue: profile.phone ?? "")
+        _email = State(initialValue: profile.email ?? "")
+        _optIn = State(initialValue: profile.marketingOptIn == 1)
+    }
+
+    var body: some View {
+        Form {
+            Section("Nombre") {
+                TextField("Nombre", text: $firstName).textContentType(.givenName)
+                TextField("Apellido", text: $lastName).textContentType(.familyName)
+            }
+            Section("Contacto") {
+                TextField("Celular (10 dígitos)", text: $phone).keyboardType(.phonePad).textContentType(.telephoneNumber)
+                TextField("Correo", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Toggle("Acepta promociones", isOn: $optIn).tint(Color.ink)
+            }
+            if let error { Text(error).foregroundStyle(Color.danger) }
+        }
+        .scrollContentBackground(.hidden).background(Color.page)
+        .navigationTitle("Editar clienta").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(busy ? "Guardando…" : "Guardar") { Task { await save() } }
+                    .disabled(busy || firstName.trimmed.isEmpty || lastName.trimmed.isEmpty || phone.trimmed.isEmpty || email.trimmed.isEmpty)
+            }
+        }
+    }
+
+    private struct Payload: Encodable { let firstName: String; let lastName: String; let phone: String; let email: String; let marketingOptIn: Bool }
+
+    private func save() async {
+        busy = true; error = nil
+        defer { busy = false }
+        do {
+            try await API.shared.patch("/staff/customers/\(id)", body: Payload(firstName: firstName.trimmed, lastName: lastName.trimmed, phone: phone.trimmed, email: email.trimmed, marketingOptIn: optIn))
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            await onSaved("\(firstName.trimmed) \(lastName.trimmed)")
+            dismiss()
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
 // MARK: - Resumen (admins)
 
 struct SummaryView: View {
@@ -447,6 +544,7 @@ struct SummaryView: View {
     @Environment(\.openURL) private var openURL
     @State private var home: StaffHome?
     @State private var reports = 0
+    @State private var clients = false
     @State private var error: String?
 
     var body: some View {
@@ -454,19 +552,12 @@ struct SummaryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let h = home {
+                        alerts(h)
+                        SectionTitle("Hoy")
                         HStack(spacing: 12) {
                             MetricTile(label: "Ventas de hoy", value: Money.mxn(h.sales.cents), note: h.sales.sales == 1 ? "1 ticket" : "\(h.sales.sales) tickets", dark: true)
                             MetricTile(label: "Clases registradas", value: "\(h.classes.recorded)/\(h.classes.scheduled)",
                                        note: h.classes.recorded < h.classes.scheduled ? "faltan \(h.classes.scheduled - h.classes.recorded)" : "todas al día", index: 1)
-                        }
-                        if !h.alerts.isEmpty {
-                            SectionTitle("Pendientes")
-                            ForEach(h.alerts, id: \.self) { a in AlertCard(alert: a) { route(a.href) } }
-                        } else {
-                            Label("Todo al día: no hay pendientes.", systemImage: "checkmark.circle")
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ok)
-                                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         }
                         if let f = h.finance {
                             SectionTitle("El mes")
@@ -476,10 +567,19 @@ struct SummaryView: View {
                                 MetricTile(label: "Gastos", value: Money.mxn(f.expenses), index: 2)
                                 if f.owed > 0 { MetricTile(label: "Por pagar a maestras", value: Money.mxn(f.owed), warn: true, index: 3) }
                             }
+                            .onTapGesture { staff.tab = "estadisticas" }
                         }
+                        if let i = h.insights { HomeInsightsSection(insights: i) { clients = true } }
                     } else if error == nil {
                         SkeletonList(rows: 3).padding(.horizontal, -16)
                     }
+                    SectionTitle("Atajos")
+                    VStack(spacing: 0) {
+                        NavigationLink { ClientSearchList().navigationTitle("Clientas") } label: { RowLabel(text: "Clientas", icon: "person.2") }
+                        Divider().padding(.leading, 52)
+                        NavigationLink { ProductsAdminView() } label: { RowLabel(text: "Productos y precios", icon: "tag") }
+                    }
+                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     SectionTitle("Comunidad")
                     VStack(spacing: 0) {
                         NavigationLink { CommunityView(staff: true) } label: { RowLabel(text: "Publicaciones", icon: "bubble.left.and.bubble.right") }
@@ -500,8 +600,22 @@ struct SummaryView: View {
             .background(Color.page)
             .navigationTitle("Resumen")
             .staffAccountMenu()
+            .navigationDestination(isPresented: $clients) { ClientSearchList().navigationTitle("Clientas") }
             .refreshable { await load() }
             .task { await load() }
+        }
+    }
+
+    // What needs doing goes first: the urgent actions, then the numbers.
+    @ViewBuilder private func alerts(_ h: StaffHome) -> some View {
+        if !h.alerts.isEmpty {
+            SectionTitle("Acciones urgentes · \(h.alerts.count)")
+            ForEach(Array(h.alerts.enumerated()), id: \.offset) { i, a in AlertCard(alert: a) { route(a.href) }.riseIn(i) }
+        } else {
+            Label("Todo al día: no hay pendientes.", systemImage: "checkmark.circle")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ok)
+                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
     }
 
@@ -516,7 +630,7 @@ struct SummaryView: View {
         guard let href else { return }
         if href.hasPrefix("/staff/clases") { staff.tab = "agenda" }
         else if href == "/staff" { staff.tab = "venta" }
-        else if href.contains("clientas") { staff.tab = "clientas" }
+        else if href.contains("clientas") { clients = true }
         else if let url = URL(string: href, relativeTo: APIConfig.base) { openURL(url.absoluteURL) }
     }
 }

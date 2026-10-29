@@ -1,0 +1,74 @@
+{
+  "month": "2026-10",
+  "sources": [
+    {
+      "id": "src-fitpass",
+      "name": "Fitpass",
+      "kind": "platform",
+      "visitRateCents": 8000,
+      "classRateCents": null,
+      "active": 1,
+      "classes": null
+    },
+    {
+      "id": "src-fitune",
+      "name": "Fitune",
+      "kind": "platform",
+      "visitRateCents": null,
+      "classRateCents": null,
+      "active": 1,
+      "classes": null
+    },
+    {
+      "id": "src-koltin",
+      "name": "Koltin",
+      "kind": "platform",
+      "visitRateCents": null,
+      "classRateCents": 150000,
+      "active": 1,
+      "classes": 1
+    },
+    {
+      "id": "src-totalpass",
+      "name": "TotalPass",
+      "kind": "platform",
+      "visitRateCents": null,
+      "classRateCents": null,
+      "active": 1,
+      "classes": null
+    },
+    {
+      "id": "src-wellhub",
+      "name": "Wellhub",
+      "kind": "platform",
+      "visitRateCents": null,
+      "classRateCents": null,
+      "active": 1,
+      "classes": null
+    },
+    {
+      "id": "src-private",
+      "name": "Clase privada",
+      "kind": "other",
+      "visitRateCents": null,
+      "classRateCents": null,
+      "active": 1,
+      "classes": null
+    }
+  ],
+  "entries": [
+    {
+      "id": "261a0acf-f18d-45ea-87b5-fb7026e939bb",
+      "sourceId": "src-koltin",
+      "source": "Koltin",
+      "kind": "platform",
+      "period": "2026-10",
+      "receivedOn": "2026-11-03",
+      "amountCents": 2926125,
+      "visits": null,
+      "note": "Factura SLOU-Prueba",
+      "voidedAt": null
+    }
+  ],
+  "previous": []
+}
