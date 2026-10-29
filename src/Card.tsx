@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type User } from "./api";
 import { BookTab, MyClassesTab, ScheduleLoading, useSchedule } from "./Book";
+import { BuyPanel } from "./Buy";
 
 // The customer's account on the web: book and see her classes. The website
 // (/sitio) and the iOS app are where customers start; "/" is the studio's door.
@@ -30,6 +31,7 @@ export default function CardPage({ user, onLogout }: { user: User; onLogout: () 
         ))}
       </nav>
       {sched.data ? (tab === "book" ? <BookTab s={sched.data} reload={sched.load} /> : <MyClassesTab s={sched.data} reload={sched.load} />) : sched.error ? <p className="error">{sched.error}</p> : <ScheduleLoading />}
+      <BuyPanel onBought={sched.load} />
       <nav className="links">
         <a href="/sitio">Sitio de SLOU</a>
         <button className="link" onClick={onLogout}>Salir</button>

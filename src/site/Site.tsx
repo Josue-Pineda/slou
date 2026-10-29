@@ -4,12 +4,13 @@ import { Logo } from "../Logo";
 import { ABOUT, CLASSES, CLUB, FACTS, LINKS, SECTION_TITLE } from "./content";
 import "./site.css";
 import { clock } from "../time";
+import { startCheckout, useCheckoutReturn } from "../Buy";
 
 // The public website, replacing the storefront Fitune hosts at sloustudio.com.mx.
 // Three pages under /sitio: Inicio, Horario and Comprar. It reads the app's own
 // catalog and timetable, so it never needs a second place to update prices.
 
-interface Pack { id: string; name: string; priceCents: number; credits: number | null; days: number | null; description: string | null; section: "new" | "more" | "club"; buyUrl: string }
+interface Pack { id: string; name: string; priceCents: number; credits: number | null; days: number | null; description: string | null; section: "new" | "more" | "club"; buyUrl: string; checkout?: boolean }
 interface SiteData { beds?: number; packages: Pack[]; booking: { inApp: boolean; url: string } }
 interface Klass { date: string; time: string; name: string; teacher: string; free: number }
 
@@ -114,7 +115,7 @@ function HomePage({ site }: { site: SiteData | null }) {
                   <p>{c.text}</p>
                   <div className="site-card-foot">
                     {pack ? <strong className="site-price">{mxn(pack.priceCents)}</strong> : <span />}
-                    <a className="site-btn small" href={pack?.buyUrl ?? `${SITE_BASE}/comprar`} {...(pack ? { target: "_blank", rel: "noopener" } : {})}>Comprar</a>
+                    <a className="site-btn small" href={pack && !pack.checkout ? pack.buyUrl : `${SITE_BASE}/comprar`} {...(pack && !pack.checkout ? { target: "_blank", rel: "noopener" } : {})}>Comprar</a>
                   </div>
                 </div>
               </article>
@@ -200,11 +201,23 @@ function Schedule({ site }: { site: SiteData | null }) {
 
 function Buy({ site }: { site: SiteData | null }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const back = useCheckoutReturn();
+  // Paid here (Stripe Checkout) when the package is sold online; otherwise Fitune.
+  const buy = async (id: string) => {
+    setBusy(id); setMsg(null);
+    const err = await startCheckout(id, "site");
+    if (err) { setMsg(err); setBusy(null); }
+  };
   if (!site) return <section className="site-section"><p className="site-muted">Cargando…</p></section>;
   return (
     <section className="site-section">
       <p className="site-kicker">Comprar</p>
       <h2>Paquetes y membresías</h2>
+      {back === "ok" ? <p className="site-notice" role="status">¡Gracias! Tu pago se recibió. Tu paquete ya está en tu cuenta: <a href="/cuenta">reserva tu clase</a>.</p> : null}
+      {back === "cancelada" ? <p className="site-notice" role="status">No se hizo ningún cargo. Puedes intentarlo cuando quieras.</p> : null}
+      {msg ? <p className="site-notice" role="alert">{msg}</p> : null}
       {(Object.keys(SECTION_TITLE) as (keyof typeof SECTION_TITLE)[]).map((s) => {
         const list = site.packages.filter((p) => p.section === s);
         if (!list.length) return null;
@@ -223,7 +236,9 @@ function Buy({ site }: { site: SiteData | null }) {
                 ) : null}
                 <div className="site-pack-foot">
                   <strong className="site-price">{mxn(p.priceCents)}</strong>
-                  <a className="site-btn small" href={p.buyUrl} target="_blank" rel="noopener">Comprar</a>
+                  {p.checkout
+                    ? <button className="site-btn small" disabled={busy !== null} onClick={() => buy(p.id)}>{busy === p.id ? "Abriendo…" : "Comprar"}</button>
+                    : <a className="site-btn small" href={p.buyUrl} target="_blank" rel="noopener">Comprar</a>}
                 </div>
               </article>
             ))}

@@ -22,6 +22,7 @@ import { registerCommunityRoutes } from "./community";
 import { registerMyStatsRoutes } from "./mystats";
 import { registerMessageRoutes } from "./messages";
 import { registerInsightRoutes } from "./insights";
+import { registerStripeRoutes, stripeOn } from "./stripe";
 import { cardState, isEventId, MAX_ADJUST, STAMPS_PER_REWARD, STUDIO_BEDS } from "./rules";
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -65,6 +66,8 @@ app.get("/config", (c) =>
     appSignup: c.env.APPATTEST_APP_ID ? "attest" : c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? "closed" : "open",
     // The doors "Entrar" shows: email code, phone code (whatsapp/sms), Google, Apple.
     login: loginOptions(c),
+    // Packages paid here with Stripe Checkout; off = "Comprar" goes to Fitune.
+    onlineSales: stripeOn(c.env),
   }),
 );
 
@@ -363,6 +366,7 @@ registerCommunityRoutes(app);
 registerMyStatsRoutes(app);
 registerMessageRoutes(app);
 registerInsightRoutes(app);
+registerStripeRoutes(app);
 
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 app.onError((err, c) => {

@@ -46,6 +46,11 @@ export interface Env {
   APPLE_WEB_CLIENT_ID?: string;
   // Live bookings from Fitune: the bearer token the studio's Chrome extension sends (secret).
   FITUNE_SYNC_TOKEN?: string;
+  // Online package sales (Stripe Checkout). Both secrets on = "Comprar" pays here;
+  // either missing = it keeps going to Fitune. STRIPE_API_BASE only for the local smoke test.
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  STRIPE_API_BASE?: string;
 }
 
 export type Role = "customer" | "staff" | "admin";

@@ -16,7 +16,7 @@ interface SaleRow {
   id: string;
   customer_id: string | null;
   staff_id: string;
-  payment_method: "card" | "cash" | "free";
+  payment_method: "card" | "cash" | "free" | "stripe"; // stripe: bought online, staff_id = the customer
   total_cents: number;
   created_at: string;
   voided_at: string | null;
@@ -43,7 +43,7 @@ export const saleView = (s: SaleRow) => ({
   id: s.id,
   customerId: s.customer_id,
   customerName: s.customer_name || null,
-  staffName: s.staff_name,
+  staffName: s.payment_method === "stripe" ? "En línea" : s.staff_name,
   paymentMethod: s.payment_method,
   totalCents: s.total_cents,
   createdAt: s.created_at,
@@ -203,6 +203,8 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
         cashCents: sum("cash"),
         cardCents: sum("card"),
         totalCents: sum("cash") + sum("card"),
+        // Paid online with Stripe: it reaches the bank on its own, not the cash drawer.
+        onlineCents: sum("stripe"),
         salesCount: live.length,
         voidedCount: sales.length - live.length,
         smoothies: units("smoothie"),
@@ -216,11 +218,13 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
     const user = c.get("user");
     const { reason } = await c.req.json<{ reason?: string }>();
     if (!reason?.trim()) return c.json({ error: "note_required" }, 400);
-    const sale = await c.env.DB.prepare("SELECT id, customer_id, staff_id, created_at, voided_at FROM sales WHERE id = ?")
+    const sale = await c.env.DB.prepare("SELECT id, customer_id, staff_id, payment_method, created_at, voided_at FROM sales WHERE id = ?")
       .bind(c.req.param("id"))
-      .first<{ id: string; customer_id: string | null; staff_id: string; created_at: string; voided_at: string | null }>();
+      .first<{ id: string; customer_id: string | null; staff_id: string; payment_method: string; created_at: string; voided_at: string | null }>();
     if (!sale) return c.json({ error: "sale_not_found" }, 404);
     if (sale.voided_at) return c.json({ error: "already_voided" }, 409);
+    // Money paid online goes back through Stripe: /admin/sales/:id/refund.
+    if (sale.payment_method === "stripe") return c.json({ error: "online_sale_refund" }, 409);
     if (user.role !== "admin") {
       const fresh = Date.now() - Date.parse(sale.created_at) < STAFF_VOID_MINUTES * 60_000;
       if (sale.staff_id !== user.id || !fresh) return c.json({ error: "void_needs_admin" }, 403);
@@ -290,6 +294,7 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
     let payment = sale.payment_method;
     if (b.paymentMethod !== undefined && b.paymentMethod !== payment) {
       if (sale.payment_method === "free") return c.json({ error: "free_sale_payment" }, 400);
+      if (sale.payment_method === "stripe") return c.json({ error: "online_sale_payment" }, 400);
       if (b.paymentMethod !== "card" && b.paymentMethod !== "cash") return c.json({ error: "payment_required" }, 400);
       payment = b.paymentMethod;
     }

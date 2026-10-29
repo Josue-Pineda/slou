@@ -91,7 +91,8 @@ export const sameOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
   // Google's redirect sign-in posts from accounts.google.com; it carries its own
   // double-submit CSRF token instead (checked in the route).
   // The Fitune extension posts from chrome-extension://; it uses a bearer token, never cookies.
-  if (c.req.method !== "GET" && c.req.method !== "HEAD" && !c.req.path.endsWith("/auth/google/redirect") && !c.req.path.endsWith("/fitune/live")) {
+  // Stripe's webhook carries no Origin; its signature is checked in the route.
+  if (c.req.method !== "GET" && c.req.method !== "HEAD" && !c.req.path.endsWith("/auth/google/redirect") && !c.req.path.endsWith("/fitune/live") && !c.req.path.endsWith("/stripe/webhook")) {
     const origin = c.req.header("Origin");
     if (!origin || origin !== new URL(c.req.url).origin) return c.json({ error: "bad_origin" }, 403);
   }

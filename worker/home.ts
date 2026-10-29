@@ -229,6 +229,17 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       finance = { month, income: money[0].income, expenses: money[0].expenses, result: money[0].income - money[0].expenses, owed: owed.reduce((n, o) => n + o.owed, 0), fixedPending: fixed };
     }
     const insights = isAdmin ? await homeInsights(c.env.DB, today, off, finance!) : null;
+    // Packages clients bought online today, and OXXO / SPEI payments still on their way.
+    const online = await db.prepare(
+      `SELECT (SELECT COUNT(*) FROM sales WHERE payment_method = 'stripe' AND voided_at IS NULL AND date(created_at, '${off}') = ?) AS today,
+              (SELECT COALESCE(SUM(total_cents), 0) FROM sales WHERE payment_method = 'stripe' AND voided_at IS NULL AND date(created_at, '${off}') = ?) AS cents,
+              (SELECT COUNT(*) FROM online_orders WHERE status = 'pending') AS pending`,
+    ).bind(today, today).first<{ today: number; cents: number; pending: number }>();
+    if (online?.today) {
+      const pesos = (online.cents / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
+      alerts.push({ tone: "info", text: `${online.today} ${online.today === 1 ? "compra en línea hoy" : "compras en línea hoy"} · ${pesos}`, href: "/staff/hoy", action: "Ver" });
+    }
+    if (online?.pending) alerts.push({ tone: "info", text: `${online.pending} ${online.pending === 1 ? "pago en línea espera" : "pagos en línea esperan"} confirmación de OXXO o SPEI`, href: "/staff/hoy", action: "Ver" });
     const pendingFollowUps = (await followUps(c.env)).length;
     if (pendingFollowUps) alerts.push({ tone: "info", text: `${pendingFollowUps} ${pendingFollowUps === 1 ? "clienta de First Time espera" : "clientas de First Time esperan"} su mensaje de seguimiento`, href: "/staff/mensajes", action: "Escribir" });
 

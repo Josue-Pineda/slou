@@ -175,6 +175,7 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
       db.prepare(`SELECT COUNT(*) AS sales, COALESCE(SUM(total_cents), 0) AS revenue,
                          COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_cents END), 0) AS cash,
                          COALESCE(SUM(CASE WHEN payment_method = 'card' THEN total_cents END), 0) AS card,
+                         COALESCE(SUM(CASE WHEN payment_method = 'stripe' THEN total_cents END), 0) AS online,
                          COALESCE(SUM(CASE WHEN customer_id IS NOT NULL THEN 1 END), 0) AS withCard
                   FROM sales s WHERE ${live}`),
       db.prepare(`SELECT COALESCE(SUM(CASE WHEN i.category = 'smoothie' AND i.is_reward = 0 THEN i.qty END), 0) AS smoothies,
@@ -228,6 +229,7 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
         revenueCents: k.revenue,
         cashCents: k.cash,
         cardCents: k.card,
+        onlineCents: k.online,
         salesWithCardPct: k.sales ? Math.round((k.withCard / k.sales) * 100) : 0,
         smoothies: it.smoothies,
         rewardsRedeemed: it.rewards,

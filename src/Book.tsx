@@ -19,7 +19,7 @@ const ampm = (t: string) => clock(t);
 const hoursTo = (d: string, t: string) => (new Date(`${d}T${t}:00`).getTime() - Date.now()) / 3_600_000;
 
 const MSG: Record<string, string> = {
-  no_credits: "No tienes clases disponibles para ese día. Compra un paquete en recepción.",
+  no_credits: "No tienes clases disponibles para ese día. Compra un paquete abajo o en recepción.",
   class_full: "La clase se llenó. Puedes unirte a la lista de espera.",
   bed_taken: "Alguien acaba de tomar esa cama. Elige otra.",
   weekly_limit: "Llegaste al límite de clases de esta semana.",
@@ -87,7 +87,7 @@ export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
 
   return (
     <section className="book" aria-label="Reservar">
-      <p className="credits-line">{s.packages.length ? <>Te {credits === 1 ? "queda" : "quedan"} <strong>{credits == null ? "clases ilimitadas" : `${credits} ${credits === 1 ? "clase" : "clases"}`}</strong> · {s.packages[0].name}</> : <>No tienes clases disponibles. Compra un paquete en recepción.</>}</p>
+      <p className="credits-line">{s.packages.length ? <>Te {credits === 1 ? "queda" : "quedan"} <strong>{credits == null ? "clases ilimitadas" : `${credits} ${credits === 1 ? "clase" : "clases"}`}</strong> · {s.packages[0].name}</> : <>No tienes clases disponibles. Compra un paquete abajo o en recepción.</>}</p>
       <div className="day-strip" role="tablist" aria-label="Día">
         {days.map((d) => { const l = dayLabel(d); return (
           <button key={d} role="tab" aria-selected={d === day} className={d === day ? "day on" : "day"} onClick={() => setDay(d)}><span>{l.wd}</span><strong>{l.n}</strong></button>

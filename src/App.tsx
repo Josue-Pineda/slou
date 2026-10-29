@@ -18,6 +18,7 @@ import Reports from "./Reports";
 import Team from "./Team";
 import { ToastProvider, setSignedIn } from "./ui";
 import Privacy from "./Privacy";
+import PurchaseDone from "./PurchaseDone";
 import StaffHome from "./StaffHome";
 import PayrollPage from "./Payroll";
 import SchedulePage from "./ScheduleBoard";
@@ -51,6 +52,7 @@ export default function App() {
   }, [refresh]);
 
   if (path === "/privacidad") return <Privacy />;
+  if (path === "/compra") return <PurchaseDone />;
   if (path === "/recuperar") return <Recover />;
   if (!config || me === undefined) return <main className="center muted">Cargando…</main>;
 

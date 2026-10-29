@@ -37,6 +37,8 @@ export interface Config {
   beds?: number;
   turnstileSiteKey: string | null;
   // The sign-in doors that are on (worker/login.ts loginOptions).
+  // Packages paid in the app with Stripe Checkout (worker/stripe.ts).
+  onlineSales?: boolean;
   login?: { email: boolean; phone: "whatsapp" | "sms" | "dev" | null; google: boolean; apple: boolean; appleWebClientId: string | null };
 }
 
@@ -58,6 +60,7 @@ export interface Product {
   description?: string | null;
   siteSection?: "new" | "more" | "club" | null;
   buyUrl?: string | null;
+  sellOnline?: boolean;
 }
 
 export interface SaleItem {
@@ -73,7 +76,7 @@ export interface Sale {
   customerId: string | null;
   customerName: string | null;
   staffName: string;
-  paymentMethod: "card" | "cash" | "free";
+  paymentMethod: "card" | "cash" | "free" | "stripe";
   totalCents: number;
   createdAt: string;
   voidedAt: string | null;
@@ -88,7 +91,7 @@ export interface History {
 }
 
 export const CATEGORY_LABEL: Record<Category, string> = { smoothie: "Smoothies", merch: "Ropa y artículos", other: "Otros" };
-export const PAYMENT_LABEL = { card: "Tarjeta", cash: "Efectivo", free: "Gratis" } as const;
+export const PAYMENT_LABEL = { card: "Tarjeta", cash: "Efectivo", free: "Gratis", stripe: "En línea" } as const;
 
 // Whole pesos without decimals; with centavos always two digits ($22,480.80, never $22,480.8).
 const wholeFmt = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });

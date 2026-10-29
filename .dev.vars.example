@@ -6,3 +6,10 @@ ADMIN_EMAILS=admin@slou.test
 
 # Live bookings from Fitune (Chrome extension). Production uses a secret.
 FITUNE_SYNC_TOKEN=dev-fitune-token
+
+# Online package sales (Stripe Checkout). Local only: the smoke test runs a fake
+# Stripe API on this port and signs its webhooks with this secret. Production uses
+# real secrets (wrangler secret put STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET).
+STRIPE_SECRET_KEY=sk_test_local
+STRIPE_WEBHOOK_SECRET=whsec_local_smoke
+STRIPE_API_BASE=http://127.0.0.1:12111

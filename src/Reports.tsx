@@ -15,7 +15,7 @@ interface Report {
 // The admin-only half of the screen: the loyalty card, payment method, hours and
 // sign-ups (GET /admin/dashboard). Reception sees the sales report alone.
 interface Dash {
-  kpis: { customers: number; newCustomers: number; optIn: number; sales: number; revenueCents: number; cashCents: number; cardCents: number; salesWithCardPct: number; smoothies: number; rewardsRedeemed: number; rewardsPending: number };
+  kpis: { customers: number; newCustomers: number; optIn: number; sales: number; revenueCents: number; cashCents: number; cardCents: number; onlineCents?: number; salesWithCardPct: number; smoothies: number; rewardsRedeemed: number; rewardsPending: number };
   byDay: { day: string; smoothies: number; merch: number; drinks: number }[];
   byHour: { hour: number; qty: number }[];
   signupsByWeek: { week: string; n: number }[];
@@ -64,6 +64,9 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
   const series = scope === "all" ? SERIES.filter((s) => s.key !== "smoothie" || hadSmoothies) : SERIES.filter((s) => s.key === scope);
   const dk = d?.kpis;
   const cashPct = dk && dk.revenueCents ? Math.round((dk.cashCents / dk.revenueCents) * 100) : 0;
+  // Paid online with Stripe (packages bought in the app or the website).
+  const onlinePct = dk && dk.revenueCents ? Math.round(((dk.onlineCents ?? 0) / dk.revenueCents) * 100) : 0;
+  const cardPct = Math.max(0, 100 - cashPct - onlinePct);
   const every = days <= 7 ? 1 : days <= 30 ? 5 : 15;
   // Pieces per day come from the dashboard (admin); reception sees pesos only.
   const byPieces = unit === "pzas" && d;
@@ -144,13 +147,15 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
                       <h2>Forma de pago</h2>
                       {dk.revenueCents ? (
                         <>
-                          <div className="split" role="img" aria-label={`Efectivo ${cashPct}%, tarjeta ${100 - cashPct}%`}>
+                          <div className="split" role="img" aria-label={`Efectivo ${cashPct}%, tarjeta ${cardPct}%${onlinePct ? `, en línea ${onlinePct}%` : ""}`}>
                             <span style={{ width: `${cashPct}%` }} className="split-cash" />
-                            <span style={{ width: `${100 - cashPct}%` }} className="split-card" />
+                            <span style={{ width: `${cardPct}%` }} className="split-card" />
+                            {onlinePct ? <span style={{ width: `${onlinePct}%` }} className="split-online" /> : null}
                           </div>
                           <div className="split-legend">
                             <span><i className="split-cash" />Efectivo {mxn(dk.cashCents)}</span>
                             <span><i className="split-card" />Tarjeta {mxn(dk.cardCents)}</span>
+                            {dk.onlineCents ? <span><i className="split-online" />En línea {mxn(dk.onlineCents)}</span> : null}
                           </div>
                         </>
                       ) : <p className="muted">Sin ventas todavía.</p>}

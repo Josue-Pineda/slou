@@ -1,5 +1,8 @@
 // End-to-end check of the business rules against a running local server.
 // Usage: npm run dev (in another terminal), then npm run smoke [baseUrl]
+import { createServer } from "node:http";
+import { createHmac } from "node:crypto";
+
 const BASE = process.argv[2] ?? "http://localhost:5173";
 const run = Date.now().toString(36);
 let failures = 0;
@@ -1185,6 +1188,140 @@ await faceId("POST", "/auth/device/forget", { deviceId: `${deviceId}-2` });
 check("switching Face ID off forgets that device", (await client()("POST", "/auth/device", { token: dev3.body?.token })).status === 401);
 await faceId("POST", "/auth/logout", { deviceId });
 check("signing out on the device revokes its token", (await client()("POST", "/auth/device", { token: dev2.body.token })).status === 401);
+
+// ---------- online purchases (Stripe Checkout against a local fake API) ----------
+// .dev.vars points STRIPE_API_BASE here and signs webhooks with WHSEC (see .dev.vars.example).
+const STRIPE_PORT = 12111, WHSEC = "whsec_local_smoke";
+const stripeCalls = [];
+let stripeN = 0;
+const stripeMock = createServer((req, res) => {
+  let raw = "";
+  req.on("data", (d) => (raw += d));
+  req.on("end", () => {
+    const form = Object.fromEntries(new URLSearchParams(raw));
+    stripeCalls.push({ method: req.method, url: req.url, form, auth: req.headers.authorization, idem: req.headers["idempotency-key"] });
+    const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
+    if (req.method === "POST" && req.url === "/v1/checkout/sessions") {
+      const sid = `cs_test_${run}_${++stripeN}`;
+      return send(200, { id: sid, url: `https://checkout.stripe.test/${sid}` });
+    }
+    if (req.method === "POST" && /^\/v1\/checkout\/sessions\/[^/]+\/expire$/.test(req.url)) return send(200, { status: "expired" });
+    if (req.method === "GET" && req.url.startsWith("/v1/payment_intents/")) {
+      return send(200, { latest_charge: { balance_transaction: { fee: 6612, fee_details: [{ type: "stripe_fee", amount: 5700 }, { type: "tax", amount: 912 }] } } });
+    }
+    if (req.method === "POST" && req.url === "/v1/refunds") return send(200, { id: `re_${run}_${stripeN}`, status: "succeeded" });
+    send(404, { error: { message: "not mocked" } });
+  });
+});
+await new Promise((r) => stripeMock.listen(STRIPE_PORT, "127.0.0.1", r));
+const stSign = (payload, t = Math.floor(Date.now() / 1000), secret = WHSEC) => `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${payload}`).digest("hex")}`;
+const stHook = (event, sig) => anon("POST", "/stripe/webhook", event, { "Stripe-Signature": sig ?? stSign(JSON.stringify(event)) });
+const stSession = (sid, amount, extra = {}) => ({ id: `evt_${sid}_${Math.random()}`, type: "checkout.session.completed", data: { object: { id: sid, object: "checkout.session", amount_total: amount, payment_status: "paid", payment_intent: `pi_${sid}`, ...extra } } });
+const lastSession = () => stripeCalls.filter((x) => x.url === "/v1/checkout/sessions").at(-1);
+const sidOf = (url) => url?.split("/").pop();
+
+check("stripe: config says online sales are on", (await anon("GET", "/config")).body?.onlineSales === true);
+const stPack = (await admin("POST", "/staff/catalog", { name: `En línea 5 ${run}`, category: "other", priceCents: 150000, package: { credits: 5, days: 30 } })).body?.product;
+const stFt = (await admin("POST", "/staff/catalog", { name: `SLOU First Time ${run}`, category: "other", priceCents: 25000, package: { credits: 2, days: 14 } })).body?.product;
+const stBuyer = client();
+const stReg = await register(stBuyer, { firstName: "Compra", lastName: `S${run}`, phone: `57${phoneSeed}1`, email: `compra-${run}@slou.test` });
+const stMe = stReg.body?.user;
+check("stripe: nothing is sold online until the admin marks it", !(await stBuyer("GET", "/me/packages/for-sale")).body?.packages?.some((p) => p.id === stPack.id));
+check("stripe: reception cannot mark a package for sale online", (await staff("PATCH", `/staff/catalog/${stPack.id}`, { sellOnline: true })).status === 403);
+check("stripe: only packages can be sold online", (await admin("PATCH", `/staff/catalog/${verde.id}`, { sellOnline: true })).body?.error === "online_needs_package");
+const stMark = await admin("PATCH", `/staff/catalog/${stPack.id}`, { sellOnline: true, siteSection: "more" });
+await admin("PATCH", `/staff/catalog/${stFt.id}`, { sellOnline: true });
+check("stripe: the admin marks a package \"Se vende en línea\"", stMark.body?.product?.sellOnline === true, stMark.body);
+const stFor = await stBuyer("GET", "/me/packages/for-sale");
+check("stripe: she sees both packages for sale, with their terms", stFor.body?.enabled === true && stFor.body.packages.some((p) => p.id === stPack.id && p.priceCents === 150000 && p.credits === 5 && p.days === 30) && stFor.body.packages.some((p) => p.id === stFt.id && p.firstTime), stFor.body);
+check("stripe: the website pays it here instead of Fitune", (await anon("GET", "/site")).body?.packages?.find((p) => p.id === stPack.id)?.checkout === true);
+check("stripe: checkout needs a session", (await anon("POST", "/me/checkout", { productId: stPack.id })).status === 401);
+check("stripe: a package not sold online cannot be bought", (await stBuyer("POST", "/me/checkout", { productId: pk.body.product.id })).body?.error === "product_not_for_sale");
+
+const stCo = await stBuyer("POST", "/me/checkout", { productId: stPack.id, priceCents: 100 });
+const stCall = lastSession();
+check("stripe: checkout opens a session priced from D1, not from the client", stCo.status === 200 && stCo.body.url?.startsWith("https://checkout.stripe.test/") && stCall?.form["line_items[0][price_data][unit_amount]"] === "150000" && stCall.form["line_items[0][price_data][currency]"] === "mxn" && stCall.form["metadata[userId]"] === stMe.id && stCall.auth === "Bearer sk_test_local", [stCo.body, stCall?.form]);
+check("stripe: it comes back to her account", stCall?.form.success_url?.endsWith("/cuenta?compra=ok") && stCall.form.cancel_url?.endsWith("/cuenta?compra=cancelada") && stCall.form.customer_email === `compra-${run}@slou.test`, stCall?.form);
+const stCoApp = await stBuyer("POST", "/me/checkout", { productId: stPack.id, from: "app" });
+check("stripe: from the app it comes back to /compra", stCoApp.status === 200 && lastSession()?.form.success_url?.endsWith("/compra?compra=ok"), lastSession()?.form);
+const stSid = sidOf(stCo.body?.url);
+
+const stEvent = stSession(stSid, 150000);
+check("stripe: a webhook without a valid signature is refused", (await stHook(stEvent, stSign(JSON.stringify(stEvent), undefined, "whsec_wrong"))).status === 400 && (await stHook(stEvent, "t=1,v1=00")).status === 400);
+check("stripe: an old signature is refused (replay)", (await stHook(stEvent, stSign(JSON.stringify(stEvent), Math.floor(Date.now() / 1000) - 3600))).status === 400);
+check("stripe: nothing was recorded by the refused webhooks", !(await stBuyer("GET", "/me/schedule")).body?.packages?.length);
+const stBefore = (await staff("GET", "/staff/sales")).body?.totals;
+const stPaid = await stHook(stEvent);
+const stSched = await stBuyer("GET", "/me/schedule");
+const stMine = stSched.body?.packages?.find((p) => p.name === `En línea 5 ${run}`);
+check("stripe: the signed webhook lands her package (5 classes)", stPaid.status === 200 && stMine?.credits === 5 && stMine.left === 5, [stPaid.body, stSched.body?.packages]);
+const stDay = (await staff("GET", "/staff/sales")).body;
+const stSale = stDay?.sales?.find((x) => x.id === stSid);
+check("stripe: the sale is \"En línea\", outside the cash close", stSale?.paymentMethod === "stripe" && stSale.staffName === "En línea" && stSale.customerId === stMe.id && stSale.totalCents === 150000 && stDay.totals.onlineCents === (stBefore?.onlineCents ?? 0) + 150000 && stDay.totals.totalCents === stBefore?.totalCents && stDay.totals.cashCents === stBefore?.cashCents, [stSale, stDay?.totals, stBefore]);
+const stAgain = await stHook({ ...stEvent, id: `${stEvent.id}-retry` });
+const stSched2 = await stBuyer("GET", "/me/schedule");
+check("stripe: the same session delivered twice records nothing more", stAgain.status === 200 && stSched2.body?.packages?.filter((p) => p.name === `En línea 5 ${run}`).length === 1 && (await staff("GET", "/staff/sales")).body?.sales?.filter((x) => x.id === stSid).length === 1);
+const stFees = (await admin("GET", "/admin/finance/expenses")).body?.entries?.filter((e) => e.note === stSid);
+check("stripe: Stripe's fee is an expense \"Comisiones Stripe\", once, with its VAT", stFees?.length === 1 && stFees[0].category === "Comisiones Stripe" && stFees[0].amountCents === 6612 && stFees[0].vatCents === 912 && stFees[0].paidFrom === "Stripe", stFees);
+const stHome = await staff("GET", "/staff/home");
+check("stripe: Inicio tells reception about today's online purchases", stHome.body?.alerts?.some((a) => /compras? en línea hoy/.test(a.text)), stHome.body?.alerts);
+
+// First Time: once per person.
+const stFt1 = await stBuyer("POST", "/me/checkout", { productId: stFt.id });
+const stFt2 = await stBuyer("POST", "/me/checkout", { productId: stFt.id });
+check("stripe: a second First Time checkout closes the first one", stFt1.status === 200 && stFt2.status === 200 && stripeCalls.some((x) => x.url === `/v1/checkout/sessions/${sidOf(stFt1.body.url)}/expire`), stripeCalls.slice(-3));
+await stHook(stSession(sidOf(stFt2.body.url), 25000));
+check("stripe: First Time is sold once per person", (await stBuyer("POST", "/me/checkout", { productId: stFt.id })).body?.error === "first_time_used");
+check("stripe: and leaves her list once she has it", !(await stBuyer("GET", "/me/packages/for-sale")).body?.packages?.some((p) => p.id === stFt.id));
+const stOther = client();
+await register(stOther, { firstName: "Otra", lastName: `S${run}`, phone: `57${phoneSeed}2`, email: `otra-${run}@slou.test` });
+check("stripe: another client can still buy her First Time", (await stOther("POST", "/me/checkout", { productId: stFt.id })).status === 200);
+
+// Corrections go through Stripe.
+check("stripe: reception cannot void an online sale (it is refunded)", (await staff("POST", `/staff/sales/${stSid}/void`, { reason: "x" })).body?.error === "online_sale_refund");
+check("stripe: its payment method cannot be edited", (await admin("PATCH", `/admin/sales/${stSid}`, { paymentMethod: "cash" })).body?.error === "online_sale_payment");
+check("stripe: reception cannot refund", (await staff("POST", `/admin/sales/${stSid}/refund`, { reason: "x" })).status === 403);
+check("stripe: a refund needs a reason", (await admin("POST", `/admin/sales/${stSid}/refund`, {})).body?.error === "note_required");
+const stRef = await admin("POST", `/admin/sales/${stSid}/refund`, { reason: "Se mudó" });
+const stRefCall = stripeCalls.filter((x) => x.url === "/v1/refunds").at(-1);
+check("stripe: refund an unused package: money back, sale voided, package gone", stRef.status === 200 && stRef.body.packageKept === false && stRefCall?.form.payment_intent === `pi_${stSid}` && stRefCall.idem === `refund-${stSid}` && (await staff("GET", "/staff/sales")).body?.sales?.find((x) => x.id === stSid)?.voidedAt && !(await stBuyer("GET", "/me/schedule")).body?.packages?.some((p) => p.name === `En línea 5 ${run}`), [stRef.body, stRefCall]);
+check("stripe: it cannot be refunded twice", (await admin("POST", `/admin/sales/${stSid}/refund`, { reason: "otra vez" })).body?.error === "already_voided");
+check("stripe: Stripe's own charge.refunded afterwards changes nothing", (await stHook({ id: `evt_r_${run}`, type: "charge.refunded", data: { object: { payment_intent: `pi_${stSid}`, amount: 150000, amount_refunded: 150000 } } })).status === 200);
+
+// A package she already used: the refund asks first, then closes it.
+const stUser3 = client();
+await register(stUser3, { firstName: "Usada", lastName: `S${run}`, phone: `57${phoneSeed}3`, email: `usada-${run}@slou.test` });
+const stCoU = await stUser3("POST", "/me/checkout", { productId: stPack.id });
+const stSidU = sidOf(stCoU.body?.url);
+await stHook(stSession(stSidU, 150000));
+await staff("POST", "/staff/classes/extra", { date: tomorrow, time: "20:00", teacherId: bkTeacher.id });
+await stUser3("POST", "/me/waiver", { accept: true, notes: "" });
+const stWasOpen = (await admin("GET", "/admin/booking-settings")).body?.clientBooking;
+await admin("PUT", "/admin/booking-settings", { clientBooking: true });
+const stBook = await stUser3("POST", "/me/bookings", { date: tomorrow, time: "20:00" });
+await admin("PUT", "/admin/booking-settings", { clientBooking: !!stWasOpen });
+check("stripe: she books a class with the package she bought online", stBook.status === 200, stBook.body);
+check("stripe: refunding a used package asks first", (await admin("POST", `/admin/sales/${stSidU}/refund`, { reason: "Cambio de planes" })).body?.error === "package_already_used");
+const stRefU = await admin("POST", `/admin/sales/${stSidU}/refund`, { reason: "Cambio de planes", confirmUsed: true });
+const stLeft = (await stUser3("GET", "/me/schedule")).body?.packages?.find((p) => p.name === `En línea 5 ${run}`);
+check("stripe: confirmed, the package closes with no classes left", stRefU.body?.packageKept === true && (!stLeft || stLeft.left === 0), [stRefU.body, stLeft]);
+
+// A full refund made in Stripe's dashboard voids the sale here too.
+const stCoD = await stBuyer("POST", "/me/checkout", { productId: stPack.id });
+const stSidD = sidOf(stCoD.body?.url);
+await stHook(stSession(stSidD, 150000));
+await stHook({ id: `evt_d_${run}`, type: "charge.refunded", data: { object: { payment_intent: `pi_${stSidD}`, amount: 150000, amount_refunded: 150000 } } });
+check("stripe: a refund from Stripe's dashboard voids the sale", (await staff("GET", "/staff/sales")).body?.sales?.find((x) => x.id === stSidD)?.voidReason === "Reembolso hecho en Stripe");
+
+// OXXO / SPEI: the package lands when the money does.
+const stCoO = await stOther("POST", "/me/checkout", { productId: stPack.id });
+const stSidO = sidOf(stCoO.body?.url);
+await stHook(stSession(stSidO, 150000, { payment_status: "unpaid" }));
+check("stripe: an OXXO voucher gives no package yet", !(await stOther("GET", "/me/schedule")).body?.packages?.some((p) => p.name === `En línea 5 ${run}`));
+check("stripe: Inicio shows the payment on its way", (await staff("GET", "/staff/home")).body?.alerts?.some((a) => /esperan? confirmación de OXXO/.test(a.text)));
+await stHook({ id: `evt_o_${run}`, type: "checkout.session.async_payment_succeeded", data: { object: { id: stSidO, amount_total: 150000, payment_status: "paid", payment_intent: `pi_${stSidO}` } } });
+check("stripe: when OXXO confirms, the package lands", (await stOther("GET", "/me/schedule")).body?.packages?.some((p) => p.name === `En línea 5 ${run}`));
+stripeMock.close();
 
 const evil = await staff("POST", "/staff/sales", { saleId: id(), items: [{ productId: verde.id, qty: 1 }], paymentMethod: "cash" }, { Origin: "https://evil.example" });
 check("cross-origin POST blocked", evil.status === 403 && evil.body?.error === "bad_origin", evil);

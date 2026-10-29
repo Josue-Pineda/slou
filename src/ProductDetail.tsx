@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import { api, dateOf, errorText, mxn, pct, pesos, timeOf, type Product, type User } from "./api";
+import { api, dateOf, errorText, mxn, pct, pesos, timeOf, type Config, type Product, type User } from "./api";
 import { BarChart } from "./Charts";
 import { Empty, Loading, staffNav, useToast, WorkBar } from "./ui";
 
@@ -23,14 +23,17 @@ const FIELD: Record<string, string> = { created: "Alta", category: "Tipo", name:
 const SECTION: Record<string, string> = { "": "No se muestra", new: "Nuevo en SLOU", more: "Más de SLOU", club: "SLOU Club" };
 
 // Packages on the public website (/sitio/comprar): section, text and where "Comprar" goes.
+// "Se vende en línea": clients pay it themselves with Stripe Checkout.
 function SitePanel({ p, onSaved }: { p: Product; onSaved: () => void }) {
   const toast = useToast();
-  const [f, setF] = useState({ section: p.siteSection ?? "", description: p.description ?? "", buyUrl: p.buyUrl ?? "" });
-  const dirty = f.section !== (p.siteSection ?? "") || f.description !== (p.description ?? "") || f.buyUrl !== (p.buyUrl ?? "");
+  const [online, setOnline] = useState(true);
+  useEffect(() => { api<Config>("/config").then((c) => setOnline(!!c.onlineSales)).catch(() => {}); }, []);
+  const [f, setF] = useState({ section: p.siteSection ?? "", description: p.description ?? "", buyUrl: p.buyUrl ?? "", sellOnline: !!p.sellOnline });
+  const dirty = f.section !== (p.siteSection ?? "") || f.description !== (p.description ?? "") || f.buyUrl !== (p.buyUrl ?? "") || f.sellOnline !== !!p.sellOnline;
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api(`/staff/catalog/${p.id}`, { method: "PATCH", body: { siteSection: f.section || null, description: f.description, buyUrl: f.buyUrl.trim() || null } });
+      await api(`/staff/catalog/${p.id}`, { method: "PATCH", body: { siteSection: f.section || null, description: f.description, buyUrl: f.buyUrl.trim() || null, sellOnline: f.sellOnline } });
       toast("Sitio web actualizado");
       onSaved();
     } catch (err) { toast(errorText(err), "error"); }
@@ -44,7 +47,8 @@ function SitePanel({ p, onSaved }: { p: Product; onSaved: () => void }) {
       <label><span className="tag">¿Qué incluye? <span className="muted">· lo que lee la clienta antes de comprar</span></span>
         <textarea rows={4} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
       </label>
-      <label><span className="tag">Liga de compra <span className="muted">· vacía = la página de compra de Fitune</span></span>
+      <label className="check"><input type="checkbox" checked={f.sellOnline} onChange={(e) => setF({ ...f, sellOnline: e.target.checked })} /><span>Se vende en línea <span className="muted">· la clienta lo paga en la app o el sitio{online ? "" : " (falta conectar Stripe)"}</span></span></label>
+      <label><span className="tag">Liga de compra <span className="muted">· {f.sellOnline && online ? "no se usa: se paga en línea" : "vacía = la página de compra de Fitune"}</span></span>
         <input inputMode="url" placeholder="https://" value={f.buyUrl} onChange={(e) => setF({ ...f, buyUrl: e.target.value })} />
       </label>
       <p className="muted hint">El precio y la vigencia salen de este producto. <a href="/sitio/comprar" target="_blank" rel="noopener">Ver el sitio</a></p>
@@ -196,7 +200,7 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
             </form>
           ) : null}
 
-          {p.package && user.role === "admin" ? <SitePanel key={`${p.id}-${p.siteSection}-${p.description}-${p.buyUrl}`} p={p} onSaved={load} /> : null}
+          {p.package && user.role === "admin" ? <SitePanel key={`${p.id}-${p.siteSection}-${p.description}-${p.buyUrl}-${p.sellOnline}`} p={p} onSaved={load} /> : null}
 
           <div className="kpis">
             {p.trackStock ? (

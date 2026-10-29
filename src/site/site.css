@@ -34,6 +34,9 @@
 .site-btn.tan { background: var(--tan); border-color: var(--tan); color: var(--ink) !important; }
 .site-btn.ghost { background: rgb(255 255 255 / 12%); color: #fff !important; border-color: rgb(255 255 255 / 85%); backdrop-filter: blur(4px); }
 .site-btn.outline { background: transparent; color: var(--ink) !important; }
+button.site-btn { font-family: inherit; cursor: pointer; }
+button.site-btn:disabled { opacity: .6; cursor: default; transform: none; }
+.site-notice { background: var(--pass-mid); border-radius: 14px; padding: 12px 14px; margin: 0 0 16px; }
 .site-btn.small { min-height: 40px; padding: 0 18px; font-size: 14px; }
 .site-btn.is-loading { opacity: .5; }
 .site-btn:focus-visible, .site-more:focus-visible, .site-bar a:focus-visible, .site-foot a:focus-visible { outline: 2px solid var(--tan); outline-offset: 3px; }
