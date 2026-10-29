@@ -67,4 +67,9 @@ save("expenses", await admin("GET", "/admin/finance/expenses"));
 save("income", await admin("GET", "/admin/finance/income"));
 save("catalog", await admin("GET", "/staff/catalog"));
 
+// Comprar paquete: one package sold online (needs the Stripe secrets of .dev.vars).
+const online = await admin("POST", "/staff/catalog", { name: `Fixture 4 clases ${run}`, category: "other", priceCents: 90000, package: { credits: 4, days: 30 } });
+await admin("PATCH", `/staff/catalog/${online.product.id}`, { sellOnline: true });
+save("packages-for-sale", await customer("GET", "/me/packages/for-sale"));
+
 console.log(`saved ${saved.length} fixtures: ${saved.join(", ")}`);

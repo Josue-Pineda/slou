@@ -2,7 +2,8 @@
 // Real data broke the payroll board ("Adicional" one letter per line) because the
 // local data had no long texts. This adds the worst cases each screen should take:
 // long names and reasons, big amounts, many classes in one day, an advance, a
-// cancelled class, specific amounts, a long expense and a long product.
+// cancelled class, specific amounts, a long expense, a long product and a long
+// package sold online.
 // Usage: npm run dev (another terminal), then node scripts/ui-seed.mjs [baseUrl]
 const BASE = process.argv[2] ?? "http://localhost:5173";
 const run = Date.now().toString(36).slice(-4);
@@ -52,4 +53,8 @@ const phone = `55${String(Date.now()).slice(-8)}`;
 await call("POST", "/staff/customers", { firstName: "Ana Sofía Guadalupe", lastName: `Hernández de la Garza Villaseñor ${run}`, phone, email: `larga-${run}@slou.test`, marketingOptIn: true });
 await call("POST", "/staff/sales", { saleId: crypto.randomUUID(), paymentMethod: "card", items: [{ productId: product.id, qty: 50 }] });
 
-console.log(`ui-seed ${run}: listo (${today}). Ahora corre uiAudit() en el navegador.`);
+// A package sold online with the longest name and price (/sitio/comprar, /cuenta, its product page).
+const pack = (await call("POST", "/staff/catalog", { name: `Paquete anual ilimitado con clases privadas y Koltin ${run}`.slice(0, 60), category: "other", priceCents: 9999999, package: { credits: null, days: 365 } })).product;
+await call("PATCH", `/staff/catalog/${pack.id}`, { sellOnline: true, siteSection: "club", description: "Clases ilimitadas todo el año, con prioridad en la lista de espera y dos clases privadas al mes." });
+
+console.log(`ui-seed ${run}: listo (${today}). Paquete en línea: /staff/productos/${pack.id}. Ahora corre uiAudit() en el navegador.`);

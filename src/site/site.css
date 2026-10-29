@@ -124,7 +124,7 @@ button.site-btn:disabled { opacity: .6; cursor: default; transform: none; }
 /* ---------- comprar ---------- */
 .site-packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin-top: 8px; }
 .site-packs > h3 { grid-column: 1 / -1; font-family: var(--display); font-weight: 400; font-size: 26px; margin-top: 18px; }
-.site-pack { background: var(--white); border: 1px solid var(--line); border-radius: 22px; padding: 20px 22px; display: flex; flex-direction: column; gap: 6px; }
+.site-pack { background: var(--white); border: 1px solid var(--line); border-radius: 22px; padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; }
 .site-pack h4 { font-size: 19px; }
 .site-pack-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 12px; }
 .site-pack .site-price { font-size: 28px; }

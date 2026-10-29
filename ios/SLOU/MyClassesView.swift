@@ -6,6 +6,7 @@ struct MyClassesView: View {
     @EnvironmentObject var model: AppModel
     @State private var confirm: Schedule.Booking?
     @State private var message: String?
+    @State private var buying = false
 
     private var upcoming: [Schedule.Booking] {
         (model.schedule?.bookings ?? []).filter { $0.status == "booked" || $0.status == "waitlist" }.sorted { ($0.date, $0.time) < ($1.date, $1.time) }
@@ -26,9 +27,15 @@ struct MyClassesView: View {
                     .swipeActions { Button("Cancelar", role: .destructive) { confirm = b }.tint(Color.danger) }
                     .listRowBackground(Color.surface)
                 }
+                Section {
+                    Button { buying = true } label: { Label("Comprar paquete", systemImage: "bag") }
+                        .foregroundStyle(Color.ink)
+                        .listRowBackground(Color.surface)
+                }
             }
             .scrollContentBackground(.hidden).background(Color.page)
             .refreshable { await model.refreshSchedule() }
+            .sheet(isPresented: $buying) { BuyPackagesView() }
             .confirmationDialog("¿Cancelar esta clase?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
                 Button("Cancelar clase", role: .destructive) { if let b = confirm { Task { await cancel(b) } } }
             } message: {
@@ -93,6 +100,7 @@ struct AccountView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var reminders = Reminders.shared
     @ObservedObject private var near = NearStudio.shared
+    @State private var buying = false
 
     var body: some View {
         NavigationStack {
@@ -104,7 +112,7 @@ struct AccountView: View {
                     }
                 }
                 Section("Paquetes") {
-                    Link("Comprar paquetes y membresías", destination: APIConfig.base.appending(path: "sitio/comprar"))
+                    Button("Comprar paquete") { buying = true }
                     Link("Horario de la semana", destination: APIConfig.base.appending(path: "sitio/horario"))
                 }
                 Section {
@@ -126,6 +134,7 @@ struct AccountView: View {
             }
             .scrollContentBackground(.hidden).background(Color.page)
             .navigationTitle("Cuenta")
+            .sheet(isPresented: $buying) { BuyPackagesView() }
         }
     }
 }

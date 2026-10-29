@@ -36,7 +36,9 @@ const FORM_BUTTONS = ["Registrar clase", "Agregar maestra", "Tarifa por asistenc
 // included anyway.
 const PAGES = ["/admin", "/admin/ventas", "/admin/clientas", "/admin/equipo", "/admin/productos", "/admin/horario", "/admin/reservas", "/admin/pagos",
   "/admin/finanzas", "/admin/finanzas/ingresos", "/admin/finanzas/gastos", "/admin/finanzas/maestras", "/admin/finanzas/plataformas", "/admin/finanzas/facturas",
-  "/staff", "/staff/hoy", "/staff/clases", "/staff/clientas", "/staff/productos", "/staff/inventario", "/staff/reportes", "/staff/mensajes"];
+  "/staff", "/staff/hoy", "/staff/clases", "/staff/clientas", "/staff/productos", "/staff/inventario", "/staff/reportes", "/staff/mensajes",
+  // Public pages of the online purchase (the client's /cuenta needs her session: run uiAudit({ paths: ["/cuenta"] }) signed in as her).
+  "/sitio/comprar", "/compra?compra=ok"];
 
 // The radius scale of the work area (--r-xl, --r-lg, --r-md in theme.css).
 const RADII = [28, 20, 14];

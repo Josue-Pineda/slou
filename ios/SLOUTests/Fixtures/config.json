@@ -3,7 +3,7 @@
   "googleClientId": "15613811518-7rf3cljgjg0l7srq0f7vh1d1lq9euv7q.apps.googleusercontent.com",
   "googleRedirect": false,
   "devLogin": true,
-  "googleIosClientId": null,
+  "googleIosClientId": "15613811518-cq39kfb02aespr1docgbnsig4gf59uu3.apps.googleusercontent.com",
   "stampsPerReward": 8,
   "beds": 6,
   "turnstileSiteKey": null,
@@ -14,5 +14,6 @@
     "google": true,
     "apple": false,
     "appleWebClientId": null
-  }
+  },
+  "onlineSales": true
 }

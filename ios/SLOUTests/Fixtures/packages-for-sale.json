@@ -1,0 +1,33 @@
+{
+  "enabled": true,
+  "url": null,
+  "packages": [
+    {
+      "id": "a3c5f50c-a393-472f-9364-f225a58319be",
+      "name": "En línea 5 mvu2ahkn",
+      "priceCents": 150000,
+      "credits": 5,
+      "days": 30,
+      "description": null,
+      "firstTime": false
+    },
+    {
+      "id": "348675a0-27f5-4058-ad1f-67f5f28f8505",
+      "name": "Fixture 4 clases mvu2d725",
+      "priceCents": 90000,
+      "credits": 4,
+      "days": 30,
+      "description": null,
+      "firstTime": false
+    },
+    {
+      "id": "724a3f38-91a3-441d-b050-abbce31590fa",
+      "name": "SLOU First Time mvu2ahkn",
+      "priceCents": 25000,
+      "credits": 2,
+      "days": 14,
+      "description": null,
+      "firstTime": true
+    }
+  ]
+}

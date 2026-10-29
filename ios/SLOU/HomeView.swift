@@ -6,6 +6,7 @@ struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var latest: Post?
     @State private var stats: MyStats?
+    @State private var buying = false
 
     var body: some View {
         NavigationStack {
@@ -23,7 +24,7 @@ struct HomeView: View {
                     HStack(spacing: 12) {
                         QuickAction(title: "Reservar", icon: "calendar.badge.plus") { model.tab = "reservar"; model.showMine = false }
                         QuickAction(title: "Mi código", icon: "qrcode") { model.tab = "tarjeta" }
-                        QuickAction(title: "Paquetes", icon: "bag", url: APIConfig.base.appending(path: "sitio/comprar"))
+                        QuickAction(title: "Comprar", icon: "bag") { buying = true }
                     }
                     .riseIn(2)
 
@@ -40,7 +41,7 @@ struct HomeView: View {
                             if let e = p.expiresOn { Text("Vence el \(Fmt.long(e).lowercased())").font(.subheadline).foregroundStyle(Color.muted) }
                         } else {
                             Text("No tienes un paquete vigente.").foregroundStyle(Color.bodyText)
-                            Link("Ver paquetes", destination: APIConfig.base.appending(path: "sitio/comprar")).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
+                            Button("Comprar paquete") { buying = true }.font(.body.weight(.semibold)).foregroundStyle(Color.ink)
                         }
                     }
                     .riseIn(3)
@@ -66,6 +67,7 @@ struct HomeView: View {
             .toolbar { ToolbarItem(placement: .principal) { Logo(height: 20) } }
             .navigationBarTitleDisplayMode(.inline)
             .task { await loadLatest() }
+            .sheet(isPresented: $buying) { BuyPackagesView() }
         }
     }
 

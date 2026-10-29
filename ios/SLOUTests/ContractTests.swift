@@ -30,6 +30,16 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(stats.months.count, 6)
     }
 
+    func testBuyPackages() throws {
+        let s = try decode("packages-for-sale", as: ForSale.self)
+        XCTAssertTrue(s.enabled, "the fixture server runs with the local Stripe secrets")
+        let p = try XCTUnwrap(s.packages.first { $0.name.hasPrefix("Fixture 4 clases") })
+        XCTAssertEqual(p.terms, "4 clases · vigencia 30 días")
+        // POST /me/checkout answers only { url } (it needs Stripe, so no live fixture).
+        let link = try JSONDecoder().decode(CheckoutLink.self, from: Data(#"{"url":"https://checkout.stripe.com/c/pay/cs_test_1"}"#.utf8))
+        XCTAssertNotNil(URL(string: link.url))
+    }
+
     func testCommunity() throws {
         let posts = try decode("posts", as: PostList.self)
         XCTAssertFalse(posts.posts.isEmpty, "smoke seeds posts")

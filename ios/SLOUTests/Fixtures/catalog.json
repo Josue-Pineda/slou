@@ -1,25 +1,8 @@
 {
   "products": [
     {
-      "id": "ccd2d2f5-36a3-41d1-9969-216a87486045",
-      "name": "Calcetas antiderrapantes de algodón orgánico talla grande dm",
-      "category": "merch",
-      "group": "Accesorios",
-      "priceCents": 12345,
-      "costCents": null,
-      "earnsStamp": false,
-      "trackStock": true,
-      "active": true,
-      "sort": 0,
-      "stock": 0,
-      "package": null,
-      "description": null,
-      "siteSection": null,
-      "buyUrl": null
-    },
-    {
-      "id": "818b4998-6d24-43f3-af01-adf1b9104663",
-      "name": "Pinzas mvtxdk0q",
+      "id": "c83a9371-4d9a-4612-b13a-01b0399f6aaa",
+      "name": "Pinzas mvu2ahkn",
       "category": "merch",
       "group": "Accesorios",
       "priceCents": 13000,
@@ -32,11 +15,12 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "8e7ff4b7-1c24-4b58-bab9-3cffc2aa6662",
-      "name": "Playera mvtxdk0q M",
+      "id": "f003646f-378c-4fab-8026-c036c84ce34a",
+      "name": "Playera mvu2ahkn M",
       "category": "merch",
       "group": "Ropa",
       "priceCents": 45000,
@@ -49,11 +33,12 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "34a9d297-6532-4a8c-a464-476a414b2e87",
-      "name": "Café mvtxdk0q",
+      "id": "f192ecd9-546b-41c5-a909-b4839495c946",
+      "name": "Café mvu2ahkn",
       "category": "other",
       "group": "Bebidas",
       "priceCents": 4500,
@@ -66,11 +51,12 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "6e64dfc6-73f1-48ba-95ca-d95caf2e16b9",
-      "name": "2 Clases mvtxdk0q",
+      "id": "e38b6bf9-41e7-4bdc-b315-f87d25fd71dd",
+      "name": "2 Clases mvu2ahkn",
       "category": "other",
       "group": "Paquetes de clases",
       "priceCents": 50000,
@@ -86,11 +72,12 @@
       },
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "9419577a-89fd-4930-9d58-5e3956a8200c",
-      "name": "8 Clases mvtxdk0q",
+      "id": "f44c85e3-aaa9-465b-ab57-2cbfbbe8c2c5",
+      "name": "8 Clases mvu2ahkn",
       "category": "other",
       "group": "Paquetes de clases",
       "priceCents": 120000,
@@ -106,11 +93,33 @@
       },
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "bac01650-21f9-4679-b112-abec2767326f",
-      "name": "Mensualidad mvtxdk0q",
+      "id": "a3c5f50c-a393-472f-9364-f225a58319be",
+      "name": "En línea 5 mvu2ahkn",
+      "category": "other",
+      "group": "Paquetes de clases",
+      "priceCents": 150000,
+      "costCents": null,
+      "earnsStamp": false,
+      "trackStock": false,
+      "active": true,
+      "sort": 0,
+      "stock": null,
+      "package": {
+        "credits": 5,
+        "days": 30
+      },
+      "description": null,
+      "siteSection": "more",
+      "buyUrl": null,
+      "sellOnline": true
+    },
+    {
+      "id": "d4166687-35f3-47c9-a1e0-e323a16890a2",
+      "name": "Mensualidad mvu2ahkn",
       "category": "other",
       "group": "Paquetes de clases",
       "priceCents": 150000,
@@ -126,11 +135,33 @@
       },
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "3fde17fe-a393-464a-bfe1-39651261e4fc",
-      "name": "Sitio mvtxdk0q",
+      "id": "724a3f38-91a3-441d-b050-abbce31590fa",
+      "name": "SLOU First Time mvu2ahkn",
+      "category": "other",
+      "group": "Paquetes de clases",
+      "priceCents": 25000,
+      "costCents": null,
+      "earnsStamp": false,
+      "trackStock": false,
+      "active": true,
+      "sort": 0,
+      "stock": null,
+      "package": {
+        "credits": 2,
+        "days": 14
+      },
+      "description": null,
+      "siteSection": null,
+      "buyUrl": null,
+      "sellOnline": true
+    },
+    {
+      "id": "d34b9f15-140e-42cd-98f6-822b08aeb06d",
+      "name": "Sitio mvu2ahkn",
       "category": "other",
       "group": "Paquetes de clases",
       "priceCents": 33500,
@@ -146,11 +177,12 @@
       },
       "description": "1 clase de 50 minutos.\nVigencia: 30 días",
       "siteSection": "more",
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "b819b2de-c05a-4a58-9feb-683b30985eb3",
-      "name": "Cocoa mvtxdk0q",
+      "id": "804fb79b-d80a-4513-8c38-88c962a067a6",
+      "name": "Cocoa mvu2ahkn",
       "category": "smoothie",
       "group": "Smoothies",
       "priceCents": 12500,
@@ -163,11 +195,12 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "bf417f49-5fd3-4f24-96bf-8aa1c504877a",
-      "name": "Mango mvtxdk0q",
+      "id": "eb9a9eab-5317-480f-a8b7-b25fd0ff9f38",
+      "name": "Mango mvu2ahkn",
       "category": "smoothie",
       "group": "Smoothies",
       "priceCents": 9000,
@@ -180,11 +213,12 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "c1df8ecd-bc1a-48b0-8651-7044b3446028",
-      "name": "Matcha mvtxdk0q",
+      "id": "fba0decd-c125-470e-98d0-ca8ed7616db7",
+      "name": "Matcha mvu2ahkn",
       "category": "smoothie",
       "group": "Smoothies",
       "priceCents": 9000,
@@ -197,11 +231,12 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "2b12d118-4a5c-47b3-abad-7aa5fa10d092",
-      "name": "Verde mvtxdk0q",
+      "id": "6f476188-effb-4d85-ba8a-49270e9fa4dd",
+      "name": "Verde mvu2ahkn",
       "category": "smoothie",
       "group": "Smoothies",
       "priceCents": 8500,
@@ -214,7 +249,8 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     }
   ],
   "groups": [

@@ -1,0 +1,126 @@
+import SafariServices
+import SwiftUI
+
+// Comprar paquete: the packages sold online (worker/stripe.ts). The server
+// prices the package and opens a Stripe Checkout page; it shows in Safari's
+// sheet, so Apple Pay works and card data never touches the app. Stripe sends
+// the sheet to /compra; when she closes it, her packages reload (the webhook
+// lands the package). While online sales are off, it opens the Fitune page.
+struct ForSale: Decodable {
+    let enabled: Bool
+    let url: String?
+    let packages: [Pack]
+
+    struct Pack: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let priceCents: Int
+        let credits: Int?
+        let days: Int?
+        let description: String?
+        let firstTime: Bool
+
+        var terms: String {
+            let classes = credits.map { $0 == 1 ? "1 clase" : "\($0) clases" } ?? "Clases ilimitadas"
+            return days.map { "\(classes) · vigencia \($0) días" } ?? classes
+        }
+    }
+}
+
+struct CheckoutLink: Decodable { let url: String }
+
+struct BuyPackagesView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var forSale: ForSale?
+    @State private var busy: String?
+    @State private var message: String?
+    @State private var page: WebPage?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let message { Section { Text(message).foregroundStyle(Color.bodyText) } }
+                if let s = forSale {
+                    if s.enabled {
+                        if s.packages.isEmpty {
+                            Section { Text("Por ahora no hay paquetes a la venta en línea. Cómpralo en recepción.").foregroundStyle(Color.bodyText) }
+                        }
+                        ForEach(s.packages) { p in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(p.name).font(.headline).foregroundStyle(Color.ink)
+                                Text(p.terms).font(.subheadline).foregroundStyle(Color.bodyText)
+                                HStack {
+                                    Text(Money.mxn(p.priceCents)).font(.title3.weight(.semibold)).foregroundStyle(Color.ink)
+                                    Spacer()
+                                    Button(busy == p.id ? "Abriendo…" : "Comprar") { Task { await buy(p) } }
+                                        .buttonStyle(.borderedProminent).tint(Color.ink).disabled(busy != nil)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                            .listRowBackground(Color.surface)
+                        }
+                        Section { Text("Pagas con Apple Pay o tarjeta en la página segura de Stripe. Los paquetes son individuales.").font(.footnote).foregroundStyle(Color.muted) }
+                    } else if let url = s.url.flatMap(URL.init(string:)) {
+                        Section {
+                            Text("La compra en línea abre pronto. Mientras tanto, compra tu paquete en la página del estudio.").foregroundStyle(Color.bodyText)
+                            Button("Ver paquetes") { page = WebPage(url: url) }
+                        }
+                    }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+            }
+            .scrollContentBackground(.hidden).background(Color.page)
+            .navigationTitle("Comprar paquete")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } }
+            .task { await load() }
+            .sheet(item: $page, onDismiss: { Task { await back() } }) { SafariSheet(url: $0.url).ignoresSafeArea() }
+        }
+    }
+
+    private func load() async {
+        do { forSale = try await API.shared.get("/me/packages/for-sale") }
+        catch { message = error.localizedDescription }
+    }
+
+    private func buy(_ p: ForSale.Pack) async {
+        busy = p.id; message = nil
+        defer { busy = nil }
+        do {
+            let r: CheckoutLink = try await API.shared.post("/me/checkout", body: ["productId": p.id, "from": "app"])
+            if let url = URL(string: r.url) { page = WebPage(url: url) }
+        } catch { message = error.localizedDescription }
+    }
+
+    // Back from Stripe (paid or not): the webhook may land a moment later, so look twice.
+    private func back() async {
+        let before = model.schedule?.packages.count ?? 0
+        await model.refreshSchedule()
+        if (model.schedule?.packages.count ?? 0) == before {
+            try? await Task.sleep(for: .seconds(2.5))
+            await model.refreshSchedule()
+        }
+        if (model.schedule?.packages.count ?? 0) > before {
+            message = "¡Listo! Tu paquete ya está en tu cuenta."
+            await load()
+        }
+    }
+}
+
+struct WebPage: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+struct SafariSheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let vc = SFSafariViewController(url: url)
+        vc.preferredControlTintColor = UIColor(Color.ink)
+        vc.dismissButtonStyle = .close
+        return vc
+    }
+    func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
+}

@@ -1,8 +1,8 @@
 {
   "products": [
     {
-      "id": "a8d6bea7-8c61-4f18-b10c-752e7cb19547",
-      "name": "Pinzas mvqz26mn",
+      "id": "c83a9371-4d9a-4612-b13a-01b0399f6aaa",
+      "name": "Pinzas mvu2ahkn",
       "category": "merch",
       "group": "Accesorios",
       "priceCents": 13000,
@@ -15,11 +15,12 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "4a40a24e-4014-4fa3-82dd-cdb3c2a7fb24",
-      "name": "Playera mvqz26mn M",
+      "id": "f003646f-378c-4fab-8026-c036c84ce34a",
+      "name": "Playera mvu2ahkn M",
       "category": "merch",
       "group": "Ropa",
       "priceCents": 45000,
@@ -32,11 +33,12 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "a7492e8b-ff9b-4060-82ea-603022acd575",
-      "name": "Café mvqz26mn",
+      "id": "f192ecd9-546b-41c5-a909-b4839495c946",
+      "name": "Café mvu2ahkn",
       "category": "other",
       "group": "Bebidas",
       "priceCents": 4500,
@@ -49,11 +51,12 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "909b14a5-92ee-434b-9913-c11ec64f2303",
-      "name": "2 Clases mvqz26mn",
+      "id": "e38b6bf9-41e7-4bdc-b315-f87d25fd71dd",
+      "name": "2 Clases mvu2ahkn",
       "category": "other",
       "group": "Paquetes de clases",
       "priceCents": 50000,
@@ -69,11 +72,12 @@
       },
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "bf8129dc-3571-4573-b928-6e0bad167888",
-      "name": "8 Clases mvqz26mn",
+      "id": "f44c85e3-aaa9-465b-ab57-2cbfbbe8c2c5",
+      "name": "8 Clases mvu2ahkn",
       "category": "other",
       "group": "Paquetes de clases",
       "priceCents": 120000,
@@ -89,11 +93,33 @@
       },
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "1757c6b3-c6da-42e3-9e2c-a50227ea0e60",
-      "name": "Mensualidad mvqz26mn",
+      "id": "a3c5f50c-a393-472f-9364-f225a58319be",
+      "name": "En línea 5 mvu2ahkn",
+      "category": "other",
+      "group": "Paquetes de clases",
+      "priceCents": 150000,
+      "costCents": null,
+      "earnsStamp": false,
+      "trackStock": false,
+      "active": true,
+      "sort": 0,
+      "stock": null,
+      "package": {
+        "credits": 5,
+        "days": 30
+      },
+      "description": null,
+      "siteSection": "more",
+      "buyUrl": null,
+      "sellOnline": true
+    },
+    {
+      "id": "d4166687-35f3-47c9-a1e0-e323a16890a2",
+      "name": "Mensualidad mvu2ahkn",
       "category": "other",
       "group": "Paquetes de clases",
       "priceCents": 150000,
@@ -109,11 +135,33 @@
       },
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "b20f6891-94ee-4696-8d61-e34694098c58",
-      "name": "Sitio mvqz26mn",
+      "id": "724a3f38-91a3-441d-b050-abbce31590fa",
+      "name": "SLOU First Time mvu2ahkn",
+      "category": "other",
+      "group": "Paquetes de clases",
+      "priceCents": 25000,
+      "costCents": null,
+      "earnsStamp": false,
+      "trackStock": false,
+      "active": true,
+      "sort": 0,
+      "stock": null,
+      "package": {
+        "credits": 2,
+        "days": 14
+      },
+      "description": null,
+      "siteSection": null,
+      "buyUrl": null,
+      "sellOnline": true
+    },
+    {
+      "id": "d34b9f15-140e-42cd-98f6-822b08aeb06d",
+      "name": "Sitio mvu2ahkn",
       "category": "other",
       "group": "Paquetes de clases",
       "priceCents": 33500,
@@ -129,11 +177,12 @@
       },
       "description": "1 clase de 50 minutos.\nVigencia: 30 días",
       "siteSection": "more",
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "5ca46908-b3f9-44a5-b4a3-a3cb4e9b3df3",
-      "name": "Cocoa mvqz26mn",
+      "id": "804fb79b-d80a-4513-8c38-88c962a067a6",
+      "name": "Cocoa mvu2ahkn",
       "category": "smoothie",
       "group": "Smoothies",
       "priceCents": 12500,
@@ -146,11 +195,12 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "fbd370ba-0ee9-4a77-bef8-596110adaff4",
-      "name": "Mango mvqz26mn",
+      "id": "eb9a9eab-5317-480f-a8b7-b25fd0ff9f38",
+      "name": "Mango mvu2ahkn",
       "category": "smoothie",
       "group": "Smoothies",
       "priceCents": 9000,
@@ -163,11 +213,12 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "0a654d7d-047d-40ca-a85d-dd0549377bdc",
-      "name": "Matcha mvqz26mn",
+      "id": "fba0decd-c125-470e-98d0-ca8ed7616db7",
+      "name": "Matcha mvu2ahkn",
       "category": "smoothie",
       "group": "Smoothies",
       "priceCents": 9000,
@@ -180,11 +231,12 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     },
     {
-      "id": "dead9316-8f45-41b7-8161-63503b82514f",
-      "name": "Verde mvqz26mn",
+      "id": "6f476188-effb-4d85-ba8a-49270e9fa4dd",
+      "name": "Verde mvu2ahkn",
       "category": "smoothie",
       "group": "Smoothies",
       "priceCents": 8500,
@@ -197,7 +249,8 @@
       "package": null,
       "description": null,
       "siteSection": null,
-      "buyUrl": null
+      "buyUrl": null,
+      "sellOnline": false
     }
   ]
 }
