@@ -27,12 +27,12 @@ interface Dash {
 const SCOPES = [
   { key: "all", label: "Todo" },
   { key: "shop", label: "Tienda" },
-  { key: "drinks", label: "Paquetes y otros" },
+  { key: "drinks", label: "Paquetes" },
   { key: "smoothie", label: "Smoothies" },
 ];
 const SERIES: Series[] = [
   { key: "shop", label: "Tienda", color: "var(--chart-2)" },
-  { key: "drinks", label: "Paquetes y otros", color: "var(--chart-3)" },
+  { key: "drinks", label: "Paquetes", color: "var(--chart-3)" },
   { key: "smoothie", label: "Smoothies", color: "var(--cup)" },
 ];
 const short = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });

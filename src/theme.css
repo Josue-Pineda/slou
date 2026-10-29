@@ -348,3 +348,9 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 .work .product-form > .primary.big { align-self: stretch; }
 /* timetable slot: the client tag sat 2px under the teacher's name */
 .work .board-slot { gap: 4px; }
+
+/* On a phone a four-option switch (Reportes: Todo, Tienda, Paquetes, Smoothies)
+   must fit in 358px: a little less side padding per option. */
+@media (max-width: 420px) {
+  .work .seg.compact button { padding: 8px 10px; }
+}

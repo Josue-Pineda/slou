@@ -218,8 +218,8 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
 
           <section className="panel">
             <div className="seg compact" role="tablist">
-              <button role="tab" aria-selected={tab === "moves"} className={tab === "moves" ? "on" : ""} onClick={() => setTab("moves")}>Movimientos de inventario</button>
-              <button role="tab" aria-selected={tab === "changes"} className={tab === "changes" ? "on" : ""} onClick={() => setTab("changes")}>Historial de cambios</button>
+              <button role="tab" aria-selected={tab === "moves"} className={tab === "moves" ? "on" : ""} onClick={() => setTab("moves")}>Inventario</button>
+              <button role="tab" aria-selected={tab === "changes"} className={tab === "changes" ? "on" : ""} onClick={() => setTab("changes")}>Cambios</button>
             </div>
             {tab === "moves" ? (
               !p.trackStock ? <p className="muted">Este producto no lleva inventario.</p> : d.movements.length === 0 ? <Empty title="Sin movimientos">Registra una entrada para empezar a llevar el inventario.</Empty> : (
