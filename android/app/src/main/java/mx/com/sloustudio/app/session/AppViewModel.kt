@@ -14,6 +14,7 @@ import mx.com.sloustudio.app.data.Me
 import mx.com.sloustudio.app.data.Schedule
 import mx.com.sloustudio.app.data.SignInResult
 import mx.com.sloustudio.app.platform.Biometric
+import mx.com.sloustudio.app.ui.staff.SaleState
 
 // Who is signed in and the data every tab shares (ios/SLOU/AppModel.swift).
 // One place loads it so the tabs stay in sync after a booking or a cancellation.
@@ -29,6 +30,7 @@ class AppViewModel : ViewModel() {
     var offerBiometric by mutableStateOf(false)
     /** Reservar shows "Mis clases" instead of the class list (iOS: showMine). */
     var showMine by mutableStateOf(false)
+    var sale by mutableStateOf(SaleState(viewModelScope)); private set
 
     /** Launch hooks for unattended checks on a debug build (see README). */
     data class DebugHooks(val clearSession: Boolean = false, val devLogin: String? = null, val codeLogin: String? = null, val tab: String? = null)
@@ -87,6 +89,7 @@ class AppViewModel : ViewModel() {
             Biometric.remove()
             Api.clearSession()
             me = null; schedule = null; tab = null
+            sale = SaleState(viewModelScope)
             phase = Phase.SIGNED_OUT
         }
     }

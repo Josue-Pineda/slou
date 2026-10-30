@@ -20,6 +20,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,8 @@ import mx.com.sloustudio.app.ui.components.Tag
 import mx.com.sloustudio.app.ui.components.riseIn
 import mx.com.sloustudio.app.ui.home.HomeScreen
 import mx.com.sloustudio.app.ui.theme.Slou
+import mx.com.sloustudio.app.ui.staff.SaleScreen
+import mx.com.sloustudio.app.ui.staff.ClientsScreen
 
 // The signed-in app: the client's five tabs or the staff's (by role), as in
 // ios/SLOU/SLOUApp.swift and StaffViews.swift. The staff screens behind each
@@ -94,6 +97,7 @@ fun SignedIn(model: AppViewModel) {
     // notification can switch tabs, as on iOS.
     val tab = model.tab?.takeIf { t -> tabs.any { it.id == t } } ?: tabs.first().id
     var buying by rememberSaveable { mutableStateOf(false) }
+    var clients by rememberSaveable { mutableStateOf(false) }
     if (buying) {
         BuyPackagesScreen(model, onClose = { buying = false })
         return
@@ -106,7 +110,7 @@ fun SignedIn(model: AppViewModel) {
                 tabs.forEach { t ->
                     NavigationBarItem(
                         selected = tab == t.id,
-                        onClick = { model.tab = t.id },
+                        onClick = { clients = false; model.tab = t.id },
                         icon = { Icon(t.icon, contentDescription = null) },
                         label = { Text(t.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                         colors = NavigationBarItemDefaults.colors(
@@ -121,13 +125,15 @@ fun SignedIn(model: AppViewModel) {
         // Each screen scrolls by itself; the insets the bars take are consumed
         // so a keyboard over Comunidad does not leave a gap.
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            when (tab) {
+            if (clients) ClientsScreen(model, onClose = { clients = false }) else when (tab) {
                 "inicio" -> HomeScreen(model, onBuy = buy)
                 "reservar" -> BookScreen(model, onBuy = buy)
                 "comunidad" -> CommunityScreen(model)
                 "tarjeta" -> Scrolling { MyCode(model) }
                 "cuenta" -> AccountScreen(model, onBuy = buy, extraSettings = { BiometricToggle() })
-                else -> Scrolling { StaffPlaceholder(tabs.first { it.id == tab }.label, model) }
+                "venta" -> SaleScreen(model.sale)
+                "clientas" -> ClientsScreen(model)
+                else -> Scrolling { StaffPlaceholder(tabs.first { it.id == tab }.label, model, onClients = if (tab == "resumen") ({ clients = true }) else null) }
             }
         }
     }
@@ -143,13 +149,17 @@ private fun Scrolling(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun StaffPlaceholder(title: String, model: AppViewModel) {
+private fun StaffPlaceholder(title: String, model: AppViewModel, onClients: (() -> Unit)? = null) {
     SectionTitle(title)
     Panel(Modifier.riseIn(0)) {
         Text("Hola, ${model.me?.user?.firstName ?: model.me?.user?.name ?: ""}", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
         Text("Esta sección llega en la fase 3 de la app Android.", style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText)
     }
     Panel(Modifier.riseIn(1)) { BiometricToggle() }
+    if (onClients != null) {
+        SectionTitle("Atajos")
+        Panel { TextButton(onClick = onClients) { Text("Clientas", color = Slou.ink) } }
+    }
     PrimaryButton("Salir", tint = Slou.brand, onClick = model::signOut, modifier = Modifier.riseIn(2))
 }
 
