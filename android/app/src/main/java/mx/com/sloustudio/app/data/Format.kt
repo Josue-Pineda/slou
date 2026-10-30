@@ -41,9 +41,11 @@ object Fmt {
 
 object Money {
     /** "$1,250" — centavos only when there are any ("$22,480.80"). */
-    fun mxn(cents: Int): String {
+    fun mxn(cents: Int): String = mxn(cents.toLong())
+
+    fun mxn(cents: Long): String {
         val f = NumberFormat.getNumberInstance(Locale.forLanguageTag("es-MX"))
-        val digits = if (cents % 100 == 0) 0 else 2
+        val digits = if (cents % 100 == 0L) 0 else 2
         f.minimumFractionDigits = digits
         f.maximumFractionDigits = digits
         return "$" + f.format(cents / 100.0)

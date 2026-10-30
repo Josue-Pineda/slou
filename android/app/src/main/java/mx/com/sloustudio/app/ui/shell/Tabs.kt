@@ -1,5 +1,7 @@
 package mx.com.sloustudio.app.ui.shell
 
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +22,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ import mx.com.sloustudio.app.ui.components.Tag
 import mx.com.sloustudio.app.ui.components.riseIn
 import mx.com.sloustudio.app.ui.home.HomeScreen
 import mx.com.sloustudio.app.ui.theme.Slou
+import mx.com.sloustudio.app.ui.staff.SummaryScreen
 import mx.com.sloustudio.app.ui.staff.SaleScreen
 import mx.com.sloustudio.app.ui.staff.ClientsScreen
 
@@ -112,7 +114,7 @@ fun SignedIn(model: AppViewModel) {
                         selected = tab == t.id,
                         onClick = { clients = false; model.tab = t.id },
                         icon = { Icon(t.icon, contentDescription = null) },
-                        label = { Text(t.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        label = { Text(t.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 11.sp)) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Slou.ink, selectedTextColor = Slou.ink, indicatorColor = Slou.brand,
                             unselectedIconColor = Slou.muted, unselectedTextColor = Slou.muted,
@@ -131,9 +133,10 @@ fun SignedIn(model: AppViewModel) {
                 "comunidad" -> CommunityScreen(model)
                 "tarjeta" -> Scrolling { MyCode(model) }
                 "cuenta" -> AccountScreen(model, onBuy = buy, extraSettings = { BiometricToggle() })
+                "resumen" -> SummaryScreen(model, onClients = { clients = true })
                 "venta" -> SaleScreen(model.sale)
                 "clientas" -> ClientsScreen(model)
-                else -> Scrolling { StaffPlaceholder(tabs.first { it.id == tab }.label, model, onClients = if (tab == "resumen") ({ clients = true }) else null) }
+                else -> Scrolling { StaffPlaceholder(tabs.first { it.id == tab }.label, model) }
             }
         }
     }
@@ -149,17 +152,13 @@ private fun Scrolling(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun StaffPlaceholder(title: String, model: AppViewModel, onClients: (() -> Unit)? = null) {
+private fun StaffPlaceholder(title: String, model: AppViewModel) {
     SectionTitle(title)
     Panel(Modifier.riseIn(0)) {
         Text("Hola, ${model.me?.user?.firstName ?: model.me?.user?.name ?: ""}", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
         Text("Esta sección llega en la fase 3 de la app Android.", style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText)
     }
     Panel(Modifier.riseIn(1)) { BiometricToggle() }
-    if (onClients != null) {
-        SectionTitle("Atajos")
-        Panel { TextButton(onClick = onClients) { Text("Clientas", color = Slou.ink) } }
-    }
     PrimaryButton("Salir", tint = Slou.brand, onClick = model::signOut, modifier = Modifier.riseIn(2))
 }
 

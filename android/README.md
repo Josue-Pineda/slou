@@ -28,7 +28,7 @@ app/src/main/java/mx/com/sloustudio/app/
   ui/community/ Comunidad (posts, photos via Coil, likes, comments, report/block; staff: compose, moderation)
   ui/buy/     Comprar paquete (Stripe Checkout in a Custom Tab)
   ui/account/ Cuenta
-  ui/staff/   Venta and Clientas (search, profile, contact editing, recovery QR)
+  ui/staff/   Venta, Clientas and admin Resumen (alerts, charts, catalog editor, staff shortcuts)
   ui/shell/   Tabs by role (client 5; admin 5; reception 3); model.tab drives the selected tab
 ```
 
@@ -94,7 +94,7 @@ the dev server hands back), `SLOU_CLEAR_SESSION=1`, `SLOU_TAB=<tab id>`,
 
 ## Not yet (see the phase plan)
 
-Remaining staff tabs (phase 3; Venta and Clientas are implemented), Play Integrity, FCM reminders and the pre-class nudge
+Remaining staff tabs (phase 3; Venta, Clientas and Resumen are implemented), Play Integrity, FCM reminders and the pre-class nudge
 (phase 4; Cuenta has a TODO where the notification rows go), Play listing (phase 5).
 
 ## Entrar con huella o rostro

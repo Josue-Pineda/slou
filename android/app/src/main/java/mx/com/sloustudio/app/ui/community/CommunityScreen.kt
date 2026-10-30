@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -152,7 +153,7 @@ object When {
 }
 
 @Composable
-fun CommunityScreen(@Suppress("UNUSED_PARAMETER") model: AppViewModel, staff: Boolean = false) {
+fun CommunityScreen(@Suppress("UNUSED_PARAMETER") model: AppViewModel, staff: Boolean = false, onClose: (() -> Unit)? = null) {
     val scope = rememberCoroutineScope()
     var openPost by rememberSaveable { mutableStateOf<String?>(null) }
     var composing by rememberSaveable { mutableStateOf(false) }
@@ -182,6 +183,7 @@ fun CommunityScreen(@Suppress("UNUSED_PARAMETER") model: AppViewModel, staff: Bo
             onLike = { updated -> posts = posts.map { if (it.id == updated.id) updated else it } },
             onCompose = { composing = true },
             onReports = { reports = true },
+            onClose = onClose,
         )
     }
 }
@@ -213,12 +215,14 @@ private fun PostListScreen(
     onLike: (Post) -> Unit,
     onCompose: () -> Unit,
     onReports: () -> Unit,
+    onClose: (() -> Unit)?,
 ) {
+    BackHandler(enabled = onClose != null) { onClose?.invoke() }
     Scaffold(
         containerColor = Slou.page,
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            SlouTopBar("Comunidad") {
+            SlouTopBar("Comunidad", onBack = onClose) {
                 if (staff) {
                     IconButton(onClick = onReports) { Icon(Lucide.Flag, contentDescription = "Reportes") }
                     IconButton(onClick = onCompose) { Icon(Lucide.SquarePen, contentDescription = "Publicar") }
@@ -648,15 +652,22 @@ fun ReportsScreen(onClose: () -> Unit) {
     var loaded by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
 
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
     suspend fun load() {
-        reports = runCatching { Api.get<ReportList>("/staff/community/reports").reports }.getOrDefault(emptyList())
+        try { reports = Api.get<ReportList>("/staff/community/reports").reports; error = null }
+        catch (e: ApiError) { error = e.message }
         loaded = true
     }
     LaunchedEffect(Unit) { load() }
 
     fun resolve(r: Report, hide: Boolean, ban: Boolean) = scope.launch {
-        runCatching { Api.post("/staff/community/comments/${r.commentId}/resolve", Resolve(hide, ban)) }
-        load()
+        if (busy) return@launch
+        busy = true
+        try { Api.post("/staff/community/comments/${r.commentId}/resolve", Resolve(hide, ban)); load() }
+        catch (e: ApiError) { error = e.message }
+        finally { busy = false }
     }
 
     Scaffold(
@@ -675,7 +686,11 @@ fun ReportsScreen(onClose: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 if (!loaded) item { SkeletonList(rows = 3) }
-                if (loaded && reports.isEmpty()) item { Text("No hay reportes pendientes.", color = Slou.muted) }
+                if (loaded && reports.isEmpty() && error == null) item { Text("No hay reportes pendientes.", color = Slou.muted) }
+                error?.let { message -> item { Panel {
+                    Text(message, color = Slou.danger)
+                    PrimaryButton("Reintentar", enabled = !busy, onClick = { scope.launch { load() } })
+                } } }
                 itemsIndexed(reports, key = { _, r -> r.id }) { i, r ->
                     Panel(Modifier.riseIn(i)) {
                         Text(
@@ -684,10 +699,10 @@ fun ReportsScreen(onClose: () -> Unit) {
                         )
                         Text(r.body, style = MaterialTheme.typography.bodyLarge, color = Slou.ink)
                         r.postTitle?.let { Text("En: $it", style = MaterialTheme.typography.bodySmall, color = Slou.muted) }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(onClick = { resolve(r, hide = false, ban = false) }) { Text("Dejarlo", color = Slou.ink) }
-                            TextButton(onClick = { resolve(r, hide = true, ban = false) }) { Text("Ocultar", color = Slou.ink) }
-                            TextButton(onClick = { resolve(r, hide = true, ban = true) }) { Text("Ocultar y bloquear", color = Slou.danger) }
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(enabled = !busy, onClick = { resolve(r, hide = false, ban = false) }) { Text("Dejarlo", color = Slou.ink) }
+                            TextButton(enabled = !busy, onClick = { resolve(r, hide = true, ban = false) }) { Text("Ocultar", color = Slou.ink) }
+                            TextButton(enabled = !busy, onClick = { resolve(r, hide = true, ban = true) }) { Text("Ocultar y bloquear", color = Slou.danger) }
                         }
                     }
                 }

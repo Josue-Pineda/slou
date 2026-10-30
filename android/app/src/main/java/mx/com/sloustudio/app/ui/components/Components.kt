@@ -8,6 +8,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -221,14 +223,14 @@ fun SkeletonList(rows: Int = 4, modifier: Modifier = Modifier) {
 
 /** A figure with its label: the tiles of Resumen and Estadísticas. */
 @Composable
-fun MetricTile(label: String, value: String, modifier: Modifier = Modifier, note: String? = null, tone: Color = Slou.ink) {
+fun MetricTile(label: String, value: String, modifier: Modifier = Modifier, note: String? = null, tone: Color = Slou.ink, dark: Boolean = false, warn: Boolean = false) {
     Column(
-        modifier.background(Slou.surface, Slou.tileShape).padding(horizontal = 16.dp, vertical = 14.dp),
+        modifier.background(if (dark) Slou.ink else if (warn) Slou.warnBg else Slou.surface, Slou.tileShape).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Tag(label)
-        Text(value, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = tone)
-        if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = Slou.muted)
+        Tag(label, color = if (dark) Slou.brand else if (warn) Slou.warnText else Slou.muted)
+        Text(value, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = if (dark) Slou.surface else tone, maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 28.sp))
+        if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = if (dark) Slou.surface else Slou.muted)
     }
 }
 
