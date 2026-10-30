@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { History } from "lucide-react";
 import { api, dateOf, errorText, type User } from "./api";
 import { Empty, Loading, Modal, staffNav, useDebounced, useToast, WorkBar } from "./ui";
 import { CustomerForm, ImportCustomers, type CustomerFields } from "./CustomerAdmin";
-import { ClientProfile } from "./ClientProfile";
+import { ClientProfile, Section } from "./ClientProfile";
 
 interface Row {
   id: string; publicId: string; firstName: string; lastName: string; name: string; email: string; phone: string; createdAt: string; marketingOptIn: boolean; birthday: string | null;
@@ -126,11 +127,11 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
 
       {open ? (
         <Modal title={open.row.name} onClose={() => setOpen(null)}>
-          <dl className="facts">
+          <dl className="facts contact-facts">
             {isAdmin ? <div><dt>Cómo nos conoció</dt><dd>{open.row.referralSource ? REFERRAL[open.row.referralSource] ?? open.row.referralSource : "—"}</dd></div> : null}
             <div><dt>Registro</dt><dd>{dateOf(open.row.createdAt)}</dd></div>
             <div><dt>Contacto</dt><dd className="mono">{open.row.phone}</dd></div>
-            <div><dt>Correo</dt><dd>{open.row.email}</dd></div>
+            <div className="full"><dt>Correo</dt><dd>{open.row.email}</dd></div>
           </dl>
           <div className="head-actions">
             <button className="small" onClick={() => edit(open.row)}>Editar datos</button>
@@ -138,17 +139,17 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
           </div>
           <ClientProfile id={open.row.id} />
           {open.changes.length ? (
-            <>
-              <h3 className="tag">Cambios en sus datos</h3>
-              <ul className="changes">
+            <Section icon={History} title="Cambios en sus datos" count={open.changes.length}>
+              <ul className="profile-list">
                 {open.changes.map((ch, i) => (
                   <li key={i}>
-                    <span className="muted">{shortDate(ch.createdAt)} · {ch.staffName}</span> {ACTION[ch.action] ?? ch.action}
-                    {ch.changes && ch.action === "update" ? `: ${Object.entries(ch.changes).map(([k, [a, b]]) => `${FIELD[k] ?? k} ${String(a === true ? "sí" : a === false ? "no" : a)} → ${String(b === true ? "sí" : b === false ? "no" : b)}`).join(", ")}` : ""}
+                    <span><span className="muted">{shortDate(ch.createdAt)} · {ch.staffName}</span>
+                    <span className="block">{ACTION[ch.action] ?? ch.action}
+                    {ch.changes && ch.action === "update" ? `: ${Object.entries(ch.changes).map(([k, [a, b]]) => `${FIELD[k] ?? k} ${String(a === true ? "sí" : a === false ? "no" : a)} → ${String(b === true ? "sí" : b === false ? "no" : b)}`).join(", ")}` : ""}</span></span>
                   </li>
                 ))}
               </ul>
-            </>
+            </Section>
           ) : null}
         </Modal>
       ) : null}

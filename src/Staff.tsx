@@ -206,8 +206,8 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
             ) : (
               <>
                 <div className="two">
-                  <button onClick={() => setPicker("scan")}><ScanLine className="btn-icon" aria-hidden />Escanear</button>
-                  <button onClick={() => setPicker("search")}><Search className="btn-icon" aria-hidden />Buscar</button>
+                  <button className="secondary" onClick={() => setPicker("scan")}><ScanLine className="btn-icon" aria-hidden />Escanear</button>
+                  <button className="secondary" onClick={() => setPicker("search")}><Search className="btn-icon" aria-hidden />Buscar</button>
                 </div>
                 <button className="secondary full" onClick={() => setPicker("create")}><Plus className="btn-icon" aria-hidden />Clienta nueva</button>
                 <p className="muted hint">Sin clienta, la venta se registra igual. Un paquete de clases sí necesita a la clienta.</p>

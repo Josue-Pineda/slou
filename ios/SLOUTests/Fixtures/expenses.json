@@ -2,8 +2,8 @@
   "month": "2026-10",
   "recurring": [
     {
-      "id": "07a94d5b-1da0-4d1f-8ed0-3e174d391af3",
-      "name": "Agua mvtxdk0q",
+      "id": "92874e57-da68-4f1b-a167-a6062bf7e9f5",
+      "name": "Agua mvu6m3xh",
       "expectedCents": 30000,
       "active": 1,
       "autoFrom": null,
@@ -11,9 +11,62 @@
       "cycleFrom": null,
       "due": 1,
       "dueDay": 1,
+      "categoryId": null,
+      "category": "Gastos fijos",
       "unconfirmedId": null,
       "paidOn": null,
       "paidCents": 30000,
+      "lastCents": null
+    },
+    {
+      "id": "3fed6a42-43c6-4ef7-8ebe-44ca683cb54b",
+      "name": "Contador mvu6m3xh",
+      "expectedCents": 80000,
+      "active": 1,
+      "autoFrom": "2026-10",
+      "everyMonths": 1,
+      "cycleFrom": null,
+      "due": 1,
+      "dueDay": null,
+      "categoryId": "94df11e8-2594-4e5a-8ba8-760d0eb787f0",
+      "category": "Obra mvu6m3xh",
+      "unconfirmedId": "10745b141cf8f0fc4fb96a4dbc3d0f06",
+      "paidOn": null,
+      "paidCents": 80000,
+      "lastCents": null
+    },
+    {
+      "id": "a7a37b2e-cbb4-43d6-bc87-316a6eb3a2a7",
+      "name": "Gimnasio mvu6m3xh",
+      "expectedCents": 70000,
+      "active": 1,
+      "autoFrom": null,
+      "everyMonths": 1,
+      "cycleFrom": null,
+      "due": 1,
+      "dueDay": null,
+      "categoryId": "94df11e8-2594-4e5a-8ba8-760d0eb787f0",
+      "category": "Obra mvu6m3xh",
+      "unconfirmedId": null,
+      "paidOn": null,
+      "paidCents": 70000,
+      "lastCents": null
+    },
+    {
+      "id": "b0d12008-7d24-483a-8568-b9af34798f56",
+      "name": "Hosting mvu6m3xh",
+      "expectedCents": 9900,
+      "active": 1,
+      "autoFrom": "2026-10",
+      "everyMonths": 1,
+      "cycleFrom": null,
+      "due": 1,
+      "dueDay": null,
+      "categoryId": "94df11e8-2594-4e5a-8ba8-760d0eb787f0",
+      "category": "Obra mvu6m3xh",
+      "unconfirmedId": null,
+      "paidOn": null,
+      "paidCents": 9900,
       "lastCents": null
     },
     {
@@ -26,14 +79,16 @@
       "cycleFrom": null,
       "due": 1,
       "dueDay": null,
-      "unconfirmedId": "45ed6d64f7914087425e5b7e0486d02c",
+      "categoryId": null,
+      "category": "Gastos fijos",
+      "unconfirmedId": "e5d6482f75a472ad5e8d099d0fa2263c",
       "paidOn": null,
       "paidCents": 53500,
       "lastCents": null
     },
     {
-      "id": "c2cda6e1-b5c9-4938-8a6d-6706979f70dc",
-      "name": "Local mvtxdk0q",
+      "id": "2746c3d1-ac12-409f-bcb0-186029069aa2",
+      "name": "Local mvu6m3xh",
       "expectedCents": 100000,
       "active": 1,
       "autoFrom": "2026-10",
@@ -41,6 +96,8 @@
       "cycleFrom": null,
       "due": 1,
       "dueDay": 1,
+      "categoryId": null,
+      "category": "Gastos fijos",
       "unconfirmedId": null,
       "paidOn": "2026-10-29",
       "paidCents": 100000,
@@ -56,6 +113,8 @@
       "cycleFrom": "2026-10",
       "due": 1,
       "dueDay": null,
+      "categoryId": null,
+      "category": "Gastos fijos",
       "unconfirmedId": null,
       "paidOn": null,
       "paidCents": 0,
@@ -71,14 +130,16 @@
       "cycleFrom": null,
       "due": 1,
       "dueDay": 10,
+      "categoryId": null,
+      "category": "Gastos fijos",
       "unconfirmedId": null,
       "paidOn": null,
       "paidCents": 0,
       "lastCents": 3800000
     },
     {
-      "id": "b504b69c-de1f-46a3-800f-bcc88be7179a",
-      "name": "Software mvtxdk0q",
+      "id": "5f2d0f89-60a0-4a07-9056-078434185ad9",
+      "name": "Software mvu6m3xh",
       "expectedCents": 25000,
       "active": 1,
       "autoFrom": null,
@@ -86,6 +147,8 @@
       "cycleFrom": "2026-10",
       "due": 1,
       "dueDay": null,
+      "categoryId": null,
+      "category": "Gastos fijos",
       "unconfirmedId": null,
       "paidOn": null,
       "paidCents": 0,
@@ -101,7 +164,9 @@
       "cycleFrom": null,
       "due": 1,
       "dueDay": null,
-      "unconfirmedId": "264d5a3db9973a3aa3846a864ab6f9ce",
+      "categoryId": null,
+      "category": "Gastos fijos",
+      "unconfirmedId": "e94829e785e58d45d67a15b4538fdffe",
       "paidOn": null,
       "paidCents": 130000,
       "lastCents": null
@@ -109,97 +174,324 @@
   ],
   "entries": [
     {
-      "id": "59f03467616f3cc175a0a86bc51c3e17",
+      "id": "779ebc72b7c77afc0662cf32f4bfb358",
       "kind": "fixed",
-      "recurringId": "c2cda6e1-b5c9-4938-8a6d-6706979f70dc",
+      "recurringId": "2746c3d1-ac12-409f-bcb0-186029069aa2",
       "category": "Gastos fijos",
-      "concept": "Local mvtxdk0q",
+      "categoryId": "cat-fijos",
+      "concept": "Local mvu6m3xh",
       "period": "2026-10",
       "spentOn": "2026-10-29",
       "amountCents": 100000,
       "paidFrom": "SLOU",
+      "accountId": "acc-slou",
       "note": "Automático",
       "vatCents": null,
       "voidedAt": null
     },
     {
-      "id": "fbc3ddab-7be1-4794-b712-5a221e72e600",
+      "id": "10745b141cf8f0fc4fb96a4dbc3d0f06",
       "kind": "fixed",
-      "recurringId": "07a94d5b-1da0-4d1f-8ed0-3e174d391af3",
-      "category": "Gastos fijos",
-      "concept": "Agua mvtxdk0q",
+      "recurringId": "3fed6a42-43c6-4ef7-8ebe-44ca683cb54b",
+      "category": "Obra mvu6m3xh",
+      "categoryId": "94df11e8-2594-4e5a-8ba8-760d0eb787f0",
+      "concept": "Contador mvu6m3xh",
       "period": "2026-10",
       "spentOn": null,
-      "amountCents": 30000,
+      "amountCents": 80000,
       "paidFrom": "SLOU",
+      "accountId": "acc-slou",
+      "note": "Automático",
+      "vatCents": null,
+      "voidedAt": null
+    },
+    {
+      "id": "3c1650c8-8444-4b85-9b1f-865f1bdd1298",
+      "kind": "fixed",
+      "recurringId": "b0d12008-7d24-483a-8568-b9af34798f56",
+      "category": "Gastos fijos",
+      "categoryId": "cat-fijos",
+      "concept": "Hosting mvu6m3xh",
+      "period": "2026-10",
+      "spentOn": null,
+      "amountCents": 9900,
+      "paidFrom": "SLOU",
+      "accountId": "acc-slou",
       "note": null,
       "vatCents": null,
       "voidedAt": null
     },
     {
-      "id": "13e4d1b44f6ce905a2ab2623d04ebe12",
+      "id": "6157b290-e985-478f-926a-14db619ea985",
       "kind": "fixed",
-      "recurringId": "b504b69c-de1f-46a3-800f-bcc88be7179a",
+      "recurringId": "a7a37b2e-cbb4-43d6-bc87-316a6eb3a2a7",
+      "category": "Obra mvu6m3xh",
+      "categoryId": "94df11e8-2594-4e5a-8ba8-760d0eb787f0",
+      "concept": "Gimnasio mvu6m3xh",
+      "period": "2026-10",
+      "spentOn": null,
+      "amountCents": 70000,
+      "paidFrom": "SLOU",
+      "accountId": "acc-slou",
+      "note": null,
+      "vatCents": null,
+      "voidedAt": null
+    },
+    {
+      "id": "116bffb8-9b62-4fb0-bef1-bf74e653b717",
+      "kind": "fixed",
+      "recurringId": "92874e57-da68-4f1b-a167-a6062bf7e9f5",
       "category": "Gastos fijos",
-      "concept": "Software mvtxdk0q",
+      "categoryId": "cat-fijos",
+      "concept": "Agua mvu6m3xh",
+      "period": "2026-10",
+      "spentOn": null,
+      "amountCents": 30000,
+      "paidFrom": "SLOU",
+      "accountId": "acc-slou",
+      "note": null,
+      "vatCents": null,
+      "voidedAt": null
+    },
+    {
+      "id": "4fe3b6af7198de2ae9b6ee38acdd5d1d",
+      "kind": "fixed",
+      "recurringId": "5f2d0f89-60a0-4a07-9056-078434185ad9",
+      "category": "Gastos fijos",
+      "categoryId": "cat-fijos",
+      "concept": "Software mvu6m3xh",
       "period": "2026-10",
       "spentOn": null,
       "amountCents": 25000,
       "paidFrom": "SLOU",
+      "accountId": "acc-slou",
       "note": "Automático",
       "vatCents": null,
-      "voidedAt": "2026-10-29T19:17:22.342Z"
+      "voidedAt": "2026-10-29T23:35:58.578Z"
     },
     {
-      "id": "264d5a3db9973a3aa3846a864ab6f9ce",
+      "id": "e94829e785e58d45d67a15b4538fdffe",
       "kind": "fixed",
       "recurringId": "rec-fitune",
       "category": "Gastos fijos",
+      "categoryId": "cat-fijos",
       "concept": "Suscripción Fitune",
       "period": "2026-10",
       "spentOn": null,
       "amountCents": 130000,
       "paidFrom": "SLOU",
+      "accountId": "acc-slou",
       "note": "Automático",
       "vatCents": null,
       "voidedAt": null
     },
     {
-      "id": "45ed6d64f7914087425e5b7e0486d02c",
+      "id": "e5d6482f75a472ad5e8d099d0fa2263c",
       "kind": "fixed",
       "recurringId": "rec-telefono",
       "category": "Gastos fijos",
+      "categoryId": "cat-fijos",
       "concept": "Internet y teléfono",
       "period": "2026-10",
       "spentOn": null,
       "amountCents": 53500,
       "paidFrom": "SLOU",
+      "accountId": "acc-slou",
       "note": "Automático",
       "vatCents": null,
       "voidedAt": null
     },
     {
-      "id": "73277cf8-7a0a-47f0-b47f-7a867ecff08e",
+      "id": "stripe-fee-cs_test_mvu6m3xh_8",
       "kind": "variable",
       "recurringId": null,
-      "category": "Remodelación del local nuevo y recepción",
-      "concept": "Pago Daniel por la instalación eléctrica del segundo piso y materiales",
+      "category": "Comisiones Stripe",
+      "categoryId": "949eeb469a130d6f6bc8d3efc60b2732",
+      "concept": "Comisión · En línea 5 mvu6m3xh",
       "period": "2026-10",
       "spentOn": "2026-10-29",
-      "amountCents": 99999999,
-      "paidFrom": "SLOU",
+      "amountCents": 6612,
+      "paidFrom": "Stripe",
+      "accountId": "d6280218b73d6d858b0b16a129642410",
+      "note": "cs_test_mvu6m3xh_8",
+      "vatCents": 912,
+      "voidedAt": null
+    },
+    {
+      "id": "stripe-fee-cs_test_mvu6m3xh_7",
+      "kind": "variable",
+      "recurringId": null,
+      "category": "Comisiones Stripe",
+      "categoryId": "949eeb469a130d6f6bc8d3efc60b2732",
+      "concept": "Comisión · En línea 5 mvu6m3xh",
+      "period": "2026-10",
+      "spentOn": "2026-10-29",
+      "amountCents": 6612,
+      "paidFrom": "Stripe",
+      "accountId": "d6280218b73d6d858b0b16a129642410",
+      "note": "cs_test_mvu6m3xh_7",
+      "vatCents": 912,
+      "voidedAt": null
+    },
+    {
+      "id": "stripe-fee-cs_test_mvu6m3xh_6",
+      "kind": "variable",
+      "recurringId": null,
+      "category": "Comisiones Stripe",
+      "categoryId": "949eeb469a130d6f6bc8d3efc60b2732",
+      "concept": "Comisión · En línea 5 mvu6m3xh",
+      "period": "2026-10",
+      "spentOn": "2026-10-29",
+      "amountCents": 6612,
+      "paidFrom": "Stripe",
+      "accountId": "d6280218b73d6d858b0b16a129642410",
+      "note": "cs_test_mvu6m3xh_6",
+      "vatCents": 912,
+      "voidedAt": null
+    },
+    {
+      "id": "stripe-fee-cs_test_mvu6m3xh_4",
+      "kind": "variable",
+      "recurringId": null,
+      "category": "Comisiones Stripe",
+      "categoryId": "949eeb469a130d6f6bc8d3efc60b2732",
+      "concept": "Comisión · SLOU First Time mvu6m3xh",
+      "period": "2026-10",
+      "spentOn": "2026-10-29",
+      "amountCents": 6612,
+      "paidFrom": "Stripe",
+      "accountId": "d6280218b73d6d858b0b16a129642410",
+      "note": "cs_test_mvu6m3xh_4",
+      "vatCents": 912,
+      "voidedAt": null
+    },
+    {
+      "id": "stripe-fee-cs_test_mvu6m3xh_1",
+      "kind": "variable",
+      "recurringId": null,
+      "category": "Comisiones Stripe",
+      "categoryId": "949eeb469a130d6f6bc8d3efc60b2732",
+      "concept": "Comisión · En línea 5 mvu6m3xh",
+      "period": "2026-10",
+      "spentOn": "2026-10-29",
+      "amountCents": 6612,
+      "paidFrom": "Stripe",
+      "accountId": "d6280218b73d6d858b0b16a129642410",
+      "note": "cs_test_mvu6m3xh_1",
+      "vatCents": 912,
+      "voidedAt": null
+    },
+    {
+      "id": "32218c15-6768-43c0-817a-8e5ad9b8dd3c",
+      "kind": "variable",
+      "recurringId": null,
+      "category": "Obra mvu6m3xh",
+      "categoryId": "94df11e8-2594-4e5a-8ba8-760d0eb787f0",
+      "concept": "Pintura",
+      "period": "2026-10",
+      "spentOn": "2026-10-01",
+      "amountCents": 50000,
+      "paidFrom": "Cuenta personal mvu6m3xh",
+      "accountId": "63ca150e-97d6-4a80-aee4-b95412a1d85f",
+      "note": null,
+      "vatCents": null,
+      "voidedAt": null
+    },
+    {
+      "id": "4add2fe0-6a9f-4db4-9c55-0639110c6fda",
+      "kind": "variable",
+      "recurringId": null,
+      "category": "Obra mvu6m3xh",
+      "categoryId": "94df11e8-2594-4e5a-8ba8-760d0eb787f0",
+      "concept": "Brochas",
+      "period": "2026-10",
+      "spentOn": null,
+      "amountCents": 12000,
+      "paidFrom": "Cuenta personal mvu6m3xh",
+      "accountId": "63ca150e-97d6-4a80-aee4-b95412a1d85f",
       "note": null,
       "vatCents": null,
       "voidedAt": null
     }
   ],
   "categories": [
+    "Comisiones Stripe",
+    "Decoración",
+    "Gastos fijos",
     "Insumos smoothies",
-    "Remodelación del local nuevo y recepción"
+    "Limpieza",
+    "Mantenimiento",
+    "Obra mvu6m3xh",
+    "Otros",
+    "Publicidad",
+    "Tienda"
   ],
   "accounts": [
     "SLOU",
-    "Cuenta personal de Montse",
-    "Montse mvtxdk0q"
-  ]
+    "Cuenta personal mvu6m3xh",
+    "Montse mvu6m3xh",
+    "Stripe"
+  ],
+  "catalog": {
+    "categories": [
+      {
+        "id": "949eeb469a130d6f6bc8d3efc60b2732",
+        "name": "Comisiones Stripe"
+      },
+      {
+        "id": "cat-decoracion",
+        "name": "Decoración"
+      },
+      {
+        "id": "cat-fijos",
+        "name": "Gastos fijos"
+      },
+      {
+        "id": "9002c092-376f-484a-bee4-ad1310370d1c",
+        "name": "Insumos smoothies"
+      },
+      {
+        "id": "cat-limpieza",
+        "name": "Limpieza"
+      },
+      {
+        "id": "cat-mantenimiento",
+        "name": "Mantenimiento"
+      },
+      {
+        "id": "94df11e8-2594-4e5a-8ba8-760d0eb787f0",
+        "name": "Obra mvu6m3xh"
+      },
+      {
+        "id": "cat-otros",
+        "name": "Otros"
+      },
+      {
+        "id": "cat-publicidad",
+        "name": "Publicidad"
+      },
+      {
+        "id": "cat-tienda",
+        "name": "Tienda"
+      }
+    ],
+    "accounts": [
+      {
+        "id": "acc-slou",
+        "name": "SLOU"
+      },
+      {
+        "id": "63ca150e-97d6-4a80-aee4-b95412a1d85f",
+        "name": "Cuenta personal mvu6m3xh"
+      },
+      {
+        "id": "f40132d8-7c81-4962-a17c-36fd5b012ee8",
+        "name": "Montse mvu6m3xh"
+      },
+      {
+        "id": "d6280218b73d6d858b0b16a129642410",
+        "name": "Stripe"
+      }
+    ]
+  }
 }

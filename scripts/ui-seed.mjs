@@ -46,6 +46,11 @@ await call("POST", "/admin/finance/expenses", {
   category: `Remodelación del local nuevo y recepción ${run}`.slice(0, 40), concept: "Pago Daniel por la instalación eléctrica del segundo piso y materiales",
   period: month, spentOn: today, amountCents: 99999999, paidFrom: "SLOU",
 });
+// A new fixed cost with the longest name, in its own category, paid from the longest account.
+await call("POST", "/admin/finance/expenses", {
+  recurring: { name: `Mantenimiento mensual de reformers y equipo de pilates ${run}`.slice(0, 60) }, category: `Equipo y mantenimiento de reformers ${run}`.slice(0, 40),
+  period: month, spentOn: today, amountCents: 99999999, paidFrom: `Cuenta personal de Montserrat Pineda ${run}`.slice(0, 40),
+});
 
 // A product and a customer with long names, and a sale of many of them.
 const product = (await call("POST", "/staff/catalog", { name: `Calcetas antiderrapantes de algodón orgánico talla grande ${run}`.slice(0, 60), category: "merch", group: "Accesorios", priceCents: 12345, initialStock: 50 })).product;
