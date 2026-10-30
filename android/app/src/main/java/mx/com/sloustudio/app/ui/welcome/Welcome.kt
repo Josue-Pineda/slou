@@ -39,7 +39,9 @@ import mx.com.sloustudio.app.data.ApiError
 import mx.com.sloustudio.app.data.CodeSent
 import mx.com.sloustudio.app.data.LoginConfig
 import mx.com.sloustudio.app.data.SignInResult
+import mx.com.sloustudio.app.platform.Biometric
 import mx.com.sloustudio.app.platform.GoogleSignIn
+import mx.com.sloustudio.app.platform.fragmentActivity
 import mx.com.sloustudio.app.platform.QrScanner
 import mx.com.sloustudio.app.session.AppViewModel
 import mx.com.sloustudio.app.ui.components.ErrorText
@@ -65,7 +67,7 @@ fun SignedOut(model: AppViewModel, initial: String? = null) {
         "entrar" -> EntrarScreen(model, close)
         "register" -> RegisterScreen(model, close)
         "recover" -> RecoverScreen(model, close)
-        else -> WelcomeScreen(open = { screen = it })
+        else -> WelcomeScreen(model, open = { screen = it })
     }
 }
 
@@ -75,8 +77,23 @@ fun SplashScreen() {
 }
 
 @Composable
-private fun WelcomeScreen(open: (String) -> Unit) {
+private fun WelcomeScreen(model: AppViewModel, open: (String) -> Unit) {
     val uri = LocalUriHandler.current
+    val activity = LocalContext.current.fragmentActivity()
+    val scope = rememberCoroutineScope()
+    var biometric by remember { mutableStateOf(Biometric.saved && activity != null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun biometricSignIn() = scope.launch {
+        error = null
+        try {
+            if (activity != null && Biometric.signIn(activity)) model.start()
+        } catch (_: ApiError) {
+            biometric = Biometric.saved
+            error = "Tu acceso con huella o rostro venció. Entra de nuevo."
+        }
+    }
+
     Column(
         Modifier.fillMaxSize().background(Slou.page).safeDrawingPadding().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -89,8 +106,10 @@ private fun WelcomeScreen(open: (String) -> Unit) {
         Text("Breathe. Align. Move SLOU", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp), color = Slou.muted)
         Spacer(Modifier.weight(1f))
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            PrimaryButton("Entrar", onClick = { open("entrar") })
+            if (biometric) PrimaryButton("Entrar con huella o rostro", onClick = { biometricSignIn() })
+            PrimaryButton("Entrar", onClick = { open("entrar") }, tint = if (biometric) Slou.brand else Slou.ink)
             PrimaryButton("Crear mi cuenta", onClick = { open("register") }, tint = Slou.brand)
+            if (error != null) Text(error!!, style = MaterialTheme.typography.bodySmall, color = Slou.danger, textAlign = TextAlign.Center)
             TextButton(onClick = { open("recover") }) {
                 Text("Tengo el código de recepción", style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText)
             }
@@ -138,7 +157,7 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
     }
 
     suspend fun handle(r: SignInResult) {
-        if (r.needsProfile == true) complete = r else model.start()
+        if (r.needsProfile == true) complete = r else model.signedIn()
     }
 
     val profile = complete?.profile
@@ -201,7 +220,7 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
                     Tag("Servidor de desarrollo (equipo)")
                     Field(devEmail, { devEmail = it.trim() }, "Correo", keyboard = KeyboardType.Email)
                     PrimaryButton("Entrar sin Google", tint = Slou.brand, onClick = {
-                        act { Api.post("/auth/dev", mapOf("email" to devEmail)); model.start() }
+                        act { Api.post("/auth/dev", mapOf("email" to devEmail)); model.signedIn() }
                     })
                 }
                 if (!codes && doors?.google != true && config?.devLogin != true) Panel {
@@ -249,7 +268,7 @@ private fun CompleteProfile(model: AppViewModel, ticket: String, profile: SignIn
                 busy = true; error = null
                 try {
                     Api.post("/auth/complete", CompleteBody(ticket, firstName, lastName, phone, email, privacy, marketing))
-                    model.start()
+                    model.signedIn()
                 } catch (e: ApiError) { error = e.message }
                 busy = false
             }

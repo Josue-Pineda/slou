@@ -22,8 +22,13 @@ app/src/main/java/mx/com/sloustudio/app/
   platform/   GoogleSignIn (Credential Manager), QrScanner (ML Kit), QrImage (ZXing)
   ui/theme/   Slou colors, Manrope, shapes 28/20/14, motion
   ui/components/  Panel, SectionTitle, Tag, Logo, PrimaryButton, PillSwitch, SkeletonList, MetricTile, riseIn, forms
-  ui/welcome/ Bienvenida, Entrar (code + Google), perfil la primera vez, Crear cuenta, Recuperar
-  ui/shell/   Tabs by role (client 5; admin 5; reception 3)
+  ui/welcome/ Bienvenida, Entrar (code + Google + fingerprint/face), perfil la primera vez, Crear cuenta, Recuperar
+  ui/home/    Inicio (next class, streak, tiles, 6-month bars, latest post)
+  ui/book/    Reservar (days, classes, bed sheet, waiver) and Mis clases (cancel)
+  ui/community/ Comunidad (posts, photos via Coil, likes, comments, report/block; staff: compose, moderation)
+  ui/buy/     Comprar paquete (Stripe Checkout in a Custom Tab)
+  ui/account/ Cuenta
+  ui/shell/   Tabs by role (client 5; admin 5; reception 3); model.tab drives the selected tab
 ```
 
 ## API client
@@ -88,5 +93,14 @@ the dev server hands back), `SLOU_CLEAR_SESSION=1`, `SLOU_TAB=<tab id>`,
 
 ## Not yet (see the phase plan)
 
-Client tabs (phase 2), staff tabs (phase 3), Play Integrity, FCM reminders,
-fingerprint/face sign-in, the pre-class nudge (phase 4), Play listing (phase 5).
+Staff tabs (phase 3), Play Integrity, FCM reminders and the pre-class nudge
+(phase 4; Cuenta has a TODO where the notification rows go), Play listing (phase 5).
+
+## Entrar con huella o rostro
+
+Same server contract as iOS Face ID (`/auth/device/register`, `/auth/device`,
+`/auth/device/forget`, `deviceId` on `/auth/logout`). The 90-day token is
+encrypted with an AES-GCM Keystore key that needs strong biometrics and dies
+when a new fingerprint or face is enrolled; ciphertext and IV live in
+SharedPreferences. Unlike iOS, setting it up asks for the finger once (the key
+needs it to encrypt). MainActivity is a FragmentActivity for BiometricPrompt.

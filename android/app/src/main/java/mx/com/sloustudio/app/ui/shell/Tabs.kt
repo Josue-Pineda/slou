@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,14 +24,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.ui.graphics.ImageBitmap
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -45,19 +45,27 @@ import com.composables.icons.lucide.MessagesSquare
 import com.composables.icons.lucide.QrCode
 import com.composables.icons.lucide.ShoppingCart
 import com.composables.icons.lucide.Users
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import mx.com.sloustudio.app.platform.BiometricToggle
 import mx.com.sloustudio.app.platform.QrImage
 import mx.com.sloustudio.app.session.AppViewModel
+import mx.com.sloustudio.app.ui.account.AccountScreen
+import mx.com.sloustudio.app.ui.book.BookScreen
+import mx.com.sloustudio.app.ui.buy.BuyPackagesScreen
+import mx.com.sloustudio.app.ui.community.CommunityScreen
 import mx.com.sloustudio.app.ui.components.Logo
 import mx.com.sloustudio.app.ui.components.Panel
 import mx.com.sloustudio.app.ui.components.PrimaryButton
 import mx.com.sloustudio.app.ui.components.SectionTitle
 import mx.com.sloustudio.app.ui.components.Tag
 import mx.com.sloustudio.app.ui.components.riseIn
+import mx.com.sloustudio.app.ui.home.HomeScreen
 import mx.com.sloustudio.app.ui.theme.Slou
 
 // The signed-in app: the client's five tabs or the staff's (by role), as in
-// ios/SLOU/SLOUApp.swift and StaffViews.swift. Phase 1 lays out the navigation;
-// the screens behind each tab come in phases 2 (client) and 3 (staff).
+// ios/SLOU/SLOUApp.swift and StaffViews.swift. The staff screens behind each
+// tab come in phase 3.
 
 data class TabSpec(val id: String, val label: String, val icon: ImageVector)
 
@@ -82,7 +90,15 @@ private fun staffTabs(admin: Boolean) = buildList {
 @Composable
 fun SignedIn(model: AppViewModel) {
     val tabs = if (model.isStaff) staffTabs(model.isAdmin) else clientTabs
-    var tab by rememberSaveable { mutableStateOf(model.tab?.takeIf { t -> tabs.any { it.id == t } } ?: tabs.first().id) }
+    // model.tab is the source of truth, so Inicio's shortcuts and a tapped
+    // notification can switch tabs, as on iOS.
+    val tab = model.tab?.takeIf { t -> tabs.any { it.id == t } } ?: tabs.first().id
+    var buying by rememberSaveable { mutableStateOf(false) }
+    if (buying) {
+        BuyPackagesScreen(model, onClose = { buying = false })
+        return
+    }
+    val buy = { buying = true }
     Scaffold(
         containerColor = Slou.page,
         bottomBar = {
@@ -90,7 +106,7 @@ fun SignedIn(model: AppViewModel) {
                 tabs.forEach { t ->
                     NavigationBarItem(
                         selected = tab == t.id,
-                        onClick = { tab = t.id },
+                        onClick = { model.tab = t.id },
                         icon = { Icon(t.icon, contentDescription = null) },
                         label = { Text(t.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                         colors = NavigationBarItemDefaults.colors(
@@ -102,31 +118,39 @@ fun SignedIn(model: AppViewModel) {
             }
         },
     ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            val spec = tabs.first { it.id == tab }
+        // Each screen scrolls by itself; the insets the bars take are consumed
+        // so a keyboard over Comunidad does not leave a gap.
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             when (tab) {
-                "tarjeta" -> MyCode(model)
-                "cuenta" -> Account(model)
-                else -> Placeholder(spec.label, model)
+                "inicio" -> HomeScreen(model, onBuy = buy)
+                "reservar" -> BookScreen(model, onBuy = buy)
+                "comunidad" -> CommunityScreen(model)
+                "tarjeta" -> Scrolling { MyCode(model) }
+                "cuenta" -> AccountScreen(model, onBuy = buy, extraSettings = { BiometricToggle() })
+                else -> Scrolling { StaffPlaceholder(tabs.first { it.id == tab }.label, model) }
             }
         }
     }
 }
 
 @Composable
-private fun Placeholder(title: String, model: AppViewModel) {
+private fun Scrolling(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun StaffPlaceholder(title: String, model: AppViewModel) {
     SectionTitle(title)
     Panel(Modifier.riseIn(0)) {
         Text("Hola, ${model.me?.user?.firstName ?: model.me?.user?.name ?: ""}", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
-        Text(
-            if (model.isStaff) "Esta sección llega en la fase 3 de la app Android." else "Esta sección llega en la fase 2 de la app Android.",
-            style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText,
-        )
+        Text("Esta sección llega en la fase 3 de la app Android.", style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText)
     }
-    if (model.isStaff) PrimaryButton("Salir", tint = Slou.brand, onClick = model::signOut, modifier = Modifier.riseIn(1))
+    Panel(Modifier.riseIn(1)) { BiometricToggle() }
+    PrimaryButton("Salir", tint = Slou.brand, onClick = model::signOut, modifier = Modifier.riseIn(2))
 }
 
 /** Mi código: the QR reception scans to find her and check her in ("SLOU:<publicId>"). */
@@ -151,17 +175,4 @@ private fun MyCode(model: AppViewModel) {
             }
         }
     }
-}
-
-@Composable
-private fun Account(model: AppViewModel) {
-    val user = model.me?.user ?: return
-    SectionTitle("Cuenta")
-    Panel(Modifier.riseIn(0)) {
-        Tag("Nombre")
-        Text(listOfNotNull(user.firstName, user.lastName).joinToString(" ").ifBlank { user.name ?: "" }, style = MaterialTheme.typography.bodyLarge, color = Slou.ink)
-        Tag("Correo")
-        Text(user.email, style = MaterialTheme.typography.bodyLarge, color = Slou.ink)
-    }
-    PrimaryButton("Salir", tint = Slou.brand, onClick = model::signOut, modifier = Modifier.riseIn(1))
 }

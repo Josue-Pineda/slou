@@ -45,7 +45,8 @@ object Api {
     private lateinit var cookies: SessionCookies
     private val jsonType = "application/json".toMediaType()
 
-    private val client by lazy {
+    /** The one HTTP client: also loads the community photos (Coil), with the same headers. */
+    val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .cookieJar(cookies)    // the session cookie survives app restarts
             .callTimeout(20, TimeUnit.SECONDS)
@@ -98,7 +99,7 @@ object Api {
         // Resolved as a string so a query ("?date=…") stays a query.
         val request = Request.Builder().url("${ApiConfig.base}/api$path").method(method, body).build()
         val response = try {
-            client.newCall(request).execute()
+            http.newCall(request).execute()
         } catch (_: IOException) {
             throw ApiError(0, "offline")
         }

@@ -1,24 +1,40 @@
 package mx.com.sloustudio.app
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.fragment.app.FragmentActivity
+import android.util.Log
+import kotlinx.coroutines.launch
+import mx.com.sloustudio.app.platform.Biometric
 import mx.com.sloustudio.app.session.AppViewModel
 import mx.com.sloustudio.app.session.AppViewModel.Phase
 import mx.com.sloustudio.app.ui.shell.SignedIn
+import mx.com.sloustudio.app.ui.theme.Slou
 import mx.com.sloustudio.app.ui.theme.SlouTheme
 import mx.com.sloustudio.app.ui.welcome.SignedOut
 import mx.com.sloustudio.app.ui.welcome.SplashScreen
 
-class MainActivity : ComponentActivity() {
+// A FragmentActivity because BiometricPrompt (fingerprint/face sign-in) needs one.
+class MainActivity : FragmentActivity() {
     private val model: AppViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Biometric.init(this)
         // Debug builds take launch hooks for unattended checks against a local
         // server with dev login (see README): adb shell am start … -e SLOU_DEV_LOGIN admin@slou.test
         val extras = intent.extras
@@ -35,9 +51,46 @@ class MainActivity : ComponentActivity() {
                 when (model.phase) {
                     Phase.LOADING -> SplashScreen()
                     Phase.SIGNED_OUT -> SignedOut(model, screen)
-                    Phase.SIGNED_IN -> SignedIn(model)
+                    Phase.SIGNED_IN -> {
+                        SignedIn(model)
+                        BiometricOffer(model)
+                    }
                 }
             }
+        }
+    }
+
+    /** The question after signing in, once per sign-in (iOS: FaceIDOffer). */
+    @Composable
+    private fun BiometricOffer(model: AppViewModel) {
+        val scope = rememberCoroutineScope()
+        var error by remember { mutableStateOf<String?>(null) }
+        if (model.offerBiometric) AlertDialog(
+            onDismissRequest = { model.offerBiometric = false },
+            containerColor = Slou.surface,
+            title = { Text("¿Entrar con huella o rostro la próxima vez?", style = MaterialTheme.typography.titleMedium, color = Slou.ink) },
+            text = { Text("Tu sesión queda guardada en este teléfono y solo se abre con tu huella o tu rostro.", color = Slou.bodyText) },
+            confirmButton = {
+                TextButton(onClick = {
+                    model.offerBiometric = false
+                    scope.launch {
+                        try { Biometric.enroll(this@MainActivity) } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            Log.w("SLOU", "biometric enroll failed", e)
+                            error = "No se pudo activar la huella o el rostro. Intenta desde Cuenta más tarde."
+                        }
+                    }
+                }) { Text("Sí, usarla", color = Slou.ink) }
+            },
+            dismissButton = { TextButton(onClick = { model.offerBiometric = false }) { Text("Ahora no", color = Slou.ink) } },
+        )
+        error?.let { message ->
+            AlertDialog(
+                onDismissRequest = { error = null },
+                containerColor = Slou.surface,
+                text = { Text(message, color = Slou.bodyText) },
+                confirmButton = { TextButton(onClick = { error = null }) { Text("OK", color = Slou.ink) } },
+            )
         }
     }
 }

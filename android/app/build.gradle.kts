@@ -65,6 +65,12 @@ dependencies {
     implementation(libs.code.scanner)
     implementation(libs.zxing.core)
     implementation(libs.lucide)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.browser)
+    implementation(libs.biometric)
+    implementation(libs.fragment.ktx)
+    implementation(libs.exifinterface)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)

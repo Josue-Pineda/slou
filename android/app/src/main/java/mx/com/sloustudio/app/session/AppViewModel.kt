@@ -13,6 +13,7 @@ import mx.com.sloustudio.app.data.CodeSent
 import mx.com.sloustudio.app.data.Me
 import mx.com.sloustudio.app.data.Schedule
 import mx.com.sloustudio.app.data.SignInResult
+import mx.com.sloustudio.app.platform.Biometric
 
 // Who is signed in and the data every tab shares (ios/SLOU/AppModel.swift).
 // One place loads it so the tabs stay in sync after a booking or a cancellation.
@@ -24,6 +25,10 @@ class AppViewModel : ViewModel() {
     var schedule by mutableStateOf<Schedule?>(null); private set
     var error by mutableStateOf<String?>(null)
     var tab by mutableStateOf<String?>(null)
+    /** Ask once after signing in whether to sign in with fingerprint or face next time (iOS: offerFaceID). */
+    var offerBiometric by mutableStateOf(false)
+    /** Reservar shows "Mis clases" instead of the class list (iOS: showMine). */
+    var showMine by mutableStateOf(false)
 
     /** Launch hooks for unattended checks on a debug build (see README). */
     data class DebugHooks(val clearSession: Boolean = false, val devLogin: String? = null, val codeLogin: String? = null, val tab: String? = null)
@@ -46,6 +51,7 @@ class AppViewModel : ViewModel() {
                     val sent = Api.postFor<CodeSent, Map<String, String>>("/auth/code/send", mapOf("channel" to "email", "to" to email))
                     sent.devCode?.let { code ->
                         Api.postFor<SignInResult, Map<String, String>>("/auth/code/verify", mapOf("channel" to "email", "to" to email, "code" to code))
+                        offerBiometric = Biometric.available && !Biometric.saved
                     }
                 }
             }
@@ -68,9 +74,17 @@ class AppViewModel : ViewModel() {
         try { schedule = Api.get<Schedule>("/me/schedule") } catch (e: ApiError) { error = e.message }
     }
 
+    /** A door (code, Google, profile completed) just opened a session: offer the fingerprint, then load. */
+    fun signedIn() {
+        offerBiometric = Biometric.available && !Biometric.saved
+        start()
+    }
+
     fun signOut() {
         viewModelScope.launch {
-            runCatching { Api.post("/auth/logout", emptyMap<String, String>()) }
+            // Signing out also drops this phone's fingerprint/face token, here and on the server.
+            runCatching { Api.post("/auth/logout", mapOf("deviceId" to Biometric.deviceId)) }
+            Biometric.remove()
             Api.clearSession()
             me = null; schedule = null; tab = null
             phase = Phase.SIGNED_OUT
@@ -80,4 +94,19 @@ class AppViewModel : ViewModel() {
     /** Reception and admins get the staff app; everyone else the client app. */
     val isStaff get() = me?.user?.role == "staff" || me?.user?.role == "admin"
     val isAdmin get() = me?.user?.role == "admin"
+
+    /** The next class she has a bed in. */
+    val nextBooking: Schedule.Booking?
+        get() = schedule?.bookings?.filter { it.status == "booked" }?.minWithOrNull(compareBy({ it.date }, { it.time }))
+
+    /** The package her next booking would use: valid and with classes left. */
+    val currentPack: Schedule.Pack?
+        get() = schedule?.packages?.firstOrNull { it.left == null || it.left > 0 }
+
+    fun refresh() {
+        viewModelScope.launch {
+            runCatching { me = Api.get<Me>("/me") }
+            refreshSchedule()
+        }
+    }
 }
