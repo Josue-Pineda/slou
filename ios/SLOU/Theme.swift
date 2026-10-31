@@ -251,3 +251,64 @@ struct Logo: View {
             .accessibilityLabel("SLOU")
     }
 }
+
+
+// Shared 24-point silhouettes: the equipment, the class calendar and class passes.
+// Template rendering lets the native controls keep their selected/disabled colors.
+enum PilatesSymbol: CaseIterable, Hashable {
+    case home, booking, packages
+
+    var image: UIImage { Self.images[self]! }
+    private static let images = Dictionary(uniqueKeysWithValues: allCases.map { ($0, render($0)) })
+
+    private static func render(_ symbol: PilatesSymbol) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { context in
+            let c = context.cgContext
+            c.setStrokeColor(UIColor.black.cgColor)
+            c.setLineWidth(1.8)
+            c.setLineCap(.round)
+            c.setLineJoin(.round)
+            func line(_ points: [CGPoint]) {
+                guard let first = points.first else { return }
+                c.move(to: first)
+                for point in points.dropFirst() { c.addLine(to: point) }
+                c.strokePath()
+            }
+            switch symbol {
+            case .home:
+                c.stroke(CGRect(x: 3, y: 11, width: 18, height: 4))
+                c.stroke(CGRect(x: 7, y: 8, width: 8, height: 3))
+                line([CGPoint(x: 5, y: 15), CGPoint(x: 4, y: 20)])
+                line([CGPoint(x: 19, y: 15), CGPoint(x: 20, y: 20)])
+                line([CGPoint(x: 21, y: 11), CGPoint(x: 22, y: 5), CGPoint(x: 19, y: 5)])
+                line([CGPoint(x: 3, y: 11), CGPoint(x: 2, y: 8)])
+            case .booking:
+                c.addPath(UIBezierPath(roundedRect: CGRect(x: 3, y: 5, width: 18, height: 17), cornerRadius: 3).cgPath)
+                c.strokePath()
+                line([CGPoint(x: 7, y: 3), CGPoint(x: 7, y: 7)])
+                line([CGPoint(x: 17, y: 3), CGPoint(x: 17, y: 7)])
+                line([CGPoint(x: 3, y: 10), CGPoint(x: 21, y: 10)])
+                line([CGPoint(x: 6, y: 15), CGPoint(x: 18, y: 15)])
+                line([CGPoint(x: 7, y: 15), CGPoint(x: 7, y: 18)])
+                line([CGPoint(x: 17, y: 15), CGPoint(x: 17, y: 18)])
+                line([CGPoint(x: 18, y: 15), CGPoint(x: 19, y: 12)])
+                line([CGPoint(x: 9, y: 13), CGPoint(x: 14, y: 13)])
+            case .packages:
+                let back = UIBezierPath()
+                back.move(to: CGPoint(x: 6, y: 18)); back.addLine(to: CGPoint(x: 5, y: 18))
+                back.addQuadCurve(to: CGPoint(x: 3, y: 16), controlPoint: CGPoint(x: 3, y: 18))
+                back.addLine(to: CGPoint(x: 3, y: 5))
+                back.addQuadCurve(to: CGPoint(x: 5, y: 3), controlPoint: CGPoint(x: 3, y: 3))
+                back.addLine(to: CGPoint(x: 16, y: 3))
+                back.addQuadCurve(to: CGPoint(x: 18, y: 5), controlPoint: CGPoint(x: 18, y: 3))
+                c.addPath(back.cgPath)
+                c.addPath(UIBezierPath(roundedRect: CGRect(x: 7, y: 7, width: 14, height: 15), cornerRadius: 2.5).cgPath)
+                c.strokePath()
+                line([CGPoint(x: 11, y: 12), CGPoint(x: 17, y: 12)])
+                line([CGPoint(x: 11, y: 15), CGPoint(x: 17, y: 15)])
+                line([CGPoint(x: 11, y: 19), CGPoint(x: 12, y: 19)])
+                line([CGPoint(x: 16, y: 19), CGPoint(x: 17, y: 19)])
+            }
+        }
+    }
+}

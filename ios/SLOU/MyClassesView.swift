@@ -120,9 +120,9 @@ struct AccountView: View {
                     }
                 }
                 Section("Mi práctica") {
-                    NavigationLink { ClientHistoryView(purchases: false) } label: { Label("Historial de reservas", systemImage: "calendar") }
+                    NavigationLink { ClientHistoryView(purchases: false) } label: { Label { Text("Historial de reservas") } icon: { Image(uiImage: PilatesSymbol.booking.image).renderingMode(.template) } }
                     NavigationLink { ClientHistoryView(purchases: true) } label: { Label("Historial de compras", systemImage: "bag") }
-                    NavigationLink { ClientPackagesView() } label: { Label("Membresías y créditos", systemImage: "ticket") }
+                    NavigationLink { ClientPackagesView() } label: { Label { Text("Membresías y créditos") } icon: { Image(uiImage: PilatesSymbol.packages.image).renderingMode(.template) } }
                     Button { model.showCode = true } label: { Label("Mi código de acceso", systemImage: "qrcode") }
                 }
                 Section("Mi cuenta") {

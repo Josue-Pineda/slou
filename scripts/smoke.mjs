@@ -956,7 +956,7 @@ if (rmHour !== "00:00") {
   check("the reminder sweep finds her class within the window", rm1.body?.due >= 1, rm1.body);
   check("and never sends the same reminder twice", (await admin("POST", "/admin/push/run")).body?.due === 0);
   const rmText = (await bkAna("GET", "/me/reminder")).body;
-  check("the notification says which class and bed", /Tu clase de .* es a las/.test(rmText?.title ?? "") && /Cama 4/.test(rmText.body), rmText);
+  check("the notification names her class and confirms a place without a bed number", /Tu clase de .* es a las/.test(rmText?.title ?? "") && /Tu lugar está reservado/.test(rmText?.body ?? "") && !/cama\s*\d/i.test(rmText?.body ?? ""), rmText);
 }
 // The iOS app: APNs device tokens, and how it signs up (no App Attest set up locally).
 const iosToken = "ab".repeat(32);

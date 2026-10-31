@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type User } from "./api";
 import { BookTab, MyClassesTab, ScheduleLoading, useSchedule } from "./Book";
 import { BuyPanel } from "./Buy";
+import { PilatesCalendarIcon } from "./PilatesIcons";
 
 // The customer's account on the web: book and see her classes. The website
 // (/sitio) and the iOS app are where customers start; "/" is the studio's door.
@@ -26,7 +27,7 @@ export default function CardPage({ user, onLogout }: { user: User; onLogout: () 
       <nav className="app-tabs" role="tablist" aria-label="Secciones">
         {([["book", "Reservar"], ["mine", "Mis clases"]] as const).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => { setTab(k); sched.load(); }}>
-            {label}{k === "mine" && sched.data?.bookings.length ? <span className="badge">{sched.data.bookings.length}</span> : null}
+            <PilatesCalendarIcon size={20} />{label}{k === "mine" && sched.data?.bookings.length ? <span className="badge">{sched.data.bookings.length}</span> : null}
           </button>
         ))}
       </nav>
