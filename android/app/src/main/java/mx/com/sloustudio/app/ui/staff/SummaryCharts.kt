@@ -90,7 +90,7 @@ internal fun HomeInsights(insights: StaffHome.Insights, onWinBack: () -> Unit) {
                     Text(String.format(Locale.US, "%.1f", hour.avg), style = MaterialTheme.typography.bodySmall, color = Slou.muted)
                 }
             }
-            Text("Camas ocupadas en promedio de ${insights.beds}, últimos 30 días.", style = MaterialTheme.typography.bodySmall, color = Slou.muted)
+            Text("Lugares reservados en promedio de ${insights.beds}, últimos 30 días.", style = MaterialTheme.typography.bodySmall, color = Slou.muted)
         }
     }
     val income = insights.incomeMix.map { ChartSlice(it.label, it.cents.toDouble()) }

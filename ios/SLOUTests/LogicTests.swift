@@ -17,6 +17,11 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(Fmt.time("garbage"), "garbage", "unknown text shows as is, never a made-up hour")
     }
 
+    func testPurchaseDateUsesStudioDay() {
+        XCTAssertEqual(Fmt.purchaseDate("2026-10-31T03:00:00.000Z"), "Viernes 30 de octubre")
+        XCTAssertEqual(Fmt.purchaseDate("2026-10-31T06:00:00Z"), "Sábado 31 de octubre")
+    }
+
     func testDates() {
         XCTAssertEqual(AgendaView.iso(Fmt.day("2026-10-27")), "2026-10-27", "day and iso round-trip in the phone's time zone")
         XCTAssertEqual(Fmt.long("2026-10-27"), "Martes 27 de octubre")

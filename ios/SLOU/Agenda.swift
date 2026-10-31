@@ -124,8 +124,7 @@ struct ClassCard: View {
                     .foregroundStyle(k.inBeds.count >= beds ? Color.danger : Color.ok)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                let seats = k.seats(beds)
-                ForEach(seats.indices, id: \.self) { i in BedTile(bed: i + 1, booking: seats[i]) }
+                ForEach(k.inBeds) { booking in BookingTile(booking: booking) }
             }
             if k.waitlist > 0 { Label("\(k.waitlist) en lista de espera", systemImage: "hourglass").font(.caption).foregroundStyle(Color.muted) }
         }
@@ -137,15 +136,13 @@ struct ClassCard: View {
 
 extension Agenda { static var todayGuess: String { AgendaView.iso(.now) } }
 
-struct BedTile: View {
-    let bed: Int
+struct BookingTile: View {
     let booking: Agenda.Booking?
     private func short(_ b: Agenda.Booking) -> String { b.platform == nil ? Platform.of(b.via).short : Platform.label(via: b.via, platform: b.platform) }
 
     var body: some View {
         let p = booking.map { Platform.of($0.via) }
         HStack(spacing: 6) {
-            Text("\(bed)").font(.caption.monospacedDigit().weight(.bold)).frame(width: 16)
             if let b = booking {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(b.firstName).font(.caption.weight(.semibold)).lineLimit(1)
@@ -159,11 +156,11 @@ struct BedTile: View {
         .padding(.horizontal, 8).frame(height: 40)
         .foregroundStyle(p == nil ? Color.muted : Color.white)
         .background(p?.color.opacity(booking?.status == "no_show" ? 0.45 : 1) ?? Color.passMid.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .accessibilityLabel(booking.map { "Cama \(bed), \($0.name), \(p!.label)" } ?? "Cama \(bed), libre")
+        .accessibilityLabel(booking.map { "Lugar reservado, \($0.name), \(p!.label)" } ?? "Lugar disponible")
     }
 }
 
-// Reception books someone into a class: find her, pick the bed and how she pays.
+// Reception books someone into a class: find her and choose how she pays.
 struct AddBookingSheet: View {
     let date: String
     let time: String
@@ -174,7 +171,6 @@ struct AddBookingSheet: View {
     @State private var query = ""
     @State private var results: [Member] = []
     @State private var member: Member?
-    @State private var bed: Int?
     @State private var via = Platform.package
     @State private var busy = false
     @State private var error: String?
@@ -206,12 +202,10 @@ struct AddBookingSheet: View {
             }
             if full {
                 Section { Text("La clase está llena: entra a la lista de espera.").foregroundStyle(Color.muted) }
-            } else {
-                Section("Cama") { BedGrid(beds: beds, taken: taken, picked: $bed) }
             }
             if let error { Section { Text(error).foregroundStyle(Color.danger) } }
             Section {
-                Button(busy ? "Reservando…" : full ? "Agregar a la lista de espera" : bed.map { "Reservar la cama \($0)" } ?? "Reservar (primera cama libre)") { Task { await book() } }
+                Button(busy ? "Reservando…" : full ? "Agregar a la lista de espera" : "Reservar lugar") { Task { await book() } }
                     .font(.headline).disabled(member == nil || busy)
             }
         }
@@ -228,13 +222,13 @@ struct AddBookingSheet: View {
         }
     }
 
-    private struct NewBooking: Encodable { let userId: String; let date: String; let time: String; let via: String; let bed: Int?; let waitlist: Bool }
+    private struct NewBooking: Encodable { let userId: String; let date: String; let time: String; let via: String; let waitlist: Bool }
 
     private func book() async {
         guard let m = member else { return }
         busy = true; error = nil
         do {
-            try await API.shared.post("/staff/bookings", body: NewBooking(userId: m.id, date: date, time: time, via: via.rawValue, bed: full ? nil : bed, waitlist: full))
+            try await API.shared.post("/staff/bookings", body: NewBooking(userId: m.id, date: date, time: time, via: via.rawValue, waitlist: full))
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             await onDone()
             dismiss()

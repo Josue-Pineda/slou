@@ -1,67 +1,90 @@
 import SwiftUI
 
-// Reservar: pick a day, a class, and a bed. The rules (credits, caps, waitlist,
+// Reservar: pick a day and reserve a place in class. The rules (credits, caps, waitlist,
 // cancellation window) live on the server; the app only shows what it allows.
 struct BookView: View {
     @EnvironmentObject var model: AppModel
     @State private var day: String?
     @State private var picked: Schedule.Klass?
 
-    private var days: [String] { Array(Set(model.schedule?.classes.map(\.date) ?? [])).sorted() }
+    private var days: [String] {
+        guard let first = model.schedule?.classes.map(\.date).min(), let last = model.schedule?.classes.map(\.date).max() else { return [] }
+        var result = [String](), d = first
+        while d <= last { result.append(d); d = PayDate.shift(d, days: 1) }
+        return result
+    }
+    private var selectedDay: String { day ?? days.first ?? AgendaView.iso(.now) }
+    private var classes: [Schedule.Klass] { model.schedule?.classes.filter { $0.date == selectedDay && (!$0.started || $0.mine != nil) } ?? [] }
 
     var body: some View {
         NavigationStack {
-            // The day strip lives inside the List: a sibling scroll view above it
-            // ends up under the large-title bar and is never drawn.
-            List {
-                if let s = model.schedule, !s.open {
-                    Text("Muy pronto vas a reservar aquí. Por ahora, reserva en recepción.")
-                        .font(.subheadline).foregroundStyle(Color.bodyText)
-                        .listRowBackground(Color.passMid)
-                }
-                Section {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(days, id: \.self) { d in
-                                let on = d == (day ?? days.first)
-                                Button { day = d } label: {
-                                    VStack(spacing: 2) {
-                                        Text(Fmt.weekday(d)).font(.tag)
-                                        Text(Fmt.dayNumber(d)).font(.title3.weight(.semibold))
-                                    }
-                                    .frame(width: 56, height: 62)
-                                    .foregroundStyle(on ? Color.surface : Color.ink)
-                                    .background(on ? Color.ink : Color.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                }
-                                .buttonStyle(.plain)
+            Group {
+                if model.showMine { MyClassesView() }
+                else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            PillSwitch(selection: $model.showMine, options: [(false, "Explorar"), (true, "Mis reservas")])
+                            if let error = model.error {
+                                Panel { Text(error).foregroundStyle(Color.danger); Button("Volver a intentar") { Task { await model.refreshSchedule() } } }
                             }
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                }
-                Section {
-                    ForEach(model.schedule?.classes.filter { $0.date == (day ?? days.first) } ?? []) { k in
-                        Button { picked = k } label: { ClassRow(k: k) }
-                            .listRowBackground(Color.surface)
-                    }
+                            if let s = model.schedule, !s.open {
+                                Panel { Text("Muy pronto vas a reservar aquí. Por ahora, reserva en recepción.") }
+                            }
+                            if model.schedule == nil && model.error == nil { SkeletonList(rows: 4) }
+                            if !days.isEmpty {
+                                Panel {
+                                    Text(Fmt.monthYear(selectedDay).firstUpper).font(.headline)
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 6) {
+                                            ForEach(days, id: \.self) { d in
+                                                Button { day = d } label: {
+                                                    VStack(spacing: 5) {
+                                                        Text(Fmt.weekday(d)).font(.caption)
+                                                        Text(Fmt.dayNumber(d)).font(.title3.weight(.semibold))
+                                                        Circle().fill(model.schedule?.classes.contains { $0.date == d && !$0.started && $0.free > 0 } == true ? Color.brand : .clear).frame(width: 4, height: 4)
+                                                    }
+                                                    .frame(height: 64)
+                                                    .containerRelativeFrame(.horizontal, count: 7, spacing: 6)
+                                                    .foregroundStyle(d == selectedDay ? Color.surface : Color.ink)
+                                                    .background(d == selectedDay ? Color.ink : Color.passMid, in: RoundedRectangle(cornerRadius: 20))
+                                                }.buttonStyle(.plain)
+                                                .accessibilityLabel(Fmt.long(d))
+                                                .accessibilityAddTraits(d == selectedDay ? .isSelected : [])
+                                            }
+                                        }
+                                    }
+                                }
+                                SectionTitle(Fmt.long(selectedDay))
+                                if classes.isEmpty { Panel { Text("No hay clases disponibles para este día. Elige otra fecha.").foregroundStyle(Color.muted) } }
+                                ForEach(classes) { k in
+                                    Button { picked = k } label: {
+                                        Panel {
+                                            ClassRow(k: k)
+                                            Divider().overlay(Color.page)
+                                            HStack {
+                                                Label("Reformer Pilates", systemImage: "figure.pilates")
+                                                Spacer()
+                                                Text(k.mine != nil ? "Ver reserva" : k.started ? "Ver clase" : k.free > 0 ? "Reservar lugar" : "Lista de espera")
+                                                Image(systemName: "arrow.up.right")
+                                            }.font(.caption.weight(.medium)).foregroundStyle(Color.muted)
+                                        }
+                                    }.buttonStyle(Pressable())
+                                }
+                            } else if model.schedule?.open == true {
+                                Panel { Text("Aún no hay clases publicadas. Vuelve pronto para ver los próximos horarios.") }
+                            }
+                        }.padding(.horizontal, 20).padding(.vertical, 10)
+                    }.refreshable { await model.refreshSchedule() }
                 }
             }
-            .scrollContentBackground(.hidden)
             .background(Color.page)
-            .opacity(model.showMine ? 0 : 1)
-            .overlay { if model.showMine { MyClassesView() } }
-            .navigationTitle(model.showMine ? "Mis clases" : "Reservar")
+            .navigationTitle(model.showMine ? "Mis reservas" : "Reservar")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    PillSwitch(selection: $model.showMine, options: [(false, "Clases"), (true, "Mis clases")])
-                }
+                if model.showMine { ToolbarItem(placement: .topBarTrailing) { Button("Explorar") { model.showMine = false } } }
             }
-            .refreshable { await model.refreshSchedule() }
-            .sheet(item: $picked) { k in BookSheet(k: k).environmentObject(model).presentationDetents([.medium, .large]) }
-            .overlay(alignment: .top) { if model.schedule == nil { SkeletonList(rows: 4).background(Color.page) } }
-            .animation(Motion.rise, value: model.schedule == nil)
+            .task { await model.refreshSchedule() }
+            .sheet(item: $picked) { k in BookSheet(k: k).environmentObject(model).presentationDetents([.large]) }
         }
     }
 }
@@ -88,7 +111,6 @@ struct BookSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let k: Schedule.Klass
-    @State private var bed: Int?
     @State private var busy = false
     @State private var error: String?
     @State private var waiverNotes = ""
@@ -96,18 +118,20 @@ struct BookSheet: View {
 
     var body: some View {
         let s = model.schedule
+        ScrollView {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(k.name).font(.title2.weight(.bold)).foregroundStyle(Color.ink)
                 Text("\(Fmt.long(k.date)) · \(Fmt.time(k.time)) · con \(k.teacher)").foregroundStyle(Color.bodyText)
             }
             if let mine = k.mine {
-                Text(mine.status == "waitlist" ? "Estás en la lista de espera." : "Ya tienes la cama \(mine.bed.map(String.init) ?? "—").").foregroundStyle(Color.ok)
+                Text(mine.status == "waitlist" ? "Estás en la lista de espera." : "Tu lugar está reservado.").foregroundStyle(Color.ok)
             } else {
-                TagText("Elige tu cama")
-                BedGrid(beds: s?.beds ?? 6, taken: Set(k.takenBeds), picked: $bed)
+                TagText("TU LUGAR EN CLASE")
+                Text(k.free == 0 ? "La clase está llena. Puedes unirte a la lista de espera." : "\(k.free) \(k.free == 1 ? "lugar disponible" : "lugares disponibles")")
+                    .font(.title3.weight(.semibold))
                 if let p = model.currentPack { Text("Se descuenta de \(p.name).").font(.subheadline).foregroundStyle(Color.muted) }
-                Button(busy ? "Reservando…" : k.free == 0 ? "Entrar a la lista de espera" : bed.map { "Reservar la cama \($0)" } ?? "Reservar") {
+                Button(busy ? "Reservando…" : k.free == 0 ? "Entrar a la lista de espera" : "Reservar lugar") {
                     if s?.waiver.accepted == false { askWaiver = true } else { Task { await book() } }
                 }
                 .buttonStyle(PrimaryButtonStyle())
@@ -117,6 +141,7 @@ struct BookSheet: View {
             Spacer()
         }
         .padding(20)
+        }
         .background(Color.page)
         .sheet(isPresented: $askWaiver) {
             NavigationStack {
@@ -133,13 +158,13 @@ struct BookSheet: View {
         }
     }
 
-    struct BookBody: Encodable { let date: String; let time: String; let bed: Int?; let waitlist: Bool }
+    struct BookBody: Encodable { let date: String; let time: String; let waitlist: Bool }
     struct WaiverBody: Encodable { let accept: Bool; let notes: String }
 
     private func book() async {
         busy = true; error = nil
         do {
-            try await API.shared.post("/me/bookings", body: BookBody(date: k.date, time: k.time, bed: k.free == 0 ? nil : bed, waitlist: k.free == 0))
+            try await API.shared.post("/me/bookings", body: BookBody(date: k.date, time: k.time, waitlist: k.free == 0))
             await model.refreshSchedule()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             dismiss()
@@ -154,32 +179,5 @@ struct BookSheet: View {
             await model.refreshSchedule()
             await book()
         } catch { self.error = error.localizedDescription; askWaiver = false }
-    }
-}
-
-/// The studio's six beds, two rows of three as they stand in the room.
-struct BedGrid: View {
-    let beds: Int
-    let taken: Set<Int>
-    @Binding var picked: Int?
-
-    var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-            ForEach(1...max(beds, 1), id: \.self) { n in
-                let isTaken = taken.contains(n), on = picked == n
-                Button { picked = on ? nil : n } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: isTaken ? "person.fill" : "rectangle.portrait")
-                        Text("\(n)").font(.headline)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 64)
-                    .foregroundStyle(isTaken ? Color.muted : on ? Color.surface : Color.ink)
-                    .background(isTaken ? Color.passMid : on ? Color.ink : Color.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.ink.opacity(0.12)))
-                }
-                .disabled(isTaken)
-                .accessibilityLabel(isTaken ? "Cama \(n), ocupada" : "Cama \(n)")
-            }
-        }
     }
 }

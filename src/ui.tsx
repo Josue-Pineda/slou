@@ -1,8 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, forwardRef, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type Member, type User } from "./api";
-import { Banknote, Bell, CalendarDays, ChartColumn, ClipboardCheck, HandCoins, House, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { Banknote, Bell, CalendarDays, ChartColumn, ClipboardCheck, HandCoins, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon, type LucideProps } from "lucide-react";
 import { Logo } from "./Logo";
 import { enablePush, PUSH_WHY } from "./push";
+
+const ReformerIcon = forwardRef<SVGSVGElement, LucideProps>(function ReformerIcon({ size = 24, strokeWidth = 2, ...props }, ref) {
+  return <svg ref={ref} width={size} height={size} viewBox="0 0 28 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+    <path d="M3 10h21v5H3zM8 7h10v3H8zM5 15l-1 5m18-5 1 5m1-10 1-6h-3M3 10 2 7" />
+  </svg>;
+});
 
 // ---------- toasts ----------
 // A toast can carry one action ("Deshacer"); it then stays a little longer.
@@ -201,7 +207,7 @@ export interface NavItem { href: string; label: string; section: string }
 
 // The sections, in menu order, with their icon. A section's link opens its first page.
 const SECTIONS: { name: string; icon: LucideIcon }[] = [
-  { name: "Inicio", icon: House },
+  { name: "Inicio", icon: ReformerIcon },
   { name: "Ventas", icon: ShoppingBag },
   { name: "Clases", icon: CalendarDays },
   { name: "Clientas", icon: Users },

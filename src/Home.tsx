@@ -83,7 +83,7 @@ function HomeCharts({ i }: { i: HomeInsights }) {
           {i.occupancy.length ? (
             <>
               <HBars rows={i.occupancy.map((o) => ({ label: o.label, value: o.avg, note: `${o.classes} ${o.classes === 1 ? "clase" : "clases"}` }))} valueLabel={(v) => `${v} de ${i.beds}`} />
-              <p className="muted chart-note">Camas ocupadas en promedio, últimos 30 días.</p>
+              <p className="muted chart-note">Lugares reservados en promedio, últimos 30 días.</p>
             </>
           ) : <p className="muted chart-note">Sin clases registradas con personas en los últimos 30 días.</p>}
         </section>

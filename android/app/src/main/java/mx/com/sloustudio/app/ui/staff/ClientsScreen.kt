@@ -117,7 +117,7 @@ private fun ClientDetail(member: Member, model: AppViewModel, onClose: () -> Uni
                 DetailRow("Últimos 30 días", "${p.totals.last30}")
                 DetailRow("No llegó", "${p.totals.noShow}")
                 p.bookings.orEmpty().filter { it.status == "booked" }.forEach { booking ->
-                    Text("Reservada: ${Fmt.long(booking.date)} · ${Fmt.time(booking.time)}${booking.bed?.let { " · cama $it" } ?: ""}", color = Slou.bodyText)
+                    Text("Reservada: ${Fmt.long(booking.date)} · ${Fmt.time(booking.time)}", color = Slou.bodyText)
                 }
             }
             p.healthNotes?.takeIf { it.isNotEmpty() }?.let { notes -> SectionTitle("Salud"); Panel { Text(notes, color = Slou.bodyText) } }

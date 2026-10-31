@@ -60,7 +60,7 @@ export function ClientProfile({ id }: { id: string }) {
 
       {upcoming.length ? (
         <Section icon={CalendarClock} title="Próximas reservas" count={upcoming.length}>
-          <ul className="profile-list">{upcoming.map((b) => <li key={b.id}><span>{day(b.date)} · {clock(b.time)}</span><span className="muted">{b.status === "waitlist" ? "Lista de espera" : `Cama ${b.bed}`}</span></li>)}</ul>
+          <ul className="profile-list">{upcoming.map((b) => <li key={b.id}><span>{day(b.date)} · {clock(b.time)}</span><span className="muted">{b.status === "waitlist" ? "Lista de espera" : "Lugar reservado"}</span></li>)}</ul>
         </Section>
       ) : null}
 

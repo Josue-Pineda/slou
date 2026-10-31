@@ -317,7 +317,7 @@ async function homeInsights(db: D1Database, today: string, off: string, finance:
     highlights.push(`Últimos 7 días: ${thisWeek} ${thisWeek === 1 ? "visita" : "visitas"}${change === null ? "" : change === 0 ? ", igual que la semana anterior" : `, ${pct(Math.abs(change))} ${change > 0 ? "más" : "menos"} que la semana anterior`}.`);
   }
   const ranked = occupancy.filter((o) => o.classes >= 2).sort((a, b) => b.avg - a.avg);
-  if (ranked.length) highlights.push(`Horario más lleno: ${ranked[0].label}, con ${ranked[0].avg} de ${STUDIO_BEDS} camas en promedio.`);
+  if (ranked.length) highlights.push(`Horario más lleno: ${ranked[0].label}, con ${ranked[0].avg} de ${STUDIO_BEDS} lugares reservados en promedio.`);
   if (ranked.length > 1) {
     const low = ranked[ranked.length - 1];
     if (low.avg < ranked[0].avg) highlights.push(`Horario más vacío: ${low.label}, con ${low.avg} de ${STUDIO_BEDS}.`);

@@ -24,7 +24,7 @@ app/src/main/java/mx/com/sloustudio/app/
   ui/components/  Panel, SectionTitle, Tag, Logo, PrimaryButton, PillSwitch, SkeletonList, MetricTile, riseIn, forms
   ui/welcome/ Bienvenida, Entrar (code + Google + fingerprint/face), perfil la primera vez, Crear cuenta, Recuperar
   ui/home/    Inicio (next class, streak, tiles, 6-month bars, latest post)
-  ui/book/    Reservar (days, classes, bed sheet, waiver) and Mis clases (cancel)
+  ui/book/    Reservar (days, classes, place reservation, waiver) and Mis clases (cancel)
   ui/community/ Comunidad (posts, photos via Coil, likes, comments, report/block; staff: compose, moderation)
   ui/buy/     Comprar paquete (Stripe Checkout in a Custom Tab)
   ui/account/ Cuenta
@@ -105,3 +105,6 @@ encrypted with an AES-GCM Keystore key that needs strong biometrics and dies
 when a new fingerprint or face is enrolled; ciphertext and IV live in
 SharedPreferences. Unlike iOS, setting it up asks for the finger once (the key
 needs it to encrypt). MainActivity is a FragmentActivity for BiometricPrompt.
+
+Bookings reserve a place without selecting or displaying a numbered Reformer.
+The request omits `bed`; existing server capacity allocation remains authoritative.

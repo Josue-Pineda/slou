@@ -12,6 +12,7 @@ final class AppModel: ObservableObject {
     @Published var error: String?
     @Published var tab = "inicio"
     @Published var showMine = false
+    @Published var showCode = false
     /// Ask "¿Entrar con Face ID la próxima vez?" once she is in.
     @Published var offerFaceID = false
     #if DEBUG
@@ -53,7 +54,7 @@ final class AppModel: ObservableObject {
     }
 
     func refreshSchedule() async {
-        do { schedule = try await API.shared.get("/me/schedule", as: Schedule.self) }
+        do { schedule = try await API.shared.get("/me/schedule", as: Schedule.self); error = nil }
         catch { self.error = error.localizedDescription }
         await NearStudio.shared.schedule(next: todaysClass)
     }

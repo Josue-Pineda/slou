@@ -31,7 +31,7 @@ export const CLASSES = [
 ];
 
 // The tan band under the hero.
-export const FACTS = (beds: number) => ["Reformer Pilates", `${beds} camas por clase`, "Clases de 50 min", "Ciudad de México"];
+export const FACTS = (beds: number) => ["Reformer Pilates", `${beds} lugares por clase`, "Clases de 50 min", "Ciudad de México"];
 
 export const LINKS = {
   instagram: "https://www.instagram.com/sloustudio__",

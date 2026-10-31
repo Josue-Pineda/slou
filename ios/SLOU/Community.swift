@@ -61,7 +61,12 @@ struct CommunityView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                if !staff {
+                    Text("SLOU CLUB").font(.tag).foregroundStyle(Color.muted)
+                    Text("La práctica nos une.").font(.title.weight(.semibold)).foregroundStyle(Color.ink)
+                    Text("Noticias del estudio, ideas para tu práctica y un espacio para conversar.").font(.subheadline).foregroundStyle(Color.muted)
+                }
                 if loaded && posts.isEmpty {
                     Panel { Text(staff ? "Todavía no hay publicaciones. Escribe la primera." : "Pronto verás aquí noticias, tips y eventos del estudio.").foregroundStyle(Color.bodyText) }
                 }

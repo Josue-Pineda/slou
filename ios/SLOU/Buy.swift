@@ -124,3 +124,43 @@ struct SafariSheet: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
 }
+
+
+struct ClientPackagesView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var buying = false
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("Sigue encontrando tu ritmo.").font(.title2.weight(.semibold))
+                Text("Tus membresías, tus clases y tu próximo paso en SLOU.").foregroundStyle(Color.muted)
+                if let error = model.error {
+                    Panel { Text(error).foregroundStyle(Color.danger); Button("Volver a intentar") { Task { await model.refresh() } } }
+                }
+                PackageCard(showDetails: false) { buying = true }
+                ForEach(model.schedule?.packages.filter { $0.id != model.currentPack?.id } ?? []) { p in
+                    Panel {
+                        TagText("TAMBIÉN EN TU CUENTA")
+                        Text(p.name).font(.title3.weight(.semibold))
+                        Text(p.left.map { "\($0) clases disponibles" } ?? "Clases ilimitadas").font(.headline)
+                        if let e = p.expiresOn { Text("Vigente hasta el \(Fmt.long(e).lowercased())").font(.subheadline).foregroundStyle(Color.muted) }
+                    }
+                }
+                Panel(dark: true) {
+                    Text("TU SIGUIENTE PASO").font(.tag).foregroundStyle(Color.brand)
+                    Text("Una práctica que va contigo").font(.title2.weight(.semibold))
+                    Text("Consulta los paquetes disponibles y encuentra cómo continuar tu práctica.").font(.subheadline)
+                    Button("Explorar paquetes") { buying = true }
+                        .font(.headline).foregroundStyle(Color.surface).padding(.top, 6)
+                }
+                Text("La disponibilidad para cada fecha se confirma al reservar.")
+                    .font(.footnote).foregroundStyle(Color.muted)
+                NavigationLink { ClientHistoryView(purchases: true) } label: { Label("Ver mis compras", systemImage: "bag") }.font(.headline)
+            }.padding(20)
+        }
+        .background(Color.page).navigationTitle("Paquetes y membresías")
+        .refreshable { await model.refresh() }
+        .task { await model.refresh() }
+        .sheet(isPresented: $buying) { BuyPackagesView() }
+    }
+}

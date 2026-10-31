@@ -201,7 +201,7 @@ function SlotSettings({ slot, onClose, onSaved }: { slot: Slot; onClose: () => v
     <Modal title={`${DAYS[slot.weekday - 1]} ${ampm(slot.time)} · ${slot.teacher}`} onClose={onClose}>
       <form className="product-form" onSubmit={save}>
         <label><span className="tag">Nombre de la clase</span><input value={name} placeholder="Ej. Form, Morning Pulse" maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
-        <p className="tag">Lugares por plataforma <span className="muted">(vacío = sin tope, solo las {studioBeds} camas)</span></p>
+        <p className="tag">Lugares por plataforma <span className="muted">(vacío = sin tope, solo los {studioBeds} lugares)</span></p>
         <div className="form-row">
           {PLATFORMS.map(([k, label]) => <label key={k}><span className="tag">{label}</span><input type="number" min={0} max={studioBeds} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>)}
         </div>

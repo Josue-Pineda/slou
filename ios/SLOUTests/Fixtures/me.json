@@ -17,6 +17,7 @@
   },
   "history": {
     "totalSmoothies": 0,
-    "visits": []
+    "visits": [],
+    "bookings": []
   }
 }

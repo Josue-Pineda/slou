@@ -144,14 +144,14 @@ struct HomeInsightsSection: View {
                 SectionTitle("Ocupación por horario")
                 Panel {
                     Chart(insights.occupancy, id: \.label) { h in
-                        BarMark(x: .value("Camas", h.avg), y: .value("Hora", h.label))
+                        BarMark(x: .value("Lugares", h.avg), y: .value("Hora", h.label))
                             .foregroundStyle(h.avg >= Double(insights.beds) * 0.66 ? Color.ink : Color(hex: 0x9A6B55))
                             .cornerRadius(4)
                             .annotation(position: .trailing) { Text(String(format: "%.1f", h.avg)).font(.caption).foregroundStyle(Color.muted) }
                     }
                     .chartXScale(domain: 0...Double(insights.beds))
                     .frame(height: CGFloat(max(insights.occupancy.count, 2)) * 30)
-                    Text("Camas ocupadas en promedio de \(insights.beds), últimos 30 días.").font(.caption).foregroundStyle(Color.muted)
+                    Text("Lugares reservados en promedio de \(insights.beds), últimos 30 días.").font(.caption).foregroundStyle(Color.muted)
                 }
             }
             DonutCard(title: "Ingresos del mes", slices: insights.incomeMix.map { ChartSlice(label: $0.label, value: Double($0.cents)) },

@@ -14,6 +14,7 @@ struct MyStats: Decodable {
     let bestStreakWeeks: Int
     let attendedThisWeek: Bool
     let week: [Day]
+    let monthDays: [Day]?
     let months: [Month]
     let favoriteWeekday: Int?
     let favoriteHour: Int?

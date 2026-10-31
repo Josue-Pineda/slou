@@ -22,7 +22,7 @@ struct MyClassesView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(model.schedule?.classes.first { $0.date == b.date && $0.time == b.time }?.name ?? "Clase").font(.headline).foregroundStyle(Color.ink)
                         Text("\(Fmt.long(b.date)) · \(Fmt.time(b.time))").foregroundStyle(Color.bodyText)
-                        Text(b.status == "waitlist" ? "Lista de espera" : "Cama \(b.bed.map(String.init) ?? "—")").font(.subheadline).foregroundStyle(Color.muted)
+                        Text(b.status == "waitlist" ? "Lista de espera" : "Lugar reservado").font(.subheadline).foregroundStyle(Color.muted)
                     }
                     .swipeActions { Button("Cancelar", role: .destructive) { confirm = b }.tint(Color.danger) }
                     .listRowBackground(Color.surface)
@@ -55,6 +55,8 @@ struct MyClassesView: View {
 // Mi código: the QR reception scans to find her and check her in.
 struct CardView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var brightness: CGFloat?
 
     var body: some View {
         NavigationStack {
@@ -79,7 +81,9 @@ struct CardView: View {
             .padding(16)
             .background(Color.page)
             .navigationTitle("Mi código")
-            .onAppear { UIScreen.main.brightness = max(UIScreen.main.brightness, 0.8) }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Cerrar") { dismiss() } } }
+            .onAppear { brightness = UIScreen.main.brightness; UIScreen.main.brightness = max(UIScreen.main.brightness, 0.8) }
+            .onDisappear { if let brightness { UIScreen.main.brightness = brightness } }
         }
     }
 }
@@ -107,9 +111,39 @@ struct AccountView: View {
             List {
                 if let u = model.me?.user {
                     Section {
-                        Text(u.name ?? "").font(.headline)
-                        Text(u.email).foregroundStyle(Color.muted)
+                        VStack(spacing: 12) {
+                            ClientAvatar(user: u, size: 88)
+                            Text(u.name ?? "").font(.title2.weight(.semibold)).multilineTextAlignment(.center)
+                            Text(u.email).foregroundStyle(Color.muted)
+                            Text("Tu espacio para moverte con intención.").font(.subheadline).foregroundStyle(Color.muted)
+                        }.frame(maxWidth: .infinity).padding(.vertical, 16)
                     }
+                }
+                Section("Mi práctica") {
+                    NavigationLink { ClientHistoryView(purchases: false) } label: { Label("Historial de reservas", systemImage: "calendar") }
+                    NavigationLink { ClientHistoryView(purchases: true) } label: { Label("Historial de compras", systemImage: "bag") }
+                    NavigationLink { ClientPackagesView() } label: { Label("Membresías y créditos", systemImage: "ticket") }
+                    Button { model.showCode = true } label: { Label("Mi código de acceso", systemImage: "qrcode") }
+                }
+                Section("Mi cuenta") {
+                    NavigationLink {
+                        List {
+                            Section("Datos de tu cuenta") {
+                                LabeledContent("Nombre", value: model.me?.user.name ?? "—")
+                                LabeledContent("Correo", value: model.me?.user.email ?? "—")
+                            }
+                            Section { Text("Para actualizar tus datos, acércate a recepción. Tu foto es la asociada a tu cuenta de Google.").foregroundStyle(Color.muted) }
+                        }.scrollContentBackground(.hidden).background(Color.page).navigationTitle("Datos personales")
+                    } label: { Label("Datos personales y foto", systemImage: "person.crop.circle") }
+                    NavigationLink {
+                        ScrollView {
+                            Panel {
+                                Image(systemName: "creditcard").font(.largeTitle)
+                                Text("Métodos de pago").font(.title2.weight(.semibold))
+                                Text("Por ahora no puedes guardar ni administrar tarjetas desde SLOU. Al comprar un paquete verás los medios de pago disponibles en el proceso de compra.").foregroundStyle(Color.bodyText)
+                            }.padding(20)
+                        }.background(Color.page).navigationTitle("Métodos de pago")
+                    } label: { Label("Métodos de pago", systemImage: "creditcard") }
                 }
                 Section("Paquetes") {
                     Button("Comprar paquete") { buying = true }
@@ -125,7 +159,7 @@ struct AccountView: View {
                         Label("Avisarme al llegar a SLOU", systemImage: "location")
                     }
                     if let s = near.status { Text(s).font(.footnote).foregroundStyle(Color.muted) }
-                } header: { Text("Notificaciones") } footer: { Text("Te avisamos antes de cada clase y, si quieres, al llegar al estudio con tu clase y tu cama. Tu ubicación no sale del iPhone.") }
+                } header: { Text("Notificaciones") } footer: { Text("Te avisamos antes de cada clase y, si quieres, al llegar al estudio con los datos de tu clase. Tu ubicación no sale del iPhone.") }
                 Section {
                     FaceIDToggle()
                     Link("Aviso de privacidad", destination: APIConfig.base.appending(path: "privacidad"))
@@ -133,8 +167,56 @@ struct AccountView: View {
                 }
             }
             .scrollContentBackground(.hidden).background(Color.page)
-            .navigationTitle("Cuenta")
+            .navigationTitle("Perfil")
+            .task { await model.refresh() }
+            .refreshable { await model.refresh() }
             .sheet(isPresented: $buying) { BuyPackagesView() }
+        }
+    }
+}
+
+
+struct ClientHistoryView: View {
+    @EnvironmentObject var model: AppModel
+    let purchases: Bool
+    var body: some View {
+        List {
+            Section {
+                Text(purchases ? "Tus últimas 15 compras registradas en SLOU." : "Tus últimas 100 reservas en SLOU, incluidas próximas clases y cancelaciones.")
+                    .font(.subheadline).foregroundStyle(Color.muted)
+            }
+            if purchases {
+                if model.me?.history?.visits.isEmpty != false { Text("Todavía no hay compras registradas.") }
+                ForEach(model.me?.history?.visits ?? []) { purchase in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(Fmt.purchaseDate(purchase.createdAt)).font(.headline)
+                        ForEach(Array(purchase.items.enumerated()), id: \.offset) { _, item in Text("\(item.qty) × \(item.name)") }
+                    }.padding(.vertical, 6).listRowBackground(Color.surface)
+                }
+            } else {
+                if model.me?.history?.bookings == nil { Text("El historial de reservas todavía no está disponible.") }
+                else if model.me?.history?.bookings?.isEmpty == true { Text("Todavía no hay reservas en tu historial.") }
+                ForEach(model.me?.history?.bookings ?? []) { b in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(Fmt.long(b.date)).font(.headline)
+                        Text(Fmt.time(b.time))
+                        Text(Self.status(b.status)).font(.caption.weight(.semibold)).foregroundStyle(Color.muted)
+                    }.padding(.vertical, 6).listRowBackground(Color.surface)
+                }
+            }
+        }.scrollContentBackground(.hidden).background(Color.page)
+            .navigationTitle(purchases ? "Mis compras" : "Mis reservas")
+            .refreshable { await model.refresh() }
+    }
+    static func status(_ value: String) -> String {
+        switch value {
+        case "booked": "Reservada"
+        case "attended": "Asististe"
+        case "waitlist": "Lista de espera"
+        case "cancelled": "Cancelada"
+        case "late_cancel": "Cancelación fuera de tiempo"
+        case "no_show": "No asististe"
+        default: "Sin estado disponible"
         }
     }
 }

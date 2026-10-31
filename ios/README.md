@@ -5,11 +5,23 @@ every screen is native and talks to `/api` with the session cookie.
 
 | Tab | What it does | API |
 |---|---|---|
-| Inicio | Next class, current package, smoothie stamps | `/me`, `/me/schedule` |
-| Reservar | Day strip, classes, bed picker, waiver, waitlist | `/me/schedule`, `/me/waiver`, `/me/bookings` |
-| Mis clases | Upcoming bookings, swipe to cancel | `/me/bookings/:id/cancel` |
-| Tarjeta | The QR reception scans (`SLOU:<publicId>`) | — |
-| Cuenta | Profile, links to the public site, sign out | `/auth/logout` |
+| Inicio | Profile, monthly attendance, streak, next class and package balance | `/me`, `/me/stats`, `/me/schedule` |
+| Reservar | Compact day calendar, classes, place reservation, waiver and waitlist | `/me/schedule`, `/me/waiver`, `/me/bookings` |
+| Paquetes | Active memberships, remaining classes and purchase flow | `/me/schedule`, `/me/packages/for-sale` |
+| Comunidad | Studio posts, likes and comments | `/community/posts` |
+| Perfil | Reservation/purchase history, personal data, notifications and QR | `/me`, `/auth/logout` |
+
+`Mis reservas` lives inside Reservar. `Mi código` opens from Perfil and from the
+next class on Inicio; arrival notifications still open the QR. The photo shown
+is the account's existing Google photo. Editing profile photos and managing saved
+payment methods are not supported by the server yet; their profile screens say so.
+Reservation history returns the latest 100 bookings; purchases return the latest
+15 counter/online sales. Imported attendance is reflected in `/me/stats`.
+
+Client redesign checks: `node scripts/ios-clientas-test.mjs <local-base>` after
+smoke on an isolated local database with client booking enabled. This verifies
+package balance, automatic capacity, history ownership and monthly attendance.
+
 
 Without a session the app offers **Entrar** (below), **Crear mi cuenta**
 (`/register`, the form), and **Tengo el código de recepción**: the recovery QR
@@ -86,7 +98,7 @@ xcrun simctl push booted mx.com.sloustudio.app payload.json   # {"aps":{"alert":
 ## Staff mode (reception and admins)
 
 The same app turns into the counter app when the signed-in account is staff or
-admin (`/me` role): **Agenda** (classes by day, beds by platform, check-in,
+admin (`/me` role): **Agenda** (classes by day, places by platform, check-in,
 record the class), **Venta** (products by section, free smoothie, card or cash;
 same `saleId` retry rule as the web), **Clientas** (search, profile, one-time
 recovery QR), and for admins **Resumen** (`/staff/home`) and **Nómina**: the
@@ -151,3 +163,7 @@ still to be seen once the key is in.
    - `LogicTests` cover hours (including the "7:00 pm" format from old imports), dates, money, plurals, platforms, and how the agenda seats bookings that have no bed.
 
 The fixtures change on every run (ids and dates); commit them when the API changes. A D1 "internal error" from the dev server came from iCloud syncing the local SQLite files; on a Mac they now live outside the repo (see the root README). Do not query the local DB with `wrangler d1 execute --local` while the dev server runs either.
+
+Client and staff bookings reserve a place, without selecting or displaying a numbered
+Reformer. Requests omit `bed`; the server retains its existing internal capacity
+allocation for compatibility. Inicio uses a custom Reformer icon.

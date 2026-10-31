@@ -93,7 +93,7 @@ async function reminderFor(env: Env, userId: string) {
   const h = Number(b.time.slice(0, 2));
   return {
     title: `Tu clase de ${b.name} es a las ${h % 12 || 12}:${b.time.slice(3)} ${h < 12 ? "am" : "pm"}`,
-    body: `Cama ${b.bed}. Si ya no puedes ir, cancela en la app para liberar tu lugar.`,
+    body: "Tu lugar está reservado. Si ya no puedes ir, cancela en la app para liberar tu lugar.",
     url: "/cuenta?tab=clases", tab: "clases",
   };
 }

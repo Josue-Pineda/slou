@@ -46,7 +46,7 @@ export default function ClassStats({ days }: { days: number }) {
   return (
     <>
       <div className="kpis">
-        <div className="kpi feature"><span className="tag">Promedio por clase</span><strong>{(k.avg ?? 0).toFixed(1)}</strong><span className="muted">de {s.beds} camas · {fill(k.avg ?? 0, s.beds)}</span></div>
+        <div className="kpi feature"><span className="tag">Promedio por clase</span><strong>{(k.avg ?? 0).toFixed(1)}</strong><span className="muted">de {s.beds} lugares · {fill(k.avg ?? 0, s.beds)}</span></div>
         <div className="kpi"><span className="tag">Clases</span><strong>{k.classes}</strong><span className="muted">{k.people ?? 0} asistencias</span></div>
         <div className="kpi"><span className="tag">Canceladas</span><strong>{k.cancelled ?? 0}</strong><span className="muted">{k.empty ?? 0} sin nadie</span></div>
       </div>
@@ -54,7 +54,7 @@ export default function ClassStats({ days }: { days: number }) {
       <div className="chart-grid wide">
         <section className="panel chart-panel">
           <h2>Por maestra</h2>
-          <p className="muted small-note">Personas por clase en promedio (de {s.beds} camas) · cuántas clases dio.</p>
+          <p className="muted small-note">Personas por clase en promedio (de {s.beds} lugares) · cuántas clases dio.</p>
           <HBars rows={bars(s.byTeacher)} valueLabel={avg} />
         </section>
         <section className="panel chart-panel">

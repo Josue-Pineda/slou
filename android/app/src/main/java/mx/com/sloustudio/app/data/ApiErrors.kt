@@ -7,7 +7,7 @@ object ApiErrors {
     val messages: Map<String, String> = mapOf(
         "no_credits" to "No tienes clases disponibles en tu paquete para ese día.",
         "class_full" to "La clase está llena.",
-        "bed_taken" to "Alguien acaba de tomar esa cama. Elige otra.",
+        "bed_taken" to "La disponibilidad cambió. Intenta reservar de nuevo.",
         "already_booked" to "Ya estás en esta clase.",
         "booking_closed" to "Por ahora las reservas se hacen en recepción o en Fitune.",
         "first_time_used" to "El First Time es solo una vez por persona. Elige otro paquete.",

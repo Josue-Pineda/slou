@@ -79,7 +79,7 @@ import mx.com.sloustudio.app.ui.components.Tag
 import mx.com.sloustudio.app.ui.components.riseIn
 import mx.com.sloustudio.app.ui.theme.Slou
 
-// Reservar: pick a day, a class, and a bed (ios/SLOU/BookView.swift), and Mis
+// Reservar: pick a day and reserve a place (ios/SLOU/BookView.swift), and Mis
 // clases with cancel (ios/SLOU/MyClassesView.swift). The rules (credits, caps,
 // waitlist, cancellation window) live on the server; the app only shows what
 // it allows.
@@ -91,7 +91,7 @@ fun BookScreen(model: AppViewModel, onBuy: () -> Unit) {
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -123,7 +123,7 @@ private fun Classes(model: AppViewModel) {
     val selected = day?.takeIf { it in days } ?: days.firstOrNull()
     var picked by remember { mutableStateOf<Schedule.Klass?>(null) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (!s.open) item {
             Text(
                 "Muy pronto vas a reservar aquí. Por ahora, reserva en recepción.",
@@ -195,7 +195,7 @@ private fun ClassRow(k: Schedule.Klass, onClick: () -> Unit) {
     }
 }
 
-@Serializable private data class BookBody(val date: String, val time: String, val bed: Int?, val waitlist: Boolean)
+@Serializable private data class BookBody(val date: String, val time: String, val waitlist: Boolean)
 @Serializable private data class WaiverBody(val accept: Boolean, val notes: String)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -205,7 +205,6 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val s = model.schedule
-    var bed by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var waiverNotes by remember { mutableStateOf("") }
@@ -218,7 +217,7 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
     suspend fun book() {
         busy = true; error = null
         try {
-            Api.post("/me/bookings", BookBody(k.date, k.time, if (k.free == 0) null else bed, waitlist = k.free == 0))
+            Api.post("/me/bookings", BookBody(k.date, k.time, waitlist = k.free == 0))
             model.refreshSchedule()
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             dismiss()
@@ -245,7 +244,7 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (askWaiver) {
-                // iOS opens this as a second sheet; here it takes the place of the bed grid.
+                // iOS opens this as a second sheet; here it takes the place of the reservation details.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Antes de tu primera clase", style = MaterialTheme.typography.titleLarge, color = Slou.ink, modifier = Modifier.weight(1f))
                     IconButton(onClick = { askWaiver = false }) { Icon(Lucide.X, contentDescription = "Cerrar", tint = Slou.ink) }
@@ -273,17 +272,17 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
                 val mine = k.mine
                 if (mine != null) {
                     Text(
-                        if (mine.status == "waitlist") "Estás en la lista de espera." else "Ya tienes la cama ${mine.bed?.toString() ?: "—"}.",
+                        if (mine.status == "waitlist") "Estás en la lista de espera." else "Tu lugar está reservado.",
                         style = MaterialTheme.typography.bodyLarge, color = Slou.ok,
                     )
                 } else {
-                    Tag("Elige tu cama")
-                    BedGrid(beds = s?.beds ?: 6, taken = k.takenBeds.toSet(), picked = bed, onPick = { bed = it })
+                    Tag("Tu lugar en clase")
+                    Text(if (k.free == 0) "La clase está llena." else "${k.free} lugares disponibles", color = Slou.bodyText)
                     model.currentPack?.let { Text("Se descuenta de ${it.name}.", style = MaterialTheme.typography.bodyMedium, color = Slou.muted) }
                     val label = when {
                         busy -> "Reservando…"
                         k.free == 0 -> "Entrar a la lista de espera"
-                        else -> bed?.let { "Reservar la cama $it" } ?: "Reservar"
+                        else -> "Reservar lugar"
                     }
                     PrimaryButton(
                         label,
@@ -293,43 +292,6 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
                 }
             }
             ErrorText(error)
-        }
-    }
-}
-
-/** The studio's six beds, two rows of three as they stand in the room. */
-@Composable
-private fun BedGrid(beds: Int, taken: Set<Int>, picked: Int?, onPick: (Int?) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        (1..maxOf(beds, 1)).chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { n ->
-                    val isTaken = n in taken
-                    val on = picked == n
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .heightIn(min = 64.dp)
-                            .clip(Slou.fieldShape)
-                            .background(if (isTaken) Slou.passMid else if (on) Slou.ink else Slou.surface)
-                            .border(BorderStroke(1.dp, Slou.ink.copy(alpha = 0.12f)), Slou.fieldShape)
-                            .clickable(enabled = !isTaken, role = Role.Button) { onPick(if (on) null else n) }
-                            .clearAndSetSemantics {
-                                contentDescription = if (isTaken) "Cama $n, ocupada" else "Cama $n"
-                                role = Role.Button
-                                selected = on
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-                    ) {
-                        val color = if (isTaken) Slou.muted else if (on) Slou.surface else Slou.ink
-                        Icon(if (isTaken) Lucide.User else Lucide.RectangleVertical, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
-                        Text("$n", style = MaterialTheme.typography.titleMedium, color = color)
-                    }
-                }
-                // Keep the last row's cells the same width as the others.
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-            }
         }
     }
 }
@@ -383,7 +345,7 @@ private fun MyClasses(model: AppViewModel, onBuy: () -> Unit) {
                     )
                     Text("${Fmt.long(b.date)} · ${Fmt.time(b.time)}", style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText)
                     Text(
-                        if (b.status == "waitlist") "Lista de espera" else "Cama ${b.bed?.toString() ?: "—"}",
+                        if (b.status == "waitlist") "Lista de espera" else "Lugar reservado",
                         style = MaterialTheme.typography.bodyMedium, color = Slou.muted,
                     )
                 }

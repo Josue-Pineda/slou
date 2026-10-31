@@ -141,7 +141,7 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit) {
     }
 }
 
-/** Her next class as the hero of the screen: ink card, big time, bed. */
+/** Her next class as the hero of the screen: ink card, time and reservation. */
 @Composable
 private fun NextClassCard(model: AppViewModel, modifier: Modifier = Modifier) {
     val b = model.nextBooking
@@ -158,15 +158,7 @@ private fun NextClassCard(model: AppViewModel, modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp, lineHeight = 46.sp, letterSpacing = (-0.8).sp),
                 )
                 Spacer(Modifier.weight(1f))
-                b.bed?.let { bed ->
-                    Column(
-                        Modifier.size(58.dp).background(Slou.brand, Slou.fieldShape),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text("Cama", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = Slou.ink)
-                        Text("$bed", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Slou.ink)
-                    }
-                }
+                Text("Lugar reservado", style = MaterialTheme.typography.labelMedium, color = Slou.surface)
             }
             Text("${k?.name ?: "Pilates"} · ${Fmt.long(b.date)}", style = MaterialTheme.typography.titleMedium, color = Slou.surface)
             k?.teacher?.let { Text("con $it", style = MaterialTheme.typography.bodyLarge, color = Slou.surface.copy(alpha = 0.75f)) }

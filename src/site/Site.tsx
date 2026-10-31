@@ -76,7 +76,7 @@ function HomePage({ site }: { site: SiteData | null }) {
   return (
     <>
       <section className="site-hero">
-        <img src="/site/hero.jpg" alt="El estudio de SLOU con sus camas de Reformer" fetchPriority="high" />
+        <img src="/site/hero.jpg" alt="El estudio de SLOU con sus equipos de Reformer" fetchPriority="high" />
         <div className="site-hero-text">
           <p className="site-kicker">Reformer Pilates · Ciudad de México</p>
           <h1>Breathe. Align. <span>Move SLOU</span></h1>
@@ -175,7 +175,7 @@ function Schedule({ site }: { site: SiteData | null }) {
     <section className="site-section">
       <p className="site-kicker">Horario</p>
       <h2>Los próximos 7 días</h2>
-      <p className="site-lead">Clases de 50 minutos en Reformer, {beds} camas por clase.</p>
+      <p className="site-lead">Clases de 50 minutos en Reformer, {beds} lugares por clase.</p>
       {error ? <p>No pudimos cargar el horario. Intenta de nuevo en un momento.</p> : !classes ? <p className="site-muted">Cargando…</p> : (
         days.length === 0 ? <p className="site-muted">Todavía no hay clases publicadas para esta semana. Escríbenos por WhatsApp para reservar.</p> : <div className="site-days">
           {days.map((d) => (

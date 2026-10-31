@@ -24,7 +24,7 @@ struct APIError: LocalizedError {
     static let messages: [String: String] = [
         "no_credits": "No tienes clases disponibles en tu paquete para ese día.",
         "class_full": "La clase está llena.",
-        "bed_taken": "Alguien acaba de tomar esa cama. Elige otra.",
+        "bed_taken": "La disponibilidad cambió. Intenta reservar de nuevo.",
         "already_booked": "Ya estás en esta clase.",
         "booking_closed": "Por ahora las reservas se hacen en recepción o en Fitune.",
         "first_time_used": "El First Time es solo una vez por persona. Elige otro paquete.",

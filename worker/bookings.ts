@@ -165,7 +165,7 @@ export async function syncFituneBookings(c: Ctx, items: FituneBooking[], staffId
       if (people.has(`${i.userId} ${k}`)) continue; // already booked here by reception
       const taken = beds.get(k) ?? new Set<number>();
       const bed = Array.from({ length: STUDIO_BEDS }, (_, n) => n + 1).find((n) => !taken.has(n)) ?? null;
-      if (bed == null) issues.push(`${i.date} ${i.time}: más de ${STUDIO_BEDS} personas; quedó sin cama`);
+      if (bed == null) issues.push(`${i.date} ${i.time}: más de ${STUDIO_BEDS} personas; excede el cupo disponible`);
       else taken.add(bed);
       beds.set(k, taken);
       people.add(`${i.userId} ${k}`);

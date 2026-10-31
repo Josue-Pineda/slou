@@ -72,5 +72,162 @@
   "favoriteWeekday": null,
   "favoriteHour": null,
   "firstClass": null,
-  "nextMilestone": 1
+  "nextMilestone": 1,
+  "monthDays": [
+    {
+      "date": "2026-10-01",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-02",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-03",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-04",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-05",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-06",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-07",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-08",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-09",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-10",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-11",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-12",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-13",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-14",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-15",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-16",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-17",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-18",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-19",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-20",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-21",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-22",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-23",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-24",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-25",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-26",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-27",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-28",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-29",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-30",
+      "attended": false,
+      "booked": false
+    },
+    {
+      "date": "2026-10-31",
+      "attended": false,
+      "booked": false
+    }
+  ]
 }

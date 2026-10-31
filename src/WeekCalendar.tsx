@@ -119,7 +119,7 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void 
                           {map.map((b, i) => (
                             <i key={i} className={b ? (b.status === "attended" ? "in" : b.status === "no_show" ? "no" : "") : "free"}
                               style={b ? { background: COLOR[b.via] ?? COLOR.package } : undefined}
-                              title={b ? `Cama ${i + 1}: ${b.name || "Clienta"} · ${LABEL[b.platform ?? ""] ?? LABEL[b.via] ?? b.via}` : `Cama ${i + 1}: libre`} />
+                              title={b ? `Lugar reservado: ${b.name || "Clienta"} · ${LABEL[b.platform ?? ""] ?? LABEL[b.via] ?? b.via}` : "Lugar disponible"} />
                           ))}
                         </span>
                         {waitlist ? <span className="week-wait">{waitlist} en espera</span> : null}

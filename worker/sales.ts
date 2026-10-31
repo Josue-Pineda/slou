@@ -343,6 +343,10 @@ export async function customerHistory(env: Env, userId: string) {
     .first<{ n: number }>();
   return {
     totalSmoothies: total?.n ?? 0,
+    bookings: (await env.DB.prepare(
+      `SELECT id, class_date AS date, class_time AS time, bed, status FROM bookings
+       WHERE user_id = ? ORDER BY class_date DESC, class_time DESC LIMIT 100`,
+    ).bind(userId).all()).results,
     visits: results.map((s) => {
       const v = saleView(s);
       return { id: v.id, createdAt: v.createdAt, items: v.items.map((i: { name: string; qty: number; isReward: boolean }) => ({ name: i.name, qty: i.qty, isReward: i.isReward })) };

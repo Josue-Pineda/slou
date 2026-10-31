@@ -10,6 +10,7 @@ struct User: Decodable, Equatable {
     let lastName: String?
     let name: String?
     let role: String
+    let photoUrl: String?
 }
 
 struct LoyaltyCard: Decodable, Equatable {
@@ -22,6 +23,7 @@ struct LoyaltyCard: Decodable, Equatable {
 struct Me: Decodable {
     let user: User
     let card: LoyaltyCard
+    let history: PurchaseHistory?
 }
 
 struct Schedule: Decodable {
@@ -51,6 +53,19 @@ enum Fmt {
         let f = DateFormatter(); f.locale = mx; f.dateFormat = "yyyy-MM-dd"; f.timeZone = .current
         return f.date(from: iso) ?? .now
     }
+    // Purchases arrive in UTC; their calendar day belongs to the studio.
+    static func purchaseDate(_ timestamp: String) -> String {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var date = parser.date(from: timestamp)
+        if date == nil { parser.formatOptions = [.withInternetDateTime]; date = parser.date(from: timestamp) }
+        guard let date else { return long(String(timestamp.prefix(10))) }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "America/Mexico_City")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return long(formatter.string(from: date))
+    }
     static func weekday(_ iso: String) -> String { day(iso).formatted(.dateTime.weekday(.abbreviated).locale(mx)).firstUpper }
     static func dayNumber(_ iso: String) -> String { day(iso).formatted(.dateTime.day().locale(mx)) }
     static func long(_ iso: String) -> String { day(iso).formatted(.dateTime.weekday(.wide).day().month(.wide).locale(mx)).replacingOccurrences(of: ",", with: "").firstUpper }
@@ -67,4 +82,13 @@ enum Fmt {
 extension String {
     /// "jueves 26 de noviembre" → "Jueves 26 de noviembre" (Spanish keeps the rest lowercase).
     var firstUpper: String { prefix(1).uppercased() + dropFirst() }
+}
+
+struct PurchaseHistory: Decodable {
+    struct Purchase: Decodable, Identifiable {
+        struct Item: Decodable { let name: String; let qty: Int }
+        let id: String; let createdAt: String; let items: [Item]
+    }
+    let visits: [Purchase]
+    let bookings: [Schedule.Booking]?
 }

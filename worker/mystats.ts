@@ -72,6 +72,10 @@ export function registerMyStatsRoutes(app: Hono<AppEnv>) {
       bestStreakWeeks: best,
       attendedThisWeek: weeks.has(thisWeek),
       week,
+      monthDays: Array.from({ length: new Date(Date.UTC(dateOf(today).getUTCFullYear(), dateOf(today).getUTCMonth() + 1, 0)).getUTCDate() }, (_, i) => {
+        const date = `${today.slice(0, 7)}-${String(i + 1).padStart(2, "0")}`;
+        return { date, attended: days.includes(date), booked: false };
+      }),
       months,
       favoriteWeekday: weekday,          // 1 = Monday … 7 = Sunday, as in the rest of the API
       favoriteHour: hour ? Number(hour) : null,

@@ -4,7 +4,7 @@ import { Loading, Modal } from "./ui";
 import { currentSubscription, disablePush, enablePush, PUSH_WHY } from "./push";
 import { clock } from "./time";
 
-// The client's side of Phase 2: pick a day, a class and a bed; see and cancel
+// The client's side of Phase 2: pick a day and reserve a place in class; see and cancel
 // her classes. The first booking asks her to accept the studio's release.
 
 interface Klass { date: string; time: string; name: string; teacher: string; takenBeds: number[]; free: number; waitlist: number; started: boolean; mine: { id: string; bed: number | null; status: string } | null }
@@ -21,7 +21,7 @@ const hoursTo = (d: string, t: string) => (new Date(`${d}T${t}:00`).getTime() - 
 const MSG: Record<string, string> = {
   no_credits: "No tienes clases disponibles para ese día. Compra un paquete abajo o en recepción.",
   class_full: "La clase se llenó. Puedes unirte a la lista de espera.",
-  bed_taken: "Alguien acaba de tomar esa cama. Elige otra.",
+  bed_taken: "La disponibilidad cambió. Intenta reservar de nuevo.",
   weekly_limit: "Llegaste al límite de clases de esta semana.",
   class_started: "Esa clase ya empezó.",
   too_far_ahead: "Esa fecha todavía no está abierta.",
@@ -38,28 +38,10 @@ export function useSchedule() {
   return { data, error, load };
 }
 
-// Six beds, as they stand in the studio: two rows of three.
-export function BedMap({ beds, taken, picked, mine, onPick }: { beds: number; taken: number[]; picked: number | null; mine?: number | null; onPick?: (n: number) => void }) {
-  return (
-    <div className="bed-map" role="radiogroup" aria-label="Elige tu cama">
-      {Array.from({ length: beds }, (_, i) => i + 1).map((n) => {
-        const isMine = mine === n, isTaken = taken.includes(n) && !isMine;
-        return (
-          <button key={n} type="button" role="radio" aria-checked={picked === n} disabled={isTaken || !onPick}
-            className={`bed${isTaken ? " taken" : ""}${picked === n ? " on" : ""}${isMine ? " mine" : ""}`} onClick={() => onPick?.(n)}>
-            <span className="bed-n">{n}</span><span className="bed-s">{isMine ? "Tú" : isTaken ? "Ocupada" : "Libre"}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
   const days = useMemo(() => [...new Set(s.classes.map((k) => k.date))], [s.classes]);
   const [day, setDay] = useState(days[0] ?? "");
   const [open, setOpen] = useState<Klass | null>(null);
-  const [bed, setBed] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [waiver, setWaiver] = useState<{ notes: string; ok: boolean; waitlist: boolean } | null>(null);
@@ -73,8 +55,8 @@ export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
     if (!s.waiver.accepted && !signed) return setWaiver({ notes: "", ok: false, waitlist });
     setBusy(true); setMsg(null);
     try {
-      await api("/me/bookings", { method: "POST", body: { date: open.date, time: open.time, bed: waitlist ? null : bed, waitlist } });
-      setOpen(null); setBed(null); reload();
+      await api("/me/bookings", { method: "POST", body: { date: open.date, time: open.time, waitlist } });
+      setOpen(null); reload();
     } catch (e) { setMsg(say(e)); reload(); } finally { setBusy(false); }
   };
   const acceptWaiver = async () => {
@@ -97,11 +79,11 @@ export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
         <ul className="class-list">
           {list.map((k) => (
             <li key={k.time}>
-              <button className="class-row" disabled={k.started} onClick={() => { setOpen(k); setBed(null); setMsg(null); }}>
+              <button className="class-row" disabled={k.started} onClick={() => { setOpen(k); setMsg(null); }}>
                 <span className="class-time">{ampm(k.time)}</span>
                 <span className="class-info"><strong>{k.name}</strong><span className="muted">con {k.teacher}</span></span>
                 <span className={`class-spots${k.mine ? " mine" : k.free === 0 ? " full" : ""}`}>
-                  {k.mine ? (k.mine.status === "waitlist" ? "En espera" : `Tu cama ${k.mine.bed}`) : k.started ? "Empezó" : k.free === 0 ? "Llena" : `${k.free} ${k.free === 1 ? "lugar" : "lugares"}`}
+                  {k.mine ? (k.mine.status === "waitlist" ? "En espera" : "Lugar reservado") : k.started ? "Empezó" : k.free === 0 ? "Llena" : `${k.free} ${k.free === 1 ? "lugar" : "lugares"}`}
                 </span>
               </button>
             </li>
@@ -112,12 +94,11 @@ export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
       {open ? (
         <Modal title={`${open.name} · ${ampm(open.time)}`} onClose={() => setOpen(null)}>
           <p className="muted">{longDay(open.date)} · con {open.teacher}</p>
-          {open.mine ? <p>Ya estás en esta clase{open.mine.bed ? `, cama ${open.mine.bed}` : " (lista de espera)"}. Puedes cancelar en Mis clases.</p> : open.free > 0 ? (
+          {open.mine ? <p>{open.mine.status === "waitlist" ? "Estás en la lista de espera." : "Tu lugar está reservado."} Puedes cancelar en Mis clases.</p> : open.free > 0 ? (
             <>
-              <BedMap beds={s.beds} taken={open.takenBeds} picked={bed} onPick={setBed} />
-              <p className="muted small">Si no eliges, te damos la primera cama libre.</p>
+              <p className="muted">{open.free} {open.free === 1 ? "lugar disponible" : "lugares disponibles"}.</p>
               {msg ? <p className="error">{msg}</p> : null}
-              <button className="primary" disabled={busy} onClick={() => confirm(false)}>{busy ? "Reservando…" : bed ? `Reservar cama ${bed}` : "Reservar"}</button>
+              <button className="primary" disabled={busy} onClick={() => confirm(false)}>{busy ? "Reservando…" : "Reservar lugar"}</button>
             </>
           ) : (
             <>
@@ -186,7 +167,7 @@ export function MyClassesTab({ s, reload }: { s: Schedule; reload: () => void })
             return (
               <li key={b.id} className="my-class">
                 <div><strong>{k?.name ?? "Clase"} · {ampm(b.time)}</strong><span className="muted block">{longDay(b.date)}{k ? ` · con ${k.teacher}` : ""}</span>
-                  <span className="tag">{b.status === "waitlist" ? "Lista de espera" : `Cama ${b.bed}`}</span></div>
+                  <span className="tag">{b.status === "waitlist" ? "Lista de espera" : "Lugar reservado"}</span></div>
                 <button className="link danger" onClick={() => cancel(b)}>Cancelar</button>
               </li>
             );

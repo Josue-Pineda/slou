@@ -77,7 +77,7 @@ extension View { func staffAccountMenu() -> some View { modifier(StaffAccountMen
 // MARK: - Una clase
 
 // Who is in one class, to manage it from the phone: book someone, move her to
-// another bed, mark arrivals and no-shows, take her off, then record the class.
+// mark arrivals and no-shows, take her off, then record the class.
 struct RosterView: View {
     let date: String
     let time: String
@@ -99,9 +99,9 @@ struct RosterView: View {
                 if roster != nil && rows.isEmpty { Text("Nadie ha reservado esta clase.").foregroundStyle(Color.muted) }
                 ForEach(rows) { r in row(r) }
             } header: {
-                Text("\(roster?.class.teacher ?? "") · \(taken.count) de \(beds) camas")
+                Text("\(roster?.class.teacher ?? "") · \(rows.filter { $0.status != "waitlist" }.count) de \(beds) lugares reservados")
             } footer: {
-                Text("Desliza a la derecha: llegó. A la izquierda: no llegó o quitar. Mantén presionado para cambiar de cama.")
+                Text("Desliza a la derecha: llegó. A la izquierda: no llegó o quitar.")
             }
 
             if let slot, slot.cancelled != 1 {
@@ -133,7 +133,7 @@ struct RosterView: View {
     @ViewBuilder private func row(_ r: Roster.Row) -> some View {
         let p = Platform.of(r.via ?? "package")
         HStack(alignment: .top, spacing: 10) {
-            Text(r.status == "waitlist" ? "—" : r.bed.map(String.init) ?? "—")
+            Image(systemName: r.status == "waitlist" ? "clock" : "person")
                 .font(.headline.monospacedDigit()).foregroundStyle(.white)
                 .frame(width: 32, height: 32).background(p.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
@@ -154,13 +154,7 @@ struct RosterView: View {
             if r.status == "booked" || r.status == "waitlist" { Button("Quitar", role: .destructive) { Task { await act(r, "cancel") } }.tint(Color.danger) }
             if r.status == "booked" { Button("No llegó") { Task { await act(r, "noshow") } }.tint(Color.muted) }
         }
-        .contextMenu {
-            if r.bed != nil && r.status != "waitlist" {
-                let free = (1...beds).filter { !taken.contains($0) }
-                if free.isEmpty { Text("No hay camas libres") }
-                ForEach(free, id: \.self) { n in Button("Pasar a la cama \(n)") { Task { await move(r, to: n) } } }
-            }
-        }
+
     }
 
     private func load() async {
@@ -178,15 +172,6 @@ struct RosterView: View {
             try await API.shared.post("/staff/bookings/\(r.id)/\(action)", body: [String: String]())
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             message = nil
-            await load()
-        } catch { message = error.localizedDescription; failed = true }
-    }
-
-    private func move(_ r: Roster.Row, to bed: Int) async {
-        do {
-            try await API.shared.post("/staff/bookings/\(r.id)/bed", body: ["bed": bed])
-            message = "\(r.name.split(separator: " ").first ?? "") pasó a la cama \(bed)."
-            failed = false
             await load()
         } catch { message = error.localizedDescription; failed = true }
     }
@@ -420,7 +405,7 @@ struct ClientDetail: View {
                     LabeledContent("Últimos 30 días", value: "\(p.totals.last30)")
                     LabeledContent("No llegó", value: "\(p.totals.noShow)")
                     ForEach((p.bookings ?? []).filter { $0.status == "booked" }) { b in
-                        Text("Reservada: \(Fmt.long(b.date)) · \(Fmt.time(b.time))\(b.bed.map { " · cama \($0)" } ?? "")").foregroundStyle(Color.bodyText)
+                        Text("Reservada: \(Fmt.long(b.date)) · \(Fmt.time(b.time))").foregroundStyle(Color.bodyText)
                     }
                 }
                 if let h = p.healthNotes, !h.isEmpty { Section("Salud") { Text(h) } }

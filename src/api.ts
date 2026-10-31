@@ -182,7 +182,7 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_every_months: "Elige cada cuánto llega.",
   invalid_due_day: "El día de pago va del 1 al 31.",
   future_class: "La asistencia se registra el día de la clase.",
-  invalid_people: "Máximo 6 personas por clase (son 6 camas).",
+  invalid_people: "Máximo 6 personas por clase.",
   auto_needs_amount: "Para registrarlo solo cada mes, pon el monto.",
   kind_locked: "Este producto ya tiene ventas: solo administración puede cambiar su tipo.",
   invalid_category: "Elige si es producto de tienda o paquete de clases. Smoothies y bebidas ya no se venden.",

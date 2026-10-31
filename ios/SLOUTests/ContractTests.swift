@@ -18,7 +18,8 @@ final class ContractTests: XCTestCase {
     }
 
     func testCustomer() throws {
-        _ = try decode("me", as: Me.self)
+        let me = try decode("me", as: Me.self)
+        XCTAssertNotNil(me.history?.bookings, "client history includes her own reservations")
         let schedule = try decode("schedule", as: Schedule.self)
         XCTAssertGreaterThan(schedule.beds, 0)
         XCTAssertFalse(schedule.bookings.isEmpty, "reception booked her a class in the fixture")
@@ -28,6 +29,10 @@ final class ContractTests: XCTestCase {
         let stats = try decode("stats", as: MyStats.self)
         XCTAssertEqual(stats.week.count, 7, "the streak card draws Monday to Sunday")
         XCTAssertEqual(stats.months.count, 6)
+        let days = try XCTUnwrap(stats.monthDays)
+        XCTAssertTrue((28...31).contains(days.count))
+        XCTAssertEqual(Set(days.map(\.date)).count, days.count)
+        XCTAssertTrue(days.allSatisfy { $0.date.prefix(7) == days.first?.date.prefix(7) })
     }
 
     func testBuyPackages() throws {

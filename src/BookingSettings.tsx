@@ -25,7 +25,7 @@ export default function BookingSettings({ user, onLogout }: { user: User; onLogo
             <div>
               <h2>{s.clientBooking ? "Las clientas reservan desde la app" : "Solo recepción reserva"}</h2>
               <p className="muted">{s.clientBooking
-                ? "Ven el calendario, eligen cama y cancelan desde su app. Mientras Fitune siga abierto, revisa que una clase no se llene en los dos lados."
+                ? "Ven el calendario, reservan un lugar y cancelan desde su app. Mientras Fitune siga abierto, revisa que una clase no se llene en los dos lados."
                 : "Front Desk aparta lugares desde Clases y reservas → Reservas. Abre la app a las clientas cuando dejen de reservar en Fitune."}</p>
             </div>
             <button className={s.clientBooking ? "secondary" : "primary"} onClick={() => save({ ...s, clientBooking: !s.clientBooking }, s.clientBooking ? "Reservas en la app cerradas" : "Reservas en la app abiertas")}>
@@ -42,7 +42,7 @@ export default function BookingSettings({ user, onLogout }: { user: User; onLogo
             <label><span className="tag">Deslinde que firma en su primera reserva</span>
               <textarea className="msg-text" rows={5} value={s.waiverText} onChange={(e) => setS({ ...s, waiverText: e.target.value })} />
             </label>
-            <p className="muted hint">Cancelar tarde descuenta la clase del paquete. Si alguien cancela, la primera de la lista de espera toma su cama sola. Las clases que nadie marcó como "Llegó" quedan como "No llegó" al registrar la clase.</p>
+            <p className="muted hint">Cancelar tarde descuenta la clase del paquete. Si alguien cancela, la primera de la lista de espera ocupa el lugar automáticamente. Las clases que nadie marcó como "Llegó" quedan como "No llegó" al registrar la clase.</p>
             <button type="submit" className="primary" disabled={!dirty}>Guardar reglas</button>
           </form>
           <p className="muted hint">El nombre de cada clase y sus lugares por plataforma (Fitpass, TotalPass, Wellhub) se ponen en Clases → Horario semanal, con el botón de ajustes de cada clase.</p>
