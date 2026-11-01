@@ -69,6 +69,7 @@ import mx.com.sloustudio.app.ui.components.Logo
 import mx.com.sloustudio.app.ui.components.ErrorText
 import mx.com.sloustudio.app.ui.components.PrimaryButton
 import mx.com.sloustudio.app.ui.components.Panel
+import mx.com.sloustudio.app.ui.components.PilatesIcons
 import mx.com.sloustudio.app.ui.components.Tag
 import mx.com.sloustudio.app.ui.components.pressable
 import mx.com.sloustudio.app.ui.components.riseIn
@@ -143,7 +144,7 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit) {
             stats?.let { StreakCard(it, Modifier.riseIn(1)) }
 
             Row(Modifier.riseIn(2), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuickAction("Reservar", Lucide.CalendarPlus, Modifier.weight(1f)) { model.tab = "reservar"; model.showMine = false }
+                QuickAction("Reservar", PilatesIcons.Booking, Modifier.weight(1f)) { model.tab = "reservar"; model.showMine = false }
                 QuickAction("Mi código", Lucide.QrCode, Modifier.weight(1f)) { model.tab = "tarjeta" }
                 QuickAction("Comprar", Lucide.ShoppingBag, Modifier.weight(1f), onBuy)
             }
@@ -216,7 +217,11 @@ private fun QuickAction(title: String, icon: ImageVector, modifier: Modifier = M
 @Composable
 private fun PackagePanel(model: AppViewModel, onBuy: () -> Unit, modifier: Modifier = Modifier) {
     Panel(modifier) {
-        Tag("Tu paquete")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tag("Tu paquete")
+            Spacer(Modifier.weight(1f))
+            Icon(PilatesIcons.Packages, contentDescription = null, tint = Slou.muted, modifier = Modifier.size(24.dp))
+        }
         val p = model.currentPack
         if (p != null) {
             Text(p.name, style = MaterialTheme.typography.titleLarge, color = Slou.ink)

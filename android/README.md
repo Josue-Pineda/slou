@@ -94,8 +94,9 @@ the dev server hands back), `SLOU_CLEAR_SESSION=1`, `SLOU_TAB=<tab id>`,
 
 ## Not yet (see the phase plan)
 
-Remaining staff tabs (phase 3; Venta, Clientas and Resumen are implemented), Play Integrity, FCM reminders and the pre-class nudge
-(phase 4; Cuenta has a TODO where the notification rows go), Play listing (phase 5).
+Remaining staff tabs are paused (phase 3; Venta, Clientas and Resumen are implemented).
+Phase 4 is implemented and tested locally; Play signing, recognized Integrity and physical-device validation remain.
+Play listing and distribution follow in phase 5.
 
 ## Entrar con huella o rostro
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, mxn } from "./api";
+import { ClassPassesIcon } from "./PilatesIcons";
 
 // Buying a package online (Stripe Checkout). The server prices it and opens the
 // payment page; Stripe sends her back with ?compra=ok or ?compra=cancelada and
@@ -82,7 +83,7 @@ export function BuyPanel({ onBought }: { onBought: () => void }) {
   if (!data) return null;
   return (
     <section className="buy-panel" aria-label="Comprar paquete">
-      <h2 className="tag">Comprar paquete</h2>
+      <h2 className="tag"><ClassPassesIcon className="inline-icon" /> Comprar paquete</h2>
       {back === "ok" ? <p className="notice" role="status">¡Gracias! Tu pago se recibió. Tu paquete aparece en unos segundos.</p> : null}
       {back === "cancelada" ? <p className="notice" role="status">No se hizo ningún cargo. Puedes intentarlo cuando quieras.</p> : null}
       {msg ? <p className="error" role="alert">{msg}</p> : null}

@@ -33,11 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -63,6 +58,7 @@ import mx.com.sloustudio.app.ui.account.AccountScreen
 import mx.com.sloustudio.app.ui.book.BookScreen
 import mx.com.sloustudio.app.ui.buy.BuyPackagesScreen
 import mx.com.sloustudio.app.ui.community.CommunityScreen
+import mx.com.sloustudio.app.ui.components.PilatesIcons
 import mx.com.sloustudio.app.ui.components.Logo
 import mx.com.sloustudio.app.ui.components.Panel
 import mx.com.sloustudio.app.ui.components.PrimaryButton
@@ -81,21 +77,9 @@ import mx.com.sloustudio.app.ui.staff.ClientsScreen
 
 data class TabSpec(val id: String, val label: String, val icon: ImageVector)
 
-private val ReformerIcon = ImageVector.Builder("Reformer", 28.dp, 24.dp, 28f, 24f).apply {
-    path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f,
-        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-        moveTo(3f, 10f); lineTo(24f, 10f); lineTo(24f, 15f); lineTo(3f, 15f); close()
-        moveTo(8f, 7f); lineTo(18f, 7f); lineTo(18f, 10f); lineTo(8f, 10f); close()
-        moveTo(5f, 15f); lineTo(4f, 20f)
-        moveTo(22f, 15f); lineTo(23f, 20f)
-        moveTo(24f, 10f); lineTo(25f, 4f); lineTo(22f, 4f)
-        moveTo(3f, 10f); lineTo(2f, 7f)
-    }
-}.build()
-
 private val clientTabs = listOf(
-    TabSpec("inicio", "Inicio", ReformerIcon),
-    TabSpec("reservar", "Reservar", Lucide.CalendarPlus),
+    TabSpec("inicio", "Inicio", PilatesIcons.Home),
+    TabSpec("reservar", "Reservar", PilatesIcons.Booking),
     TabSpec("comunidad", "Comunidad", Lucide.MessagesSquare),
     TabSpec("tarjeta", "Mi código", Lucide.QrCode),
     TabSpec("cuenta", "Cuenta", Lucide.CircleUser),

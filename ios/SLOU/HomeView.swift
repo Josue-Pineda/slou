@@ -85,7 +85,7 @@ struct PackageCard: View {
     var buy: () -> Void
     var body: some View {
         Panel {
-            HStack { TagText("TU PAQUETE"); Spacer(); Image(systemName: "ticket").foregroundStyle(Color.muted) }
+            HStack { TagText("TU PAQUETE"); Spacer(); Image(uiImage: PilatesSymbol.packages.image).renderingMode(.template).foregroundStyle(Color.muted).accessibilityHidden(true) }
             if let p = model.currentPack {
                 Text(p.name).font(.title2.weight(.semibold))
                 if let left = p.left, let total = p.credits, total > 0 {
