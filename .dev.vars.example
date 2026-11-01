@@ -13,3 +13,12 @@ FITUNE_SYNC_TOKEN=dev-fitune-token
 STRIPE_SECRET_KEY=sk_test_local
 STRIPE_WEBHOOK_SECRET=whsec_local_smoke
 STRIPE_API_BASE=http://127.0.0.1:12111
+
+# Android: JSON service-account credentials are secrets; never commit them.
+# FCM_PROJECT_ID defaults to slou-android-app in wrangler.jsonc.
+# FCM_SERVICE_ACCOUNT=<service-account JSON>
+# Enable Integrity only after linking Play Console and installing from its test track.
+# PLAY_INTEGRITY_SERVICE_ACCOUNT=<service-account JSON>
+# PLAY_INTEGRITY_PROJECT_NUMBER=456605848442
+# PLAY_INTEGRITY_CERT_SHA256=<Play signing SHA-256 as base64url, without padding>
+# ANDROID_APP_LINK_SHA256=<Play signing SHA-256 as colon-separated hex>

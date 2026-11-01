@@ -40,6 +40,8 @@ import mx.com.sloustudio.app.data.CodeSent
 import mx.com.sloustudio.app.data.LoginConfig
 import mx.com.sloustudio.app.data.SignInResult
 import mx.com.sloustudio.app.platform.Biometric
+import mx.com.sloustudio.app.platform.Integrity
+import mx.com.sloustudio.app.platform.IntegrityProof
 import mx.com.sloustudio.app.platform.GoogleSignIn
 import mx.com.sloustudio.app.platform.fragmentActivity
 import mx.com.sloustudio.app.platform.QrScanner
@@ -176,7 +178,7 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
                         else Field(to, { to = it }, "Celular, 10 dígitos", keyboard = KeyboardType.Phone)
                         PrimaryButton(if (busy) "Enviando…" else "Enviarme un código", enabled = !busy && to.length >= 6, onClick = {
                             act {
-                                val r = Api.postFor<CodeSent, Map<String, String>>("/auth/code/send", mapOf("channel" to channel, "to" to to))
+                                val r = Api.postFor<CodeSent, CodeBody>("/auth/code/send", CodeBody(channel, to, Integrity.proof(context, config!!)))
                                 r.devCode?.let { code = it }   // local server only
                                 sent = true
                             }
@@ -201,7 +203,7 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
                         })
                         Text("Lo mandamos a $to. Vence en 10 minutos.", style = MaterialTheme.typography.bodySmall, color = Slou.muted)
                         TextButton(enabled = !busy, onClick = {
-                            act { Api.postFor<CodeSent, Map<String, String>>("/auth/code/send", mapOf("channel" to channel, "to" to to)).devCode?.let { code = it } }
+                            act { Api.postFor<CodeSent, CodeBody>("/auth/code/send", CodeBody(channel, to, Integrity.proof(context, config!!))).devCode?.let { code = it } }
                         }) { Text("Mandar otro código", color = Slou.ink) }
                         TextButton(onClick = { sent = false; code = "" }) { Text("Cambiar ${if (channel == "email") "correo" else "celular"}", color = Slou.ink) }
                     }
@@ -280,6 +282,7 @@ private fun CompleteProfile(model: AppViewModel, ticket: String, profile: SignIn
 private data class CompleteBody(
     val ticket: String, val firstName: String, val lastName: String, val phone: String, val email: String,
     val privacyAccepted: Boolean, val marketingOptIn: Boolean,
+
 )
 
 @Composable
@@ -290,13 +293,19 @@ private fun Labeled(label: String, value: String) {
 // ---------- Crear mi cuenta ----------
 
 @kotlinx.serialization.Serializable
+private data class CodeBody(val channel: String, val to: String, val playIntegrity: IntegrityProof? = null)
+
+@kotlinx.serialization.Serializable
 private data class RegisterBody(
     val firstName: String, val lastName: String, val phone: String, val email: String,
     val privacyAccepted: Boolean, val marketingOptIn: Boolean,
+    val playIntegrity: IntegrityProof? = null,
 )
 
 @Composable
 private fun RegisterScreen(model: AppViewModel, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var config by remember { mutableStateOf<LoginConfig?>(null) }
     val scope = rememberCoroutineScope()
     var firstName by rememberSaveable { mutableStateOf("") }
     var lastName by rememberSaveable { mutableStateOf("") }
@@ -308,7 +317,7 @@ private fun RegisterScreen(model: AppViewModel, onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var signup by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) { signup = runCatching { Api.get<LoginConfig>("/config").signup }.getOrNull() }
+    LaunchedEffect(Unit) { config = runCatching { Api.get<LoginConfig>("/config") }.getOrNull(); signup = config?.signup }
 
     FormScreen("Crear cuenta", onClose) {
         if (signup == "closed") Panel {
@@ -330,12 +339,12 @@ private fun RegisterScreen(model: AppViewModel, onClose: () -> Unit) {
         ErrorText(error)
         PrimaryButton(
             if (busy) "Creando…" else "Crear mi cuenta",
-            enabled = !busy && signup != "closed" && firstName.isNotBlank() && lastName.isNotBlank() && phone.length >= 10 && email.isNotBlank() && privacy,
+            enabled = !busy && signup != null && signup != "closed" && firstName.isNotBlank() && lastName.isNotBlank() && phone.length >= 10 && email.isNotBlank() && privacy,
             onClick = {
                 scope.launch {
                     busy = true; error = null
                     try {
-                        Api.post("/register", RegisterBody(firstName, lastName, phone, email, privacy, marketing))
+                        Api.post("/register", RegisterBody(firstName, lastName, phone, email, privacy, marketing, Integrity.proof(context, config!!)))
                         model.start()
                     } catch (e: ApiError) { error = e.message }
                     busy = false

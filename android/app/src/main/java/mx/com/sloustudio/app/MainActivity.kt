@@ -1,6 +1,9 @@
 package mx.com.sloustudio.app
 
 import android.os.Bundle
+import android.content.Context
+import android.content.res.Configuration
+import java.util.Locale
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -31,12 +34,21 @@ import mx.com.sloustudio.app.ui.welcome.SplashScreen
 class MainActivity : FragmentActivity() {
     private val model: AppViewModel by viewModels()
 
+    override fun attachBaseContext(base: Context) {
+        // The studio app is Spanish-only, including system-backed date pickers.
+        val locale = Locale.forLanguageTag("es-MX")
+        Locale.setDefault(locale)
+        val config = Configuration(base.resources.configuration).apply { setLocale(locale) }
+        super.attachBaseContext(base.createConfigurationContext(config))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Biometric.init(this)
         // Debug builds take launch hooks for unattended checks against a local
         // server with dev login (see README): adb shell am start … -e SLOU_DEV_LOGIN admin@slou.test
+        if (intent.getBooleanExtra("SLOU_NOTIFICATION", false) || intent.data?.let { it.host == "slou-loyalty.slou-loyalty.workers.dev" && (it.path == "/compra" || it.path == "/cuenta") } == true) mx.com.sloustudio.app.platform.Reminders.openClasses = true
         val extras = intent.extras
         val hooks = if (BuildConfig.DEBUG && savedInstanceState == null && extras != null) AppViewModel.DebugHooks(
             clearSession = extras.getString("SLOU_CLEAR_SESSION") == "1",
@@ -58,6 +70,22 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (model.phase == Phase.SIGNED_IN && !model.isStaff) {
+            mx.com.sloustudio.app.platform.Reminders.scope.launch {
+                mx.com.sloustudio.app.platform.Reminders.bindUser(model.me?.user?.id)
+                model.refreshSchedule()
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("SLOU_NOTIFICATION", false) || intent.data?.let { it.host == "slou-loyalty.slou-loyalty.workers.dev" && (it.path == "/compra" || it.path == "/cuenta") } == true) mx.com.sloustudio.app.platform.Reminders.openClasses = true
     }
 
     /** The question after signing in, once per sign-in (iOS: FaceIDOffer). */

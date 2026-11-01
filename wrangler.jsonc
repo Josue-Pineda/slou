@@ -7,7 +7,7 @@
     // The React app is served as static assets (free, not counted against Worker requests).
     // Only /api/* wakes the Worker.
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/.well-known/assetlinks.json"]
   },
   "d1_databases": [
     {
@@ -21,7 +21,8 @@
     "GOOGLE_CLIENT_ID": "15613811518-7rf3cljgjg0l7srq0f7vh1d1lq9euv7q.apps.googleusercontent.com",
     "GOOGLE_IOS_CLIENT_ID": "15613811518-cq39kfb02aespr1docgbnsig4gf59uu3.apps.googleusercontent.com",
     "ADMIN_EMAILS": "jpinedabejar@gmail.com,bmaylett@gmail.com,montsexia30@gmail.com,slou.studio1216@gmail.com",
-    "STUDIO_NAME": "Slou"
+    "STUDIO_NAME": "Slou",
+    "FCM_PROJECT_ID": "slou-android-app"
   },
   "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true }

@@ -8,5 +8,6 @@ class SlouApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Api.init(SessionCookies(this))
+        mx.com.sloustudio.app.platform.Reminders.init(this)
     }
 }

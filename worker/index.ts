@@ -1,3 +1,5 @@
+import { integrityConfigured } from "./playintegrity";
+import type { Env } from "./env";
 import { Hono, type Context } from "hono";
 import type { AppEnv } from "./env";
 import { getCookie } from "hono/cookie";
@@ -42,7 +44,7 @@ function normalizeBirthday(v: unknown): string | null {
 // ---------- public ----------
 
 app.post("/attest/challenge", async (c) => {
-  if (!c.env.APPATTEST_APP_ID) return c.json({ error: "app_attest_off" }, 404);
+  if (!c.env.APPATTEST_APP_ID && !integrityConfigured(c.env)) return c.json({ error: "app_attest_off" }, 404);
   const id = crypto.randomUUID(), challenge = randomToken();
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM attest_challenges WHERE created_at < ?").bind(challengeCutoff()),
@@ -64,6 +66,8 @@ app.get("/config", (c) =>
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? c.env.TURNSTILE_SITE_KEY : null,
     // How the iOS app signs up: no check, App Attest, or not at all (Turnstile on, App Attest not set up).
     appSignup: c.env.APPATTEST_APP_ID ? "attest" : c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? "closed" : "open",
+    androidSignup: integrityConfigured(c.env) ? "integrity" : c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? "closed" : "open",
+    integrityProjectNumber: integrityConfigured(c.env) ? c.env.PLAY_INTEGRITY_PROJECT_NUMBER : null,
     // The doors "Entrar" shows: email code, phone code (whatsapp/sms), Google, Apple.
     login: loginOptions(c),
     // Packages paid here with Stripe Checkout; off = "Comprar" goes to Fitune.
@@ -115,6 +119,7 @@ app.post("/register", async (c) => {
     firstName?: string; lastName?: string; phone?: string; email?: string; privacyAccepted?: boolean; marketingOptIn?: boolean;
     birthday?: string | null; favoriteProductId?: string | null; referralSource?: string | null; turnstileToken?: string;
     appAttest?: { challengeId?: string; keyId?: string; attestation?: string };
+    playIntegrity?: unknown;
   }>();
   if (!(await isHuman(c, body))) return c.json({ error: "bot_check_failed" }, 400);
   const firstName = cleanName(body.firstName);
@@ -375,7 +380,16 @@ app.onError((err, c) => {
 });
 
 export default {
-  fetch: app.fetch,
+  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    if (new URL(request.url).pathname === "/.well-known/assetlinks.json") {
+      const certificates = (env.ANDROID_APP_LINK_SHA256 ?? "").split(",").map((s) => s.trim()).filter((s) => /^(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/.test(s));
+      if (!certificates.length) return new Response("[]", { status: 404, headers: { "Content-Type": "application/json" } });
+      return Response.json([{ relation: ["delegate_permission/common.handle_all_urls"], target: {
+        namespace: "android_app", package_name: "mx.com.sloustudio.app", sha256_cert_fingerprints: certificates,
+      } }]);
+    }
+    return app.fetch(request, env, ctx);
+  },
   // Every 15 minutes: class reminders (Cron Triggers work on the free plan).
   async scheduled(_: ScheduledController, env: AppEnv["Bindings"], ctx: ExecutionContext) {
     ctx.waitUntil(sendReminders(env));

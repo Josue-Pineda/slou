@@ -1,0 +1,102 @@
+// Real JWT signatures and mocked Google boundaries: no tokens leave this process.
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { generateKeyPair, exportPKCS8, jwtVerify } from 'jose';
+const compile = async (file) => {
+  const r = await build({ entryPoints: [file], bundle: true, platform: 'node', format: 'esm', write: false });
+  return import(`data:text/javascript;base64,${Buffer.from(r.outputFiles[0].text).toString('base64')}`);
+};
+const { googleAccessToken } = await compile('worker/google.ts');
+const { fcmTo } = await compile('worker/fcm.ts');
+const { validIntegrity, playIntegrityOk } = await compile('worker/playintegrity.ts');
+const { sendReminders } = await compile('worker/push.ts');
+const { default: worker } = await compile('worker/index.ts');
+let tests = 0;
+const check = (label, condition) => { assert.ok(condition, label); tests++; console.log(`PASS ${label}`); };
+const pair = await generateKeyPair('RS256', { extractable: true });
+const raw = JSON.stringify({ project_id: 'test-only', client_email: 'sender@test-only.iam.gserviceaccount.com', private_key: await exportPKCS8(pair.privateKey) });
+const realFetch = globalThis.fetch;
+let oauthCalls = 0, deliveryStatus = 200, errorCode = '', deleted = 0, payload, decodeVerdict;
+globalThis.fetch = async (url, options) => {
+  if (url === 'https://oauth2.googleapis.com/token') {
+    oauthCalls++;
+    const jwt = new URLSearchParams(options.body).get('assertion');
+    const { payload: claims } = await jwtVerify(jwt, pair.publicKey, { audience: 'https://oauth2.googleapis.com/token' });
+    check('service-account assertion has correct issuer and scope', claims.iss === 'sender@test-only.iam.gserviceaccount.com' && claims.scope.startsWith('https://www.googleapis.com/auth/'));
+    return Response.json({ access_token: 'fake-access', expires_in: 3600 });
+  }
+  if (String(url).startsWith('https://playintegrity.googleapis.com/')) return Response.json({ tokenPayloadExternal: decodeVerdict });
+  check('FCM uses configured project and bearer token', url === 'https://fcm.googleapis.com/v1/projects/test-only/messages:send' && options.headers.Authorization === 'Bearer fake-access');
+  payload = JSON.parse(options.body);
+  return deliveryStatus === 200 ? Response.json({ name: 'projects/test-only/messages/123' })
+    : Response.json({ error: { details: [{ errorCode }] } }, { status: deliveryStatus });
+};
+try {
+  await googleAccessToken(raw, 'https://www.googleapis.com/auth/firebase.messaging');
+  await googleAccessToken(raw, 'https://www.googleapis.com/auth/firebase.messaging');
+  check('OAuth access token is reused before expiry', oauthCalls === 1);
+  await googleAccessToken(raw, 'https://www.googleapis.com/auth/playintegrity');
+  check('different scopes do not share a token', oauthCalls === 2);
+  const env = { FCM_PROJECT_ID: 'test-only', FCM_SERVICE_ACCOUNT: raw, DB: {
+    prepare(sql) { return { bind(...args) { return {
+      async all() { check('FCM queries only the target customer', args[0] === 'user-a'); return { results: [{ token: 'test-token' }] }; },
+      async run() { check('invalid token deletion is scoped to its owner', sql.includes('user_id = ?') && args[1] === 'user-a'); deleted++; },
+    }; } }; },
+  } };
+  const reminder = { title: 'Tu clase', body: 'Libera tu lugar si no puedes ir.', tab: 'clases', bookingId: 'booking-a' };
+  check('unconfigured FCM reports no delivery', (await fcmTo({ DB: env.DB }, 'user-a', reminder)).configured === false);
+  check('FCM counts successful delivery', (await fcmTo(env, 'user-a', reminder)).sent === 1);
+  check('data-only payload carries owner and booking with no automatic notification', !payload.message.notification && payload.message.data.userId === 'user-a' && payload.message.data.bookingId === 'booking-a');
+  deliveryStatus = 400; errorCode = 'INVALID_ARGUMENT'; await fcmTo(env, 'user-a', reminder);
+  check('payload errors preserve the token', deleted === 0);
+  deliveryStatus = 404; errorCode = 'UNREGISTERED'; const r = await fcmTo(env, 'user-a', reminder);
+  check('unregistered tokens are removed and counted as failures', deleted === 1 && r.failed === 1);
+  const now = Date.now();
+  const good = { requestDetails: { requestPackageName: 'mx.com.sloustudio.app', requestHash: 'hash', timestampMillis: String(now) },
+    appIntegrity: { packageName: 'mx.com.sloustudio.app', appRecognitionVerdict: 'PLAY_RECOGNIZED', certificateSha256Digest: ['certificate'] },
+    deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] }, accountDetails: { appLicensingVerdict: 'LICENSED' } };
+  check('recognized licensed device accepts a matching fresh challenge', validIntegrity(good, 'hash', 'certificate', now));
+  for (const [name, change] of [
+    ['wrong hash', x => x.requestDetails.requestHash = 'other'],
+    ['expired token', x => x.requestDetails.timestampMillis = String(now - 121000)],
+    ['future token', x => x.requestDetails.timestampMillis = String(now + 31000)],
+    ['wrong requested package', x => x.requestDetails.requestPackageName = 'other.app'],
+    ['wrong app package', x => x.appIntegrity.packageName = 'other.app'],
+    ['unrecognized app', x => x.appIntegrity.appRecognitionVerdict = 'UNRECOGNIZED_VERSION'],
+    ['wrong certificate', x => x.appIntegrity.certificateSha256Digest = ['other']],
+    ['device without integrity', x => x.deviceIntegrity.deviceRecognitionVerdict = []],
+    ['unlicensed install', x => x.accountDetails.appLicensingVerdict = 'UNLICENSED'],
+  ]) { const bad = structuredClone(good); change(bad); check(`Integrity rejects ${name}`, !validIntegrity(bad, 'hash', 'certificate', now)); }
+  check('missing integrity payload is rejected', !validIntegrity({}, 'hash', 'certificate', now));
+  const challenge = 'one-use-challenge';
+  const hash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(challenge))).toString('base64url');
+  decodeVerdict = structuredClone(good); decodeVerdict.requestDetails.requestHash = hash;
+  let challengeLeft = true;
+  const integrityEnv = { PLAY_INTEGRITY_PROJECT_NUMBER: '123', PLAY_INTEGRITY_CERT_SHA256: 'certificate', PLAY_INTEGRITY_SERVICE_ACCOUNT: raw,
+    DB: { prepare() { return { bind() { return { async first() { const available = challengeLeft; challengeLeft = false; return available ? { challenge } : null; } }; } }; } } };
+  check('Integrity verifies the decoded Google verdict against a one-use DB challenge', await playIntegrityOk(integrityEnv, { challengeId: 'id', token: 'opaque-token' }));
+  check('replaying an integrity challenge fails', !await playIntegrityOk(integrityEnv, { challengeId: 'id', token: 'opaque-token' }));
+  const certHex = Array(32).fill('AB').join(':');
+  const asset = await worker.fetch(new Request('https://slou.test/.well-known/assetlinks.json'), { ANDROID_APP_LINK_SHA256: certHex }, {});
+  check('assetlinks advertises only the configured app certificate', asset.status === 200 && (await asset.json())[0].target.sha256_cert_fingerprints[0] === certHex);
+  const config = await worker.fetch(new Request('https://slou.test/api/config'), { ...integrityEnv, APPATTEST_APP_ID: 'TEAM.mx.com.sloustudio.app' }, {});
+  const cfg = await config.json();
+  check('Android Integrity and iOS App Attest coexist in config', cfg.androidSignup === 'integrity' && cfg.appSignup === 'attest');
+  let reminded = false;
+  const cronEnv = { FCM_PROJECT_ID: 'test-only', FCM_SERVICE_ACCOUNT: raw, DB: { prepare(sql) { return { bind() { return this; },
+    async all() { return { results: sql.includes('FROM bookings b') ? (reminded ? [] : [{ id: 'booking-a', userId: 'user-a' }]) : [{ token: 'test-token' }] }; },
+    async first() {
+      if (sql.includes('reminder_hours')) return { value: '2' };
+      if (sql.startsWith('UPDATE bookings')) { if (reminded) return null; reminded = true; return { id: 'booking-a' }; }
+      return { id: 'booking-a', date: '2026-10-31', time: '08:00', name: 'Pilates' };
+    },
+    async run() { if (sql.includes('reminded_at = NULL')) reminded = false; },
+  }; } } };
+  deliveryStatus = 500; errorCode = 'INTERNAL';
+  check('failed reminder delivery leaves the booking eligible for retry', (await sendReminders(cronEnv)).sent === 0 && !reminded);
+  deliveryStatus = 200;
+  check('successful reminder is marked delivered', (await sendReminders(cronEnv)).sent === 1 && reminded);
+  check('next sweep does not redeliver a successful reminder', (await sendReminders(cronEnv)).due === 0);
+
+} finally { globalThis.fetch = realFetch; }
+console.log(`${tests} ANDROID PLATFORM TESTS ALL PASSED`);

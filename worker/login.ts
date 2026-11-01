@@ -172,7 +172,7 @@ export async function signInWith(c: Context<AppEnv>, proof: Proof) {
 export function registerLoginRoutes(app: Hono<AppEnv>) {
   // Sends a code. The answer never says whether an account exists.
   app.post("/auth/code/send", async (c) => {
-    const b = await c.req.json<{ channel?: string; to?: string; turnstileToken?: string; appAttest?: unknown }>();
+    const b = await c.req.json<{ channel?: string; to?: string; turnstileToken?: string; appAttest?: unknown; playIntegrity?: unknown }>();
     const opts = loginOptions(c);
     const channel = b.channel === "phone" ? "phone" : "email";
     if (channel === "email" ? !opts.email : !opts.phone) return c.json({ error: "channel_off" }, 404);

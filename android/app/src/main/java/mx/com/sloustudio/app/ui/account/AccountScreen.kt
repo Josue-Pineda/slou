@@ -59,9 +59,7 @@ fun AccountScreen(model: AppViewModel, onBuy: () -> Unit, extraSettings: @Compos
             LinkRow("Horario de la semana", trailing = Lucide.ExternalLink) { uri.openUri(ApiConfig.page("sitio/horario")) }
         }
 
-        // TODO(android): "Notificaciones" section — "Recordatorios de clase" (FCM, the APNs
-        // counterpart), "Probar notificación" and "Avisarme al llegar a SLOU" (NearStudio),
-        // with the footer "Te avisamos antes de cada clase…". Phase 4.
+        NotificationSettings()
 
         Panel(Modifier.riseIn(2)) {
             extraSettings()

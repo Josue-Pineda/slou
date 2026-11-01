@@ -22,6 +22,8 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import mx.com.sloustudio.app.platform.Reminders
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -111,6 +113,13 @@ private fun staffTabs(admin: Boolean) = buildList {
 
 @Composable
 fun SignedIn(model: AppViewModel) {
+    LaunchedEffect(Reminders.openClasses) {
+        if (Reminders.openClasses && !model.isStaff) {
+            model.tab = "reservar"; model.showMine = true
+            model.refreshSchedule()
+            Reminders.openClasses = false
+        }
+    }
     val tabs = if (model.isStaff) staffTabs(model.isAdmin) else clientTabs
     // model.tab is the source of truth, so Inicio's shortcuts and a tapped
     // notification can switch tabs, as on iOS.

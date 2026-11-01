@@ -13,6 +13,7 @@ import mx.com.sloustudio.app.data.CodeSent
 import mx.com.sloustudio.app.data.Me
 import mx.com.sloustudio.app.data.Schedule
 import mx.com.sloustudio.app.data.SignInResult
+import mx.com.sloustudio.app.platform.Reminders
 import mx.com.sloustudio.app.platform.Biometric
 import mx.com.sloustudio.app.ui.staff.SaleState
 
@@ -61,6 +62,7 @@ class AppViewModel : ViewModel() {
         }
         try {
             me = Api.get<Me>("/me")
+            Reminders.bindUser(if (isStaff) null else me?.user?.id)
             phase = Phase.SIGNED_IN
             if (!isStaff) refreshSchedule()
         } catch (e: ApiError) {
@@ -73,7 +75,11 @@ class AppViewModel : ViewModel() {
     }
 
     suspend fun refreshSchedule() {
-        try { schedule = Api.get<Schedule>("/me/schedule") } catch (e: ApiError) { error = e.message }
+        try {
+            schedule = Api.get<Schedule>("/me/schedule")
+            schedule?.let { Reminders.update(it) }
+            error = null
+        } catch (e: ApiError) { error = e.message }
     }
 
     /** A door (code, Google, profile completed) just opened a session: offer the fingerprint, then load. */
@@ -84,6 +90,7 @@ class AppViewModel : ViewModel() {
 
     fun signOut() {
         viewModelScope.launch {
+            Reminders.signOut()
             // Signing out also drops this phone's fingerprint/face token, here and on the server.
             runCatching { Api.post("/auth/logout", mapOf("deviceId" to Biometric.deviceId)) }
             Biometric.remove()
@@ -106,10 +113,8 @@ class AppViewModel : ViewModel() {
     val currentPack: Schedule.Pack?
         get() = schedule?.packages?.firstOrNull { it.left == null || it.left > 0 }
 
-    fun refresh() {
-        viewModelScope.launch {
-            runCatching { me = Api.get<Me>("/me") }
-            refreshSchedule()
-        }
+    suspend fun refresh() {
+        runCatching { me = Api.get<Me>("/me") }
+        refreshSchedule()
     }
 }

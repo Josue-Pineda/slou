@@ -345,7 +345,7 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
        WHERE user_id = ? AND class_date >= ? AND status IN ('booked', 'waitlist') ORDER BY class_date, class_time`,
     ).bind(user.id, today).all();
     return c.json({
-      open: cfg.clientBooking, cancelHours: cfg.cancelHours, weeklyLimit: cfg.weeklyLimit, beds: STUDIO_BEDS,
+      open: cfg.clientBooking, cancelHours: cfg.cancelHours, reminderHours: cfg.reminderHours, weeklyLimit: cfg.weeklyLimit, beds: STUDIO_BEDS,
       waiver: { accepted: !!u?.waiver_accepted_at, text: cfg.waiverText },
       packages: packs.map((p) => ({ ...p, left: p.credits == null ? null : Math.max(p.credits - p.used, 0) })).filter((p) => p.left !== 0),
       classes: cfg.clientBooking ? await calendar(c.env, today, addDays(today, cfg.bookingDays), user.id, true) : [],

@@ -29,6 +29,8 @@ jobs:
         run: npx tsc --noEmit
       - name: App Attest and APNs unit checks
         run: npm run test:ios-server
+      - name: Android platform server checks
+        run: npm run test:android-server
       - name: Build
         run: npm run build
       - name: Start the app locally
@@ -44,12 +46,35 @@ jobs:
           echo "::error::The local server did not start"; cat dev.log; exit 1
       - name: End-to-end checks
         run: npm run smoke
+      - name: Android token API checks
+        run: SLOU_STATE=.wrangler/state node scripts/android-platform-api-test.mjs http://localhost:5173
       - name: Server log
         if: failure()
         run: cat dev.log
 
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle.kts
+            android/gradle/libs.versions.toml
+            android/gradle/wrapper/gradle-wrapper.properties
+      - uses: android-actions/setup-android@v4
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-37' 'build-tools;36.0.0'
+      - name: Compile and test Android
+        working-directory: android
+        run: ./gradlew --no-daemon :app:compileDebugKotlin :app:testDebugUnitTest
+
   deploy:
-    needs: test
+    needs: [test, android]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10

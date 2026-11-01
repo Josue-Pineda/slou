@@ -108,3 +108,13 @@ needs it to encrypt). MainActivity is a FragmentActivity for BiometricPrompt.
 
 Bookings reserve a place without selecting or displaying a numbered Reformer.
 The request omits `bed`; existing server capacity allocation remains authoritative.
+
+## Phase 4 (local, 31 Oct 2026)
+
+Firebase Messaging and Play Integrity SDKs are connected. Account offers opt-in reminders, Android permission, remote/local tests and settings. The Worker stores per-device tokens (migration 0033), authenticates FCM HTTP v1 with FCM_SERVICE_ACCOUNT and FCM_PROJECT_ID, and retries a failed reminder sweep. Token registration uses the existing HTTP v1 token API; the new FID mode is not enabled. Analytics is not included.
+
+The fallback uses inexact AlarmManager alarms and server reminderHours in Mexico City time. Delivery revalidates the booking, so offline delivery is skipped. It does not promise exact or offline reminders. Sign-out cancels local notifications/alarms and unregisters the device. Data messages carry the owner and booking to avoid stale account notifications. Tapping a reminder opens Mis clases.
+
+Integrity is enabled only when PLAY_INTEGRITY_SERVICE_ACCOUNT, PLAY_INTEGRITY_PROJECT_NUMBER and PLAY_INTEGRITY_CERT_SHA256 are configured. Its certificate value is base64url; ANDROID_APP_LINK_SHA256 uses colon-separated Play signing fingerprints. No development bypass is shipped. Asset links return404 without a configured Play fingerprint. The Android and iOS signup flags are independent.
+
+36 JVM tests,39 mocked-boundary server checks,13 isolated D1/API checks and485smoke checks pass. A real Firebase token and a scheduled local reminder were verified in the emulator. Real FCM delivery now passes after the sending role was granted in the Firebase project (initially it was granted in the OAuth project by mistake). Foreground/background and a reception-created booking reminder through cron were received, without a duplicate sweep. Google accepted a real token and returned the first-time profile screen. Release/R8 also builds. No production deployment yet. See the project notes dated31Oct and entregables/android-fase4-consolas.md. Never commit a service-account JSON or .dev.vars.

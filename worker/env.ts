@@ -24,6 +24,13 @@ export interface Env {
   APNS_KEY_ID?: string;
   APNS_TEAM_ID?: string;
   APNS_TOPIC?: string;
+  // Android: separate Google projects are supported; private JSONs are Worker secrets.
+  FCM_PROJECT_ID?: string;
+  FCM_SERVICE_ACCOUNT?: string;
+  PLAY_INTEGRITY_PROJECT_NUMBER?: string;
+  PLAY_INTEGRITY_CERT_SHA256?: string;
+  PLAY_INTEGRITY_SERVICE_ACCOUNT?: string;
+  ANDROID_APP_LINK_SHA256?: string;
   // WhatsApp Cloud API (option B). While these are unset, messages go out as
   // wa.me links that a person sends from the studio's own WhatsApp.
   WHATSAPP_TOKEN?: string;

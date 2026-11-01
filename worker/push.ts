@@ -1,3 +1,4 @@
+import { fcmConfigured, fcmTo } from "./fcm";
 import type { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { requireRole } from "./auth";
@@ -34,11 +35,15 @@ async function vapidHeader(env: Env, endpoint: string) {
   return `vapid t=${unsigned}.${b64url(sig)}, k=${vapidPublicKey(env)}`;
 }
 
-// Reminds her on every device: browsers by Web Push, iPhones with the app by APNs.
-export async function pushTo(env: Env, userId: string) {
+// Reminds her on every device: Web Push, APNs and Android FCM.
+export async function pushTo(env: Env, userId: string, bookingId?: string) {
   const web = await webPushTo(env, userId);
-  const ios = await apnsTo(env, userId, await reminderFor(env, userId));
-  return { sent: web.sent + ios.sent, failed: web.failed + ios.failed, configured: web.configured || apnsConfigured(env), apns: apnsConfigured(env) };
+  const reminder = bookingId ? await reminderFor(env, userId, bookingId) : { title: "SLOU", body: "Las notificaciones de SLOU funcionan en este celular ✓", tab: "clases" };
+  const ios = await apnsTo(env, userId, reminder);
+  const android = await fcmTo(env, userId, reminder);
+  return { sent: web.sent + ios.sent + android.sent, failed: web.failed + ios.failed + android.failed,
+    configured: web.configured || apnsConfigured(env) || fcmConfigured(env), apns: apnsConfigured(env), fcm: fcmConfigured(env),
+    androidSent: android.sent, androidFailed: android.failed };
 }
 
 // Sends an empty push to each of her browsers; dead subscriptions are removed.
@@ -71,29 +76,39 @@ export async function sendReminders(env: Env) {
      WHERE b.status = 'booked' AND b.reminded_at IS NULL AND b.class_date BETWEEN ?1 AND ?2
        AND (b.class_date || ' ' || b.class_time) > ?3 AND (b.class_date || ' ' || b.class_time) <= ?4
        AND (EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = b.user_id)
-            OR EXISTS (SELECT 1 FROM apns_tokens t WHERE t.user_id = b.user_id))`,
+            OR EXISTS (SELECT 1 FROM apns_tokens t WHERE t.user_id = b.user_id)
+            OR EXISTS (SELECT 1 FROM fcm_tokens f WHERE f.user_id = b.user_id))`,
   ).bind(from.slice(0, 10), to.slice(0, 10), from, to).all<{ id: string; userId: string }>();
   let sent = 0;
   for (const b of results) {
-    await env.DB.prepare("UPDATE bookings SET reminded_at = ? WHERE id = ? AND reminded_at IS NULL").bind(now(), b.id).run();
-    sent += (await pushTo(env, b.userId)).sent;
+    // Claim before sending so overlapping cron invocations cannot both notify.
+    const stamp = now();
+    const claimed = await env.DB.prepare("UPDATE bookings SET reminded_at = ? WHERE id = ? AND reminded_at IS NULL RETURNING id")
+      .bind(stamp, b.id).first();
+    if (!claimed) continue;
+    let delivered = 0;
+    try { delivered = (await pushTo(env, b.userId, b.id)).sent; }
+    catch { console.log("Reminder delivery unavailable"); }
+    sent += delivered;
+    if (!delivered) await env.DB.prepare("UPDATE bookings SET reminded_at = NULL WHERE id = ? AND reminded_at = ?").bind(b.id, stamp).run();
   }
   return { due: results.length, sent };
 }
 
-// Her next class within the next 3 hours, or a "this works" note when there is none.
-async function reminderFor(env: Env, userId: string) {
+// Public preview keeps its 3-hour window; cron targets a specific booking in the configured window.
+async function reminderFor(env: Env, userId: string, bookingId?: string) {
   const b = await env.DB.prepare(
-    `SELECT b.class_date AS date, b.class_time AS time, b.bed, COALESCE(s.class_name, p.class_name, 'Pilates') AS name
+    `SELECT b.id, b.class_date AS date, b.class_time AS time, COALESCE(s.class_name, p.class_name, 'Pilates') AS name
      FROM bookings b LEFT JOIN class_schedule s ON s.id = b.schedule_id LEFT JOIN class_day_plan p ON p.id = b.day_plan_id
-     WHERE b.user_id = ? AND b.status = 'booked' AND (b.class_date || ' ' || b.class_time) > ? AND (b.class_date || ' ' || b.class_time) <= ?
+     WHERE b.user_id = ? AND (? IS NULL OR b.id = ?) AND b.status = 'booked' AND (b.class_date || ' ' || b.class_time) > ? AND (b.class_date || ' ' || b.class_time) <= ?
      ORDER BY b.class_date, b.class_time LIMIT 1`,
-  ).bind(userId, localStamp(env), localStamp(env, 180)).first<{ date: string; time: string; bed: number; name: string }>();
+  ).bind(userId, bookingId ?? null, bookingId ?? null, localStamp(env), localStamp(env, bookingId ? 24 * 60 : 180)).first<{ id: string; date: string; time: string; name: string }>();
   if (!b) return { title: "SLOU", body: "Las notificaciones de SLOU funcionan en este celular ✓", url: "/cuenta?tab=clases", tab: "clases" };
   const h = Number(b.time.slice(0, 2));
   return {
     title: `Tu clase de ${b.name} es a las ${h % 12 || 12}:${b.time.slice(3)} ${h < 12 ? "am" : "pm"}`,
     body: "Tu lugar está reservado. Si ya no puedes ir, cancela en la app para liberar tu lugar.",
+    bookingId: b.id,
     url: "/cuenta?tab=clases", tab: "clases",
   };
 }
@@ -135,6 +150,25 @@ export function registerPushRoutes(app: Hono<AppEnv>) {
   app.post("/me/push/ios/off", signedIn, async (c) => {
     const { token } = await c.req.json<{ token?: string }>();
     await c.env.DB.prepare("DELETE FROM apns_tokens WHERE token = ? AND user_id = ?").bind(token ?? "", c.get("user").id).run();
+    return c.json({ ok: true });
+  });
+
+  app.post("/me/push/android", signedIn, async (c) => {
+    const b = await c.req.json<{ token?: string; deviceId?: string }>();
+    if (typeof b.token !== "string" || !/^[A-Za-z0-9_:\-]{20,4096}$/.test(b.token)
+      || typeof b.deviceId !== "string" || !/^[A-Za-z0-9-]{16,100}$/.test(b.deviceId)) return c.json({ error: "invalid_token" }, 400);
+    const userId = c.get("user").id;
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM fcm_tokens WHERE (user_id = ? AND device_id = ?) OR token = ?").bind(userId, b.deviceId, b.token),
+      c.env.DB.prepare("INSERT INTO fcm_tokens (token, user_id, device_id, updated_at) VALUES (?, ?, ?, ?)").bind(b.token, userId, b.deviceId, now()),
+    ]);
+    return c.json({ ok: true, configured: fcmConfigured(c.env) });
+  });
+
+  app.post("/me/push/android/off", signedIn, async (c) => {
+    const b = await c.req.json<{ deviceId?: string }>();
+    if (typeof b.deviceId !== "string") return c.json({ error: "invalid_token" }, 400);
+    await c.env.DB.prepare("DELETE FROM fcm_tokens WHERE device_id = ? AND user_id = ?").bind(b.deviceId, c.get("user").id).run();
     return c.json({ ok: true });
   });
 

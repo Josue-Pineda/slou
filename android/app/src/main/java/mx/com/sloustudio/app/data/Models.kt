@@ -27,6 +27,7 @@ data class Me(val user: User, val card: LoyaltyCard)
 data class Schedule(
     val open: Boolean,
     val cancelHours: Int,
+    val reminderHours: Int? = null,
     val beds: Int,
     val waiver: Waiver,
     val packages: List<Pack>,
@@ -70,6 +71,7 @@ data class MyStats(
 data class LoginConfig(
     val appSignup: String? = null,
     val androidSignup: String? = null,
+    val integrityProjectNumber: String? = null,
     val googleClientId: String? = null,
     val turnstileSiteKey: String? = null,
     val devLogin: Boolean? = null,

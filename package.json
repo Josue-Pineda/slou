@@ -11,6 +11,7 @@
     "db:migrate:local": "node scripts/local-state.mjs migrate",
     "db:migrate:remote": "wrangler d1 migrations apply slou-loyalty --remote",
     "smoke": "node scripts/smoke.mjs",
+    "test:android-server": "node scripts/android-platform-test.mjs",
     "test:ios-server": "node scripts/appattest-test.mjs",
     "deploy": "vite build && wrangler deploy",
     "test:ios": "node scripts/ios-fixtures.mjs && cd ios && xcodebuild test -project SLOU.xcodeproj -scheme SLOU -sdk iphonesimulator -destination \"platform=iOS Simulator,name=iPhone 18 Pro\" -derivedDataPath /tmp/slou-build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO -quiet",

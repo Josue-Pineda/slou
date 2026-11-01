@@ -100,13 +100,25 @@ fun BookScreen(model: AppViewModel, onBuy: () -> Unit) {
             )
             PillSwitch(model.showMine, listOf(false to "Clases", true to "Mis clases"), onSelect = { model.showMine = it })
         }
+        model.error?.let { message ->
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                ErrorText(message)
+                TextButton(onClick = { scope.launch {
+                    refreshing = true
+                    model.refreshSchedule()
+                    refreshing = false
+                } }, enabled = !refreshing) {
+                    Text("Reintentar")
+                }
+            }
+        }
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = { scope.launch { refreshing = true; model.refreshSchedule(); refreshing = false } },
             modifier = Modifier.fillMaxSize(),
         ) {
             when {
-                model.schedule == null -> SkeletonList(rows = 4)
+                model.schedule == null -> if (model.error == null) SkeletonList(rows = 4)
                 model.showMine -> MyClasses(model, onBuy)
                 else -> Classes(model)
             }

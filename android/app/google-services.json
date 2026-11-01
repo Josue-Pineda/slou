@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "456605848442",
+    "project_id": "slou-android-app",
+    "storage_bucket": "slou-android-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:456605848442:android:8b336cc05f616cc9d4bcc3",
+        "android_client_info": {
+          "package_name": "mx.com.sloustudio.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBDUeYegqAiXJMrNRlHLN3wUlivZbuPYaM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

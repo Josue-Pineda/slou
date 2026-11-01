@@ -1,3 +1,4 @@
+import { integrityConfigured, playIntegrityOk } from "./playintegrity";
 import type { Context } from "hono";
 import type { AppEnv, Env } from "./env";
 import { fromB64, verifyAttestation } from "./appattest";
@@ -42,8 +43,9 @@ async function appAttestOk(env: Env, proof: unknown) {
   }
 }
 
-export async function isHuman(c: Context<AppEnv>, body: { turnstileToken?: unknown; appAttest?: unknown }) {
+export async function isHuman(c: Context<AppEnv>, body: { turnstileToken?: unknown; appAttest?: unknown; playIntegrity?: unknown }) {
   const { env } = c;
+  if (body.playIntegrity) return integrityConfigured(env) && playIntegrityOk(env, body.playIntegrity);
   if (env.APPATTEST_APP_ID && body.appAttest) return appAttestOk(env, body.appAttest);
   return !(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET) || turnstileOk(env.TURNSTILE_SECRET, body.turnstileToken, c.req.header("CF-Connecting-IP"));
 }

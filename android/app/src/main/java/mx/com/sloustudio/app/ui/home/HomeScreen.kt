@@ -66,6 +66,8 @@ import mx.com.sloustudio.app.data.Post
 import mx.com.sloustudio.app.data.PostList
 import mx.com.sloustudio.app.session.AppViewModel
 import mx.com.sloustudio.app.ui.components.Logo
+import mx.com.sloustudio.app.ui.components.ErrorText
+import mx.com.sloustudio.app.ui.components.PrimaryButton
 import mx.com.sloustudio.app.ui.components.Panel
 import mx.com.sloustudio.app.ui.components.Tag
 import mx.com.sloustudio.app.ui.components.pressable
@@ -113,6 +115,20 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Logo(height = 20.dp) }
+
+            model.error?.let { message ->
+                Panel {
+                    ErrorText(message)
+                    PrimaryButton("Reintentar", enabled = !refreshing, onClick = {
+                        scope.launch {
+                            refreshing = true
+                            model.refresh()
+                            loadLatest()
+                            refreshing = false
+                        }
+                    })
+                }
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Tag(Fmt.long(Fmt.iso(LocalDate.now())))
