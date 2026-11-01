@@ -381,6 +381,9 @@ app.onError((err, c) => {
 
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    if (env.MAINTENANCE_MODE === "1") return Response.json({ error: "maintenance", message: "Estamos realizando mantenimiento. Intenta de nuevo en unos minutos." }, {
+      status: 503, headers: { "Retry-After": "60", "Cache-Control": "no-store" },
+    });
     if (new URL(request.url).pathname === "/.well-known/assetlinks.json") {
       const certificates = (env.ANDROID_APP_LINK_SHA256 ?? "").split(",").map((s) => s.trim()).filter((s) => /^(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/.test(s));
       if (!certificates.length) return new Response("[]", { status: 404, headers: { "Content-Type": "application/json" } });
@@ -392,6 +395,7 @@ export default {
   },
   // Every 15 minutes: class reminders (Cron Triggers work on the free plan).
   async scheduled(_: ScheduledController, env: AppEnv["Bindings"], ctx: ExecutionContext) {
+    if (env.MAINTENANCE_MODE === "1") return;
     ctx.waitUntil(sendReminders(env));
   },
 } satisfies ExportedHandler<AppEnv["Bindings"]>;

@@ -1,7 +1,7 @@
 // Reads today's and tomorrow's classes in Fitune's admin and posts their
 // bookings to Slou; when.js decides how often (by class hours, week on Sunday).
 importScripts("when.js");
-const DEFAULT_BASE = "https://slou-loyalty.slou-loyalty.workers.dev";
+const DEFAULT_BASE = "https://slou.jpblabs.workers.dev";
 const ADMIN_URL = "https://admin.fitune.io/admin/app/calendar";
 const EVERY_MIN = 10;
 

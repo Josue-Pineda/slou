@@ -1,5 +1,5 @@
 {
-  "name": "slou-loyalty",
+  "name": "slou",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "db:migrate:local": "node scripts/local-state.mjs migrate",
-    "db:migrate:remote": "wrangler d1 migrations apply slou-loyalty --remote",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "smoke": "node scripts/smoke.mjs",
     "test:android-server": "node scripts/android-platform-test.mjs",
     "test:ios-server": "node scripts/appattest-test.mjs",

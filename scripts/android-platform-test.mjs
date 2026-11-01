@@ -13,6 +13,13 @@ const { sendReminders } = await compile('worker/push.ts');
 const { default: worker } = await compile('worker/index.ts');
 let tests = 0;
 const check = (label, condition) => { assert.ok(condition, label); tests++; console.log(`PASS ${label}`); };
+const maintenanceEnv = { MAINTENANCE_MODE: '1', DB: new Proxy({}, { get() { throw new Error('maintenance touched D1'); } }) };
+for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+  const result = await worker.fetch(new Request('https://slou.jpblabs.workers.dev/api/config', { method }), maintenanceEnv, {});
+  check(`maintenance blocks ${method} before accessing D1`, result.status === 503 && result.headers.get('Retry-After') === '60' && result.headers.get('Cache-Control') === 'no-store');
+}
+await worker.scheduled({}, maintenanceEnv, { waitUntil() { throw new Error('maintenance started reminders'); } });
+check('maintenance skips scheduled reminders', true);
 const pair = await generateKeyPair('RS256', { extractable: true });
 const raw = JSON.stringify({ project_id: 'test-only', client_email: 'sender@test-only.iam.gserviceaccount.com', private_key: await exportPKCS8(pair.privateKey) });
 const realFetch = globalThis.fetch;

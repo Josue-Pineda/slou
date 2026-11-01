@@ -7,7 +7,7 @@ plugins {
 
 // Same backend as the web and the iOS app. Debug builds may point elsewhere:
 // -Pslou.apiBase=http://localhost:5173 (with `adb reverse tcp:5173 tcp:5173`).
-val prodApi = "https://slou-loyalty.slou-loyalty.workers.dev"
+val prodApi = "https://slou.jpblabs.workers.dev"
 val debugApi = (findProperty("slou.apiBase") as String?) ?: prodApi
 
 android {

@@ -13,7 +13,7 @@ const client = () => {
     return { status: res.status, data: await res.json() };
   };
 };
-const rows = (sql) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'slou-loyalty', '--local', '--persist-to', state, '--command', sql, '--json'], { encoding: 'utf8' }))[0].results;
+const rows = (sql) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', state, '--command', sql, '--json'], { encoding: 'utf8' }))[0].results;
 const token = 'fcm-qa-' + Date.now(), deviceId = crypto.randomUUID();
 const anon = client(), a = client(), b = client();
 const stamp = Date.now();

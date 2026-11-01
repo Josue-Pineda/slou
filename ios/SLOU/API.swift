@@ -3,7 +3,7 @@ import Foundation
 // The same API the web app uses (worker/), with the same session cookie: the
 // app is one more client of the studio's backend, not a copy of its data.
 enum APIConfig {
-    static let base = URL(string: override ?? "https://slou-loyalty.slou-loyalty.workers.dev")!
+    static let base = URL(string: override ?? "https://slou.jpblabs.workers.dev")!
 
     // Debug builds can point at a local server: SLOU_API_BASE in the launch
     // environment, or saved in the app's defaults so it survives launches the

@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "slou-loyalty",
+  "name": "slou",
   "main": "worker/index.ts",
   "compatibility_date": "2026-09-01",
   "assets": {
@@ -12,8 +12,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "slou-loyalty",
-      "database_id": "9e27a00a-0f1e-481e-873e-4654ea9d3282",
+      "database_name": "slou",
+      "database_id": "5285ac67-36bb-4230-a1b3-c1882a95a350",
       "migrations_dir": "migrations"
     }
   ],

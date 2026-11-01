@@ -48,7 +48,7 @@ class MainActivity : FragmentActivity() {
         Biometric.init(this)
         // Debug builds take launch hooks for unattended checks against a local
         // server with dev login (see README): adb shell am start … -e SLOU_DEV_LOGIN admin@slou.test
-        if (intent.getBooleanExtra("SLOU_NOTIFICATION", false) || intent.data?.let { it.host == "slou-loyalty.slou-loyalty.workers.dev" && (it.path == "/compra" || it.path == "/cuenta") } == true) mx.com.sloustudio.app.platform.Reminders.openClasses = true
+        if (intent.getBooleanExtra("SLOU_NOTIFICATION", false) || intent.data?.let { it.host == "slou.jpblabs.workers.dev" && (it.path == "/compra" || it.path == "/cuenta") } == true) mx.com.sloustudio.app.platform.Reminders.openClasses = true
         val extras = intent.extras
         val hooks = if (BuildConfig.DEBUG && savedInstanceState == null && extras != null) AppViewModel.DebugHooks(
             clearSession = extras.getString("SLOU_CLEAR_SESSION") == "1",
@@ -85,7 +85,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra("SLOU_NOTIFICATION", false) || intent.data?.let { it.host == "slou-loyalty.slou-loyalty.workers.dev" && (it.path == "/compra" || it.path == "/cuenta") } == true) mx.com.sloustudio.app.platform.Reminders.openClasses = true
+        if (intent.getBooleanExtra("SLOU_NOTIFICATION", false) || intent.data?.let { it.host == "slou.jpblabs.workers.dev" && (it.path == "/compra" || it.path == "/cuenta") } == true) mx.com.sloustudio.app.platform.Reminders.openClasses = true
     }
 
     /** The question after signing in, once per sign-in (iOS: FaceIDOffer). */

@@ -6,7 +6,7 @@
   "permissions": ["alarms", "storage", "tabs"],
   "host_permissions": [
     "https://admin.fitune.io/*",
-    "https://slou-loyalty.slou-loyalty.workers.dev/*",
+    "https://slou.jpblabs.workers.dev/*",
     "http://localhost:5173/*"
   ],
   "background": { "service_worker": "background.js" },

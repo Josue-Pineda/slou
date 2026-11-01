@@ -37,7 +37,7 @@ jobs:
         run: |
           cp .dev.vars.example .dev.vars
           node scripts/vapid.mjs --dev
-          npx wrangler d1 migrations apply slou-loyalty --local
+          npx wrangler d1 migrations apply DB --local
           npx vite --port 5173 --strictPort > dev.log 2>&1 &
           for i in $(seq 1 60); do
             curl -sf http://localhost:5173/api/config > /dev/null && exit 0
@@ -99,6 +99,6 @@ jobs:
       # tables or columns is safe this way; one that adds a constraint the live
       # code does not handle must ship in a later push than the code (README).
       - name: Migrate production database
-        run: npx wrangler d1 migrations apply slou-loyalty --remote
+        run: npx wrangler d1 migrations apply DB --remote
       - name: Build and deploy
         run: npm run deploy

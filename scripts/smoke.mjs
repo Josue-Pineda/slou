@@ -488,7 +488,7 @@ check("payroll uses the same accounts: any spelling is stored as the catalog's",
 // ---------- timetable & reception's day ----------
 const todayIso = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 10); // studio local day (UTC-6)
 const weekday = ((new Date(`${todayIso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
-const slotTime = `00:${String(Math.floor(Math.random() * 60)).padStart(2, "0")}`; // just after midnight: already past unless the suite runs in that hour
+const slotTime = "00:00"; // The earliest slot is past except during the first minute of the day.
 check("reception cannot edit the timetable", (await staff("POST", "/admin/finance/schedule", { teacherId: meli, weekdays: [weekday], time: slotTime })).status === 403);
 const sch = await admin("POST", "/admin/finance/schedule", { teacherId: meli, weekdays: [weekday, weekday === 7 ? 1 : weekday + 1], time: slotTime });
 check("timetable slot added for two days at once", sch.status === 200, sch.body);
@@ -496,7 +496,8 @@ const dayView = await staff("GET", "/staff/classes/day");
 const slot = dayView.body?.slots?.find((x) => x.teacherId === meli && x.time === slotTime);
 check("reception sees today's slot, unrecorded", slot && slot.classId === null, dayView.body?.slots?.slice(0, 3));
 const homeBefore = await staff("GET", "/staff/home");
-check("home flags the slot as overdue for reception, with no finance block", homeBefore.body?.classes?.overdue >= 1 && homeBefore.body.finance === null && homeBefore.body.alerts.some((a) => a.href === "/staff/clases"), homeBefore.body);
+const slotIsPast = slotTime < new Date(Date.now() - 6 * 3_600_000).toISOString().slice(11, 16);
+check("home flags past slots for reception, with no finance block", (homeBefore.body?.classes?.overdue >= 1) === slotIsPast && homeBefore.body.finance === null && homeBefore.body.alerts.some((a) => a.href === "/staff/clases") === slotIsPast, homeBefore.body);
 const todayCell = (r) => r?.days?.find((x) => x.date === todayIso);
 const rollBefore = (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === meli);
 check("payroll board: today's slot counts as still to give, nothing earned yet", todayCell(rollBefore)?.upcoming >= 1 && todayCell(rollBefore).cents === 0 && rollBefore.earlierCents === 20000, rollBefore);
