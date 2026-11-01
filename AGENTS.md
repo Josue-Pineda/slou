@@ -18,11 +18,13 @@ Read it first; open the agent in `~/Documents/Slou` when you can.
 ## Rules
 
 - UI text in Spanish; code comments and commit messages in English.
-- Pushing `main` deploys to production: never push it unless Josué asks.
+- Josué authorizes automatic commits and pushes for requested work, including
+  `main` and its production deployment (1-Nov-2026). Review the diff, include
+  only task changes, and take a fresh backup before production changes.
   Gates before merging to `main`: `npm run smoke` (grep "ALL PASSED"),
   `npm run typecheck`, `npm run build`, iOS builds, Android
   `./gradlew :app:testDebugUnitTest` (in `android/`).
-- Commit only when asked, on the working branch. Never commit
+- Commit on the working branch and push automatically after validation. Never commit
   `ios/SLOU.xcodeproj/project.pbxproj`. No stash/reset/branch switching in a
   checkout another session may use.
 - Do not invent endpoints or rules: the clients only show what `worker/` decides.
