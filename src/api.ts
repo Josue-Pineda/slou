@@ -1,4 +1,4 @@
-export type Role = "customer" | "staff" | "admin";
+export type Role = "customer" | "teacher" | "staff" | "admin";
 
 export interface User {
   id: string;
@@ -161,6 +161,9 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_scheme: "Elige cómo se le paga.",
   invalid_rate: "Escribe el monto de la tarifa.",
   teacher_exists: "Ya hay una maestra con ese nombre.",
+  teacher_email_has_staff_access: "Ese correo ya tiene acceso a recepción o administración. Usa un correo exclusivo para el maestro.",
+  teacher_email_in_use: "Ese correo ya está asignado a otro maestro.",
+  teacher_roster_not_open: "La lista se habilita 15 minutos antes de la clase.",
   teacher_not_found: "Esa maestra no está activa.",
   invalid_tiers: "Revisa la tarifa: cada rango necesita un número de personas distinto y un monto.",
   tiers_need_zero: "La tarifa necesita una fila que empiece en 0 personas.",

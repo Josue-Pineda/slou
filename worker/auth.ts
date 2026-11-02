@@ -64,7 +64,7 @@ const isLocalhost = (url: string) => ["localhost", "127.0.0.1"].includes(new URL
 export const devLoginEnabled = (c: { env: AppEnv["Bindings"]; req: { url: string } }) =>
   c.env.DEV_LOGIN === "true" && isLocalhost(c.req.url);
 
-const RANK: Record<Role, number> = { customer: 0, staff: 1, admin: 2 };
+const RANK: Record<Role, number> = { customer: 0, teacher: 0, staff: 1, admin: 2 };
 
 export function requireRole(min: Role): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
@@ -79,7 +79,7 @@ export function requireRole(min: Role): MiddlewareHandler<AppEnv> {
       .first<UserRow>();
     if (!row) return c.json({ error: "not_authenticated" }, 401);
     const user = await toSessionUser(c.env, row);
-    if (RANK[user.role] < RANK[min]) return c.json({ error: "forbidden" }, 403);
+    if (min === "teacher" ? user.role !== "teacher" : RANK[user.role] < RANK[min]) return c.json({ error: "forbidden" }, 403);
     c.set("user", user);
     await next();
   };

@@ -2,6 +2,7 @@
 // browser tool) on any /admin page while signed in as admin, then:
 //   await uiAudit()                       every page in the menu at 390, 820 and 1440 px
 //   await uiAudit({ paths: ["/admin"] })  just some pages
+//   await uiAudit({ paths: ["/maestros"], dialogs: false }) // teacher session
 // Each page loads in an iframe of that width, so one call covers phone, tablet and
 // desktop. It reports what made bugs before:
 //   wide      the page is wider than the screen (sideways scroll)

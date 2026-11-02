@@ -50,7 +50,7 @@ const hoursUntil = (env: Env, date: string, time: string) =>
   (Date.parse(`${date}T${time}:00Z`) - Date.parse(`${localNow(env).replace(" ", "T")}:00Z`)) / 3_600_000;
 const weekRange = (d: string) => { const mon = addDays(d, 1 - weekdayOf(d)); return [mon, addDays(mon, 6)] as const; };
 
-export interface ClassRow { date: string; time: string; name: string; teacher: string; scheduleId: string | null; planId: string | null; caps: Partial<Record<Via, number>> | null; client: string | null }
+export interface ClassRow { date: string; time: string; name: string; teacher: string; teacherId: string; scheduleId: string | null; planId: string | null; caps: Partial<Record<Via, number>> | null; client: string | null }
 
 // The classes given on each date: the timetable (with that day's teacher), plus
 // extras, minus classes recorded as cancelled. Client-only classes (Koltin) are
@@ -61,7 +61,7 @@ export async function classesBetween(env: Env, from: string, to: string): Promis
   for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
   const res = await db.batch(dates.flatMap((d) => [
     db.prepare(
-      `SELECT ?1 AS date, s.class_time AS time, COALESCE(s.class_name, 'Pilates') AS name, COALESCE(ot.name, t.name) AS teacher,
+      `SELECT ?1 AS date, s.class_time AS time, COALESCE(s.class_name, 'Pilates') AS name, COALESCE(ot.name, t.name) AS teacher, COALESCE(o.teacher_id, s.teacher_id) AS teacherId,
               s.id AS scheduleId, NULL AS planId, s.platform_caps AS caps, src.name AS client
        FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id AND t.active = 1
        LEFT JOIN class_day_plan o ON o.schedule_id = s.id AND o.class_date = ?1 AND o.kind = 'override' AND o.voided_at IS NULL
@@ -71,7 +71,7 @@ export async function classesBetween(env: Env, from: string, to: string): Promis
          AND NOT EXISTS (SELECT 1 FROM teacher_classes k WHERE k.schedule_id = s.id AND k.class_date = ?1 AND k.voided_at IS NULL AND k.cancelled = 1)`,
     ).bind(d, weekdayOf(d)),
     db.prepare(
-      `SELECT p.class_date AS date, p.class_time AS time, COALESCE(p.class_name, 'Pilates') AS name, t.name AS teacher,
+      `SELECT p.class_date AS date, p.class_time AS time, COALESCE(p.class_name, 'Pilates') AS name, t.name AS teacher, t.id AS teacherId,
               NULL AS scheduleId, p.id AS planId, NULL AS caps, src.name AS client
        FROM class_day_plan p JOIN teachers t ON t.id = p.teacher_id
        LEFT JOIN income_sources src ON src.id = p.source_id
@@ -276,7 +276,7 @@ function mirror(env: Env, b: BookingRow, status: "attended" | "no_show", classNa
     b.via === "package" ? null : b.via, now(), b.external_id ?? "");
 }
 
-async function setStatus(c: Ctx, b: BookingRow, status: "attended" | "no_show" | "cancelled" | "late_cancel") {
+export async function setStatus(c: Ctx, b: BookingRow, status: "attended" | "no_show" | "cancelled" | "late_cancel") {
   const db = c.env.DB;
   const stmts = [db.prepare("UPDATE bookings SET status = ?, bed = CASE WHEN ? IN ('cancelled', 'late_cancel') THEN NULL ELSE bed END, package_id = CASE WHEN ? = 'cancelled' THEN NULL ELSE package_id END, updated_by = ?, updated_at = ? WHERE id = ?")
     .bind(status, status, status, c.get("user").id, now(), b.id)];

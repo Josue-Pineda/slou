@@ -16,6 +16,7 @@ import ProductDetail from "./ProductDetail";
 import Inventory from "./Inventory";
 import Reports from "./Reports";
 import Team from "./Team";
+import Teacher from "./Teacher";
 import { ToastProvider, setSignedIn } from "./ui";
 import Privacy from "./Privacy";
 import PurchaseDone from "./PurchaseDone";
@@ -62,7 +63,7 @@ export default function App() {
   const staffArea = !customerArea;
   if (!me) {
     const entered = () => { justLoggedIn.current = true; refresh(); };
-    if (staffArea) return <Login staff config={config} onLogin={entered} />;
+    if (staffArea) return <Login staff teacher={path === "/maestros"} config={config} onLogin={entered} />;
     // Clients land on "Entrar" once a code or Apple is on; until then on the form, as before.
     const doors = config.login;
     const signInFirst = path === "/entrar" || !!(doors?.email || doors?.phone || doors?.appleWebClientId);
@@ -95,6 +96,10 @@ export default function App() {
   const work = (el: React.ReactNode) => <ToastProvider><Fragment key={path}>{el}</Fragment></ToastProvider>;
   const props = { user: me.user, onLogout: logout };
   setSignedIn(me.user);
+  if (role === "teacher") {
+    if (path !== "/maestros") return go("/maestros");
+    return work(<Teacher {...props} />);
+  }
   if (role !== "customer") {
     if (path === "/staff/hoy") return work(<Today {...props} />);
     if (path === "/staff/productos" || path === "/admin/productos") return work(<Products {...props} />);

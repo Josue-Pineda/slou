@@ -530,3 +530,32 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
   .profile-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: stretch; }
   .profile-stats { grid-template-columns: 1fr 1fr; }
 }
+
+/* Teacher attendance stays readable on a phone at the studio door. */
+.teacher-page { max-width: 960px; margin-inline: auto; }
+.teacher-page .page-head { flex-wrap: wrap; gap: 16px; }
+.teacher-sync { margin-bottom: 24px; }
+.teacher-classes { display: grid; gap: 24px; }
+.teacher-pause { text-align: center; margin-bottom: 24px; }
+.teacher-pause h2 { margin-block: 16px; }
+.teacher-class-head { display: flex; gap: 14px; align-items: center; margin-bottom: 20px; }
+.teacher-class-head h2 { margin: 0 0 8px; }
+.teacher-class-head p, .teacher-student p { margin: 0 0 10px; }
+.teacher-roster { list-style: none; padding: 0; margin: 0; }
+.teacher-roster li { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-block: 20px; border-top: 1px solid var(--edge); }
+.teacher-student { min-width: 0; overflow-wrap: anywhere; }
+.teacher-student strong { display: block; margin-bottom: 8px; }
+.teacher-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; flex-shrink: 0; }
+.teacher-actions button { min-height: 44px; }
+.teacher-page .ghost, .teacher-actions .primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.teacher-access-form { display: grid; gap: 12px; margin-block: 20px; }
+@media (max-width: 600px) {
+  .teacher-roster li { align-items: stretch; flex-direction: column; }
+  .teacher-actions { justify-content: flex-start; }
+}
+
+.teacher-page { padding: 0 24px 48px; }
+.teacher-header { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding-block: 24px; }
+.teacher-header .logo { width: 100px; height: auto; flex-shrink: 0; }
+.teacher-header > div { min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; overflow-wrap: anywhere; }
+.teacher-header span { font-size: 14px; }
