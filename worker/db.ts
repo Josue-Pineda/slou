@@ -20,7 +20,11 @@ export async function roleFor(env: Env, email: string): Promise<Role> {
   if (!normalized) return "customer";
   if (adminEmails(env).includes(normalized)) return "admin";
   const staff = await env.DB.prepare("SELECT 1 FROM staff_emails WHERE email = ?").bind(normalized).first();
-  return staff ? "staff" : "customer";
+  if (staff) return "staff";
+  const teacher = await env.DB.prepare(
+    "SELECT 1 FROM teacher_access a JOIN teachers t ON t.id = a.teacher_id WHERE a.email = ? AND t.active = 1",
+  ).bind(normalized).first();
+  return teacher ? "teacher" : "customer";
 }
 
 export async function balanceOf(env: Env, userId: string): Promise<number> {

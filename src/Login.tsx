@@ -30,8 +30,8 @@ const script = (src: string) =>
     document.head.appendChild(s);
   });
 
-export default function Login({ config, onLogin, staff, onRegister }: { config: Config; onLogin: () => void; staff?: boolean; onRegister?: () => void }) {
-  const doors = config.login;
+export default function Login({ config, onLogin, staff, onRegister, teacher }: { config: Config; onLogin: () => void; staff?: boolean; teacher?: boolean; onRegister?: () => void }) {
+  const doors = teacher && config.login ? { ...config.login, phone: null, apple: false, appleWebClientId: null } : config.login;
   const [step, setStep] = useState<"choose" | "code" | "profile">("choose");
   const [channel, setChannel] = useState<Channel>(doors?.email ? "email" : "phone");
   const [to, setTo] = useState("");
@@ -104,7 +104,7 @@ export default function Login({ config, onLogin, staff, onRegister }: { config: 
           <CompleteProfile ticket={ticket.ticket} profile={ticket.profile} studio={config.studioName} onDone={onLogin} onExpired={() => { setTicket(null); setStep("choose"); setError(errorText({ code: "ticket_expired" })); }} />
         ) : (
           <div className="pass-body login entrar">
-            <p className="tag">{staff ? "Front Desk" : "Entrar"}</p>
+            <p className="tag">{teacher ? "Acceso de maestras y maestros" : staff ? "Front Desk" : "Entrar"}</p>
             {step === "choose" ? (
               <>
                 {codeDoor ? (

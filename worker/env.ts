@@ -62,7 +62,7 @@ export interface Env {
   STRIPE_API_BASE?: string;
 }
 
-export type Role = "customer" | "staff" | "admin";
+export type Role = "customer" | "teacher" | "staff" | "admin";
 
 export interface SessionUser {
   id: string;
