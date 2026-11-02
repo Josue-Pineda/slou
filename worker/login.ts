@@ -4,6 +4,7 @@ import type { AppEnv, Env } from "./env";
 import { devLoginEnabled, requireRole, SESSION_DAYS, startSession, verifyGoogleCredential } from "./auth";
 import { now, randomToken, roleFor, sha256, toSessionUser, upsertGoogleUser, USER_COLUMNS, type UserRow } from "./db";
 import { isHuman } from "./human";
+import { emailCodeEnabled, sendEmailCode } from "./email";
 import { cleanName, normalizeEmail, normalizePhone, REFERRAL_SOURCES } from "./validate";
 
 // One "Entrar" for everyone: a 6-digit code by email or phone, Google, or Sign
@@ -29,7 +30,7 @@ const list = (v?: string) => (v ?? "").split(",").map((s) => s.trim()).filter(Bo
 export function loginOptions(c: Context<AppEnv>) {
   const env = c.env, dev = devLoginEnabled(c);
   return {
-    email: dev || !!(env.RESEND_API_KEY && env.MAIL_FROM),
+    email: dev || emailCodeEnabled(env),
     phone: (env.PHONE_CODE_CHANNEL === "whatsapp" && !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && env.WHATSAPP_OTP_TEMPLATE)) ? "whatsapp"
       : (env.PHONE_CODE_CHANNEL === "sms" && !!(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_VERIFY_SID)) ? "sms"
       : dev ? "dev" : null,
@@ -40,20 +41,6 @@ export function loginOptions(c: Context<AppEnv>) {
 }
 
 // ---------- delivery ----------
-
-async function sendEmailCode(env: Env, to: string, code: string) {
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      from: env.MAIL_FROM, to: [to],
-      subject: `${code} es tu código para entrar a ${env.STUDIO_NAME}`,
-      text: `Tu código para entrar a ${env.STUDIO_NAME} es ${code}.\n\nVence en ${CODE_MINUTES} minutos. Si no lo pediste, ignora este correo.`,
-      html: `<p>Tu código para entrar a ${env.STUDIO_NAME} es</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p><p>Vence en ${CODE_MINUTES} minutos. Si no lo pediste, ignora este correo.</p>`,
-    }),
-  });
-  if (!res.ok) throw new Error(`resend_http_${res.status}`);
-}
 
 // WhatsApp authentication templates carry the code in the body and in the copy-code button.
 async function sendWhatsAppCode(env: Env, phone: string, code: string) {
@@ -196,12 +183,12 @@ export function registerLoginRoutes(app: Hono<AppEnv>) {
       db.prepare("INSERT INTO login_codes (id, channel, target, code_hash, ip, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .bind(id, channel, target, viaTwilio ? null : await sha256(`${id}:${code}`), ip, now(), later(CODE_MINUTES)),
     ]);
-    if (devLoginEnabled(c) && (channel === "email" ? !(c.env.RESEND_API_KEY && c.env.MAIL_FROM) : opts.phone === "dev")) {
+    if (devLoginEnabled(c) && (channel === "email" ? !emailCodeEnabled(c.env) : opts.phone === "dev")) {
       console.log(`[dev] sign-in code for ${target}: ${code}`);
       return c.json({ ok: true, channel, devCode: code });
     }
     try {
-      if (channel === "email") await sendEmailCode(c.env, target, code);
+      if (channel === "email") await sendEmailCode(c.env, target, code, CODE_MINUTES);
       else if (viaTwilio) {
         const res = await twilio(c.env, "Verifications", { To: `+52${target}`, Channel: "sms" });
         if (!res.ok) throw new Error(`twilio_http_${res.status}`);
