@@ -24,6 +24,7 @@
     "GOOGLE_IOS_CLIENT_ID": "15613811518-cq39kfb02aespr1docgbnsig4gf59uu3.apps.googleusercontent.com",
     "ADMIN_EMAILS": "jpinedabejar@gmail.com,bmaylett@gmail.com,montsexia30@gmail.com,slou.studio1216@gmail.com",
     "STUDIO_NAME": "Slou",
+    "MAIL_FROM": "acceso@sloustudio.com.mx",
     "FCM_PROJECT_ID": "slou-android-app"
   },
   "triggers": { "crons": ["*/15 * * * *"] },
