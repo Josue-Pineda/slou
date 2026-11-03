@@ -313,6 +313,7 @@ struct ExpenseOptions: Decodable {
     let entries: [Entry]
     let categories: [String]
     let accounts: [String]
+    let defaultCategory: String?
 }
 
 struct IncomeOptions: Decodable {
@@ -348,12 +349,12 @@ struct ExpenseForm: View {
     @State private var concept = ""
     @State private var amount = ""
     @State private var date = Date()
-    @State private var paidFrom = "SLOU"
+    @State private var paidFrom = ""
     @State private var busy = false
     @State private var error: String?
 
     static let newEntry = "__new__"
-    private static let fixedCategory = "Gastos fijos"
+    private var fixedCategory: String { options?.defaultCategory ?? "" }
     private var isNew: Bool { fixed && recurringId == Self.newEntry }
     private var cents: Int { MoneyInput.cents(amount) }
     private var ready: Bool {
@@ -378,7 +379,7 @@ struct ExpenseForm: View {
                     }
                     .onChange(of: recurringId) {
                         guard let r = fixedList.first(where: { $0.id == recurringId }) else { return }
-                        category = r.category ?? Self.fixedCategory
+                        category = r.category ?? fixedCategory
                         if amount.isEmpty, r.paidCents == 0, let c = r.expectedCents ?? r.lastCents { amount = MoneyInput.text(c) }
                     }
                     if isNew {
@@ -393,7 +394,7 @@ struct ExpenseForm: View {
             Section("Monto") {
                 TextField("$0", text: $amount).keyboardType(.decimalPad).font(.title2)
                 DatePicker("Día", selection: $date, in: ...Date(), displayedComponents: .date)
-                CatalogPicker(title: "Salió de", noun: "cuenta", options: options?.accounts ?? ["SLOU"], value: $paidFrom)
+                CatalogPicker(title: "Salió de", noun: "cuenta", options: options?.accounts ?? [], value: $paidFrom)
             }
             if let error { Text(error).foregroundStyle(Color.danger) }
         }
@@ -405,6 +406,7 @@ struct ExpenseForm: View {
         }
         .task {
             options = try? await API.shared.get("/admin/finance/expenses" + (month.map { "?month=\($0)" } ?? ""), as: ExpenseOptions.self)
+            paidFrom = options?.accounts.first ?? ""
             recurringId = fixedList.first?.id ?? Self.newEntry
             pickCategoryForKind()
         }
@@ -413,8 +415,8 @@ struct ExpenseForm: View {
     /// Fixed costs default to their own category; a one-off purchase has to pick one.
     private func pickCategoryForKind() {
         if fixed {
-            category = fixedList.first(where: { $0.id == recurringId })?.category ?? Self.fixedCategory
-        } else if category == Self.fixedCategory {
+            category = fixedList.first(where: { $0.id == recurringId })?.category ?? fixedCategory
+        } else if category == fixedCategory {
             category = ""
         }
     }
@@ -548,7 +550,7 @@ struct FinanceEntriesView: View {
                 let rows = expenses?.entries.filter { $0.voidedAt == nil } ?? []
                 if expenses != nil && rows.isEmpty { Text("Sin gastos este mes.").foregroundStyle(Color.muted) }
                 ForEach(rows) { e in
-                    entry(title: e.concept, detail: [e.category, e.spentOn.map(PayDate.short), e.paidFrom != "SLOU" ? "de \(e.paidFrom)" : nil].compactMap { $0 }.joined(separator: " · "), cents: e.amountCents)
+                    entry(title: e.concept, detail: [e.category, e.spentOn.map(PayDate.short), "de \(e.paidFrom)"].compactMap { $0 }.joined(separator: " · "), cents: e.amountCents)
                         .swipeActions { Button("Anular", role: .destructive) { Task { await void("expenses", e.id) } }.tint(Color.danger) }
                 }
             }

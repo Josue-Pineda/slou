@@ -15,6 +15,7 @@ import ProductDetail from "./ProductDetail";
 import Inventory from "./Inventory";
 import Reports from "./Reports";
 import Team from "./Team";
+import AdminManagement from "./AdminManagement";
 import Teacher from "./Teacher";
 import { ToastProvider, setSignedIn } from "./ui";
 import Privacy from "./Privacy";
@@ -111,6 +112,7 @@ export default function App() {
   }
   if (role === "admin") {
     if (path === "/admin/clientas") return work(<Customers {...props} />);
+    if (path === "/admin/catalogos") return work(<AdminManagement {...props} />);
     if (path === "/admin/equipo") return work(<Team {...props} />);
     if (path.startsWith("/admin/finanzas")) {
       const section = SECTIONS.find((s) => path === `/admin/finanzas/${s}`) ?? "resumen";

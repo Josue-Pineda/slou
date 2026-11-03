@@ -146,7 +146,7 @@ struct PayrollWeekView: View {
                         ForEach(b.recent) { p in
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(p.teacher) · \(Money.mxn(p.amountCents))").font(.body.weight(.semibold)).foregroundStyle(Color.ink)
-                                Text([PayMethod.label[p.method] ?? p.method, PayDate.short(p.date), p.weekStart.map { "semana del \(PayDate.short($0))" }, p.paidFrom != "SLOU" ? "de \(p.paidFrom)" : nil].compactMap { $0 }.joined(separator: " · "))
+                                Text([PayMethod.label[p.method] ?? p.method, PayDate.short(p.date), p.weekStart.map { "semana del \(PayDate.short($0))" }, "de \(p.paidFrom)"].compactMap { $0 }.joined(separator: " · "))
                                     .font(.subheadline).foregroundStyle(Color.muted)
                             }
                             .swipeActions { Button("Anular", role: .destructive) { Task { await void(p) } }.tint(Color.danger) }
@@ -402,7 +402,7 @@ private struct OtherAmountSheet: View {
                 DatePicker("Día", selection: $date, in: ...Fmt.day(today), displayedComponents: .date)
                 TextField("Salió de", text: $paidFrom).autocorrectionDisabled()
                 Button(cents > 0 ? "Registrar \(Money.mxn(cents))" : "Escribe el monto") {
-                    onPay(cents, method, paidFrom.trimmingCharacters(in: .whitespaces).isEmpty ? "SLOU" : paidFrom.trimmingCharacters(in: .whitespaces), PayDate.iso(date))
+                    onPay(cents, method, paidFrom.trimmingCharacters(in: .whitespaces).isEmpty ? teacher.lastPaidFrom : paidFrom.trimmingCharacters(in: .whitespaces), PayDate.iso(date))
                 }
                 .disabled(cents <= 0)
             }

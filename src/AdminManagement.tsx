@@ -1,0 +1,51 @@
+import { useState } from "react";
+import { api, errorText, mxn, type User } from "./api";
+import { TeacherForm, useLoad, type Teacher } from "./Finance";
+import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
+
+type Entry = { id: string; name: string; uses: number; cents: number };
+type Catalogs = { categories: Entry[]; accounts: Entry[] };
+export default function AdminManagement({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const teachers = useLoad<{ teachers: Teacher[]; tiers: { minPeople: number; rateCents: number }[] }>("/admin/finance/teachers");
+  const catalogs = useLoad<Catalogs>("/admin/finance/catalogs");
+  const [teacher, setTeacher] = useState<Teacher | "new" | null>(null);
+  const [entry, setEntry] = useState<{ kind: keyof Catalogs; item?: Entry } | null>(null);
+  const [query, setQuery] = useState("");
+  const reload = () => { teachers.reload(); catalogs.reload(); };
+  return <main className="work">
+    <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
+    <div className="page-head"><h1>Administrar catálogos</h1></div>
+    <p className="muted">Edita los datos del estudio. Los cambios se reflejan en la web y en las apps.</p>
+    <label>Buscar por nombre<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+    <section className="panel">
+      <div className="page-head"><h2>Maestras</h2><button className="primary" disabled={!teachers.data} onClick={() => setTeacher("new")}>Agregar maestra</button></div>
+      {teachers.error ? <p role="alert">{teachers.error} <button onClick={teachers.reload}>Reintentar</button></p> : !teachers.data ? <Loading /> : <>
+        <ul className="list">{teachers.data.teachers.filter((t) => t.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((t) => <li key={t.id} className="list-row"><span><strong>{t.name}</strong><br /><span className="muted">{t.active ? "Activa" : "Inactiva"} · {t.scheme === "per_class_tiered" ? "Según asistencia" : `${mxn(t.rateCents ?? 0)} ${t.scheme === "weekly_fixed" ? "por semana" : "por clase"}`}</span></span><button className="ghost" onClick={() => setTeacher(t)} aria-label={`Editar a ${t.name}`}>Editar</button></li>)}</ul>
+        {!teachers.data.teachers.length && <Empty title="Sin maestras">Agrega una maestra con su forma de pago.</Empty>}
+      </>}
+      <a href="/admin/equipo">Configurar accesos del equipo</a>
+    </section>
+    {(["categories", "accounts"] as const).map((kind) => <section className="panel" key={kind}>
+      <div className="page-head"><h2>{kind === "categories" ? "Categorías de gastos" : "Cuentas de dinero"}</h2><button className="primary" onClick={() => setEntry({ kind })}>Agregar {kind === "categories" ? "categoría" : "cuenta"}</button></div>
+      {catalogs.error ? <p role="alert">{catalogs.error} <button onClick={catalogs.reload}>Reintentar</button></p> : !catalogs.data ? <Loading /> : <ul className="list">{catalogs.data[kind].filter((x) => x.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((x) => <li className="list-row" key={x.id}><span><strong>{x.name}</strong><br /><span className="muted">{x.uses} movimientos · {mxn(x.cents)}</span></span><button className="ghost" onClick={() => setEntry({ kind, item: x })} aria-label={`Editar ${x.name}`}>Editar</button></li>)}</ul>}
+    </section>)}
+    {teacher && teachers.data && <TeacherForm teacher={teacher === "new" ? undefined : teacher} tiers={teachers.data.tiers} onClose={() => setTeacher(null)} onSaved={() => { setTeacher(null); reload(); }} />}
+    {entry && <CatalogForm kind={entry.kind} item={entry.item} onClose={() => setEntry(null)} onSaved={() => { setEntry(null); reload(); }} />}
+  </main>;
+}
+function CatalogForm({ kind, item, onClose, onSaved }: { kind: keyof Catalogs; item?: Entry; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(item?.name ?? ""), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+  return <Modal title={`${item ? "Editar" : "Agregar"} ${kind === "categories" ? "categoría" : "cuenta"}`} onClose={() => { if (!busy) onClose(); }}>
+    <form className="product-form" onSubmit={async (e) => {
+      e.preventDefault(); if (busy) return; setBusy(true); setError(null);
+      try { await api(`/admin/finance/${kind}${item ? `/${item.id}` : ""}`, { method: item ? "PATCH" : "POST", body: { name } }); toast("Cambios guardados"); onSaved(); }
+      catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    }}>
+      <label>Nombre<input autoFocus name="name" required maxLength={40} value={name} onChange={(e) => { setName(e.target.value); setError(null); }} aria-describedby="catalog-help" /></label>
+      <p className="muted" id="catalog-help">El cambio de nombre también se refleja en los movimientos anteriores. Los montos se conservan.</p>
+      {error && <p role="alert" className="error">{error}</p>}
+      <button type="submit" className="primary" disabled={busy}>{busy ? "Guardando…" : "Guardar cambios"}</button>
+    </form>
+  </Modal>;
+}

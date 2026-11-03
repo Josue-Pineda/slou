@@ -134,6 +134,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
           </div>
         ) : null}
       </div>
+      <a className="ghost" href="/admin/catalogos">Editar maestras y catálogos</a>
       <TeacherTools onSaved={load} />
       {!d ? <Loading /> : (
         <>
@@ -230,7 +231,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
               <ul className="changes">
                 {d.recent.map((p) => (
                   <li key={p.id}>
-                    <strong>{p.teacher}</strong> · {mxn(p.amountCents)} · {METHOD[p.method]} · {day(p.date)}{p.weekStart ? ` · semana del ${short(p.weekStart)}` : ""}{p.paidFrom !== "SLOU" ? ` · de ${p.paidFrom}` : ""}{" "}
+                    <strong>{p.teacher}</strong> · {mxn(p.amountCents)} · {METHOD[p.method]} · {day(p.date)}{p.weekStart ? ` · semana del ${short(p.weekStart)}` : ""}{` · de ${p.paidFrom}`}{" "}
                     <button className="link" onClick={() => api(`/admin/finance/payments/${p.id}/void`, { method: "POST" }).then(() => { toast(`Pago a ${p.teacher} anulado`, "ok", { label: "Deshacer", run: () => api(`/admin/finance/payments/${p.id}/restore`, { method: "POST" }).then(load) }); load(); }).catch((e) => toast(errorText(e), "error"))}>Anular</button>
                   </li>
                 ))}
@@ -279,7 +280,7 @@ function OtherAmount({ row, due, method, today, onClose, onPay }: { row: Row; du
   const ok = cents > 0 && (over <= 0 || f.diff === "advance" || !!f.concept.trim());
   return (
     <Modal title={`Pago a ${row.name}`} onClose={onClose}>
-      <form className="product-form pay-form" onSubmit={(e) => { e.preventDefault(); if (ok) onPay(cents, f.method, f.paidFrom.trim() || "SLOU", f.date, over > 0 && f.diff === "extra" ? f.concept.trim() : null); }}>
+      <form className="product-form pay-form" onSubmit={(e) => { e.preventDefault(); if (ok) onPay(cents, f.method, f.paidFrom.trim() || row.lastPaidFrom, f.date, over > 0 && f.diff === "extra" ? f.concept.trim() : null); }}>
         <label><span className="tag">Monto <span className="muted">· semana {mxn(row.pendingCents)}{row.earlierCents ? ` + ${mxn(row.earlierCents)} anterior` : ""}</span></span><input className="amount-input" required autoFocus inputMode="decimal" placeholder="$0" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
         {over > 0 ? (
           <fieldset className="diff-choice">

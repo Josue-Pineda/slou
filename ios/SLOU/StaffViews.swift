@@ -537,6 +537,8 @@ struct SummaryView: View {
                     VStack(spacing: 0) {
                         NavigationLink { ClientSearchList().navigationTitle("Clientas") } label: { RowLabel(text: "Clientas", icon: "person.2") }
                         Divider().padding(.leading, 52)
+                        NavigationLink { AdminManagementView() } label: { RowLabel(text: "Administrar catálogos", icon: "slider.horizontal.3") }
+                        Divider().padding(.leading, 52)
                         NavigationLink { ProductsAdminView() } label: { RowLabel(text: "Productos y precios", icon: "tag") }
                     }
                     .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))

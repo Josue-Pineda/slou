@@ -13,7 +13,6 @@ import { STUDIO_BEDS } from "./rules";
 type Ctx = Context<AppEnv>;
 const SCHEMES = ["per_class_tiered", "per_class_flat", "weekly_fixed"] as const;
 const METHODS = ["cash", "transfer"] as const;
-export const STUDIO_ACCOUNT = "SLOU";
 
 const isMonth = (v: unknown): v is string => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 const isCents = (v: unknown, min = 0): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= 100_000_000;
@@ -43,8 +42,7 @@ export const dueIn = (m: string) =>
   `(r.every_months = 1 OR r.cycle_from IS NULL OR (${monthIndex(m)} - ${monthIndex("r.cycle_from")}) % r.every_months = 0)`;
 
 // The category a fixed cost's rows are booked under: its own, else "Gastos fijos".
-const FIXED_CATEGORY = "Gastos fijos";
-const FIXED_CATEGORY_SQL = `COALESCE((SELECT k.name FROM expense_categories k WHERE k.id = r.category_id), '${FIXED_CATEGORY}')`;
+const FIXED_CATEGORY_SQL = `COALESCE((SELECT k.name FROM expense_categories k WHERE k.id = r.category_id), (SELECT name FROM expense_categories WHERE id = 'cat-fijos'))`;
 
 // Books every automatic fixed cost (same amount each month) for each month
 // from its start up to the current one, in one statement. A month that already
@@ -57,12 +55,12 @@ export function autoExpenses(c: Ctx) {
      )
      INSERT INTO expenses (id, kind, recurring_id, category, concept, period, spent_on, amount_cents, paid_from, note, created_by, created_at)
      SELECT lower(hex(randomblob(16))), 'fixed', r.id, ${FIXED_CATEGORY_SQL}, r.name, m.p, NULL, r.expected_cents,
-            COALESCE((SELECT x.paid_from FROM expenses x WHERE x.recurring_id = r.id ORDER BY x.created_at DESC LIMIT 1), ?2),
-            '${AUTO_NOTE}', ?3, ?4
+            COALESCE((SELECT x.paid_from FROM expenses x WHERE x.recurring_id = r.id ORDER BY x.created_at DESC LIMIT 1), (SELECT name FROM money_accounts WHERE id = 'acc-slou')),
+            '${AUTO_NOTE}', ?2, ?3
      FROM recurring_expenses r JOIN m ON m.p >= r.auto_from AND m.p <= ?1
      WHERE r.active = 1 AND r.auto_from IS NOT NULL AND r.expected_cents > 0 AND ${dueIn("m.p")}
        AND NOT EXISTS (SELECT 1 FROM expenses e WHERE e.recurring_id = r.id AND e.period = m.p)`,
-  ).bind(localToday(c.env).slice(0, 7), STUDIO_ACCOUNT, c.get("user").id, now()).run();
+  ).bind(localToday(c.env).slice(0, 7), c.get("user").id, now()).run();
 }
 
 const monthOf = (c: Ctx) => {
@@ -90,6 +88,8 @@ async function catalogEntry(c: Ctx, table: Catalog, id: unknown, name: unknown) 
   if (typeof id === "string" && id) return db.prepare(`SELECT id, name FROM ${table} WHERE id = ?`).bind(id).first<{ id: string; name: string }>();
   const n = text(name, 40);
   if (!n) return null;
+  const alias = await db.prepare(`SELECT t.id, t.name FROM ${table} t JOIN catalog_aliases a ON a.entry_id = t.id WHERE a.catalog = ? AND a.name = ?`).bind(table, n).first<{ id: string; name: string }>();
+  if (alias) return alias;
   const [, found] = await db.batch<{ id: string; name: string }>([
     db.prepare(`INSERT OR IGNORE INTO ${table} (id, name, created_at) VALUES (?, ?, ?)`).bind(crypto.randomUUID(), n, now()),
     db.prepare(`SELECT id, name FROM ${table} WHERE name = ?`).bind(n),
@@ -98,7 +98,7 @@ async function catalogEntry(c: Ctx, table: Catalog, id: unknown, name: unknown) 
 }
 // SQL for "the catalog's spelling of this account name, or the name as typed"
 // (a new one is added to the catalog by the insert trigger).
-const ACCOUNT_NAME_SQL = (v: string) => `COALESCE((SELECT a.name FROM money_accounts a WHERE a.name = ${v}), ${v})`;
+const ACCOUNT_NAME_SQL = (v: string) => `COALESCE((SELECT a.name FROM money_accounts a JOIN catalog_aliases x ON x.entry_id = a.id WHERE x.catalog = 'money_accounts' AND x.name = ${v}), (SELECT a.name FROM money_accounts a WHERE a.name = ${v}), ${v})`;
 
 interface TeacherRow { id: string; name: string; pay_scheme: (typeof SCHEMES)[number]; rate_cents: number | null; active: number; balance_from: string }
 
@@ -189,6 +189,26 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       throw e;
     }
     return c.json({ ok: true });
+  });
+
+  app.delete("/admin/finance/teachers/:id", admin, async (c) => {
+    const id = c.req.param("id"), db = c.env.DB;
+    // Include voided history and inactive assignments; neither is disposable.
+    try {
+      const result = await db.prepare(`DELETE FROM teachers WHERE id = ?1
+        AND NOT EXISTS (SELECT 1 FROM teacher_classes WHERE teacher_id = ?1)
+        AND NOT EXISTS (SELECT 1 FROM teacher_payments WHERE teacher_id = ?1)
+        AND NOT EXISTS (SELECT 1 FROM teacher_extras WHERE teacher_id = ?1)
+        AND NOT EXISTS (SELECT 1 FROM class_schedule WHERE teacher_id = ?1)
+        AND NOT EXISTS (SELECT 1 FROM class_day_plan WHERE teacher_id = ?1)
+        AND NOT EXISTS (SELECT 1 FROM teacher_access WHERE teacher_id = ?1)`).bind(id).run();
+      if (result.meta.changes) return c.json({ ok: true });
+    } catch (e) {
+      if (/FOREIGN KEY/i.test(String(e))) return bad(c, "teacher_linked", 409);
+      throw e;
+    }
+    const exists = await db.prepare("SELECT 1 FROM teachers WHERE id = ?").bind(id).first();
+    return bad(c, exists ? "teacher_linked" : "teacher_not_found", exists ? 409 : 404);
   });
 
   app.put("/admin/finance/tiers", admin, async (c) => {
@@ -482,6 +502,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       return [...fromTimetable, ...fromExtras].sort((a, b) => a.time.localeCompare(b.time));
     };
     type T = { id: string; name: string; scheme: string; rateCents: number | null; partner: number; owedCents: number; balanceFrom: string; lastMethod: string | null; lastPaidFrom: string | null };
+    const studioAccount = await db.prepare("SELECT name FROM money_accounts WHERE id = 'acc-slou'").first<{ name: string }>();
     const rows = (teachers.results as T[]).map((t) => {
       const perDay = days.map((day) => {
         const mine = recorded.filter((k) => k.teacherId === t.id && k.date === day);
@@ -519,7 +540,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
         // What she is still owed from weeks before this one.
         earlierCents: owedUpToWeek - pendingCents,
         upcoming: perDay.reduce((n, d) => n + d.upcoming, 0),
-        lastMethod: t.lastMethod ?? "transfer", lastPaidFrom: t.lastPaidFrom ?? STUDIO_ACCOUNT,
+        lastMethod: t.lastMethod ?? "transfer", lastPaidFrom: t.lastPaidFrom ?? studioAccount?.name ?? "",
       };
     });
     const tiers = await db.prepare("SELECT min_people AS minPeople, rate_cents AS rateCents FROM pay_tiers ORDER BY min_people").all();
@@ -659,6 +680,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       // Names only, for the app builds that predate the catalogs.
       categories: (categories.results as { name: string }[]).map((r) => r.name),
       accounts: accountRows.map((r) => r.name),
+      defaultCategory: (categories.results as { id: string; name: string }[]).find((r) => r.id === "cat-fijos")?.name ?? "",
       catalog: { categories: categories.results, accounts: accountRows },
     });
   });
@@ -697,7 +719,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (!account) return bad(c, "invalid_paid_from");
     const picked = b.categoryId || b.category ? await catalogEntry(c, "expense_categories", b.categoryId, b.category) : null;
     if ((b.categoryId || b.category) && !picked) return bad(c, "invalid_category");
-    const category = picked ?? (recurring ? { id: recurring.categoryId, name: recurring.category } : { id: null, name: FIXED_CATEGORY });
+    const category = picked ?? (recurring ? { id: recurring.categoryId, name: recurring.category } : await db.prepare("SELECT id, name FROM expense_categories WHERE id = 'cat-fijos'").first<{ id: string; name: string }>());
+    if (!category) return bad(c, "invalid_category");
 
     const id = crypto.randomUUID();
     const recurringId = recurring?.id ?? (newRecurring ? crypto.randomUUID() : null);
@@ -742,11 +765,38 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   });
 
   for (const [path, table] of [["categories", "expense_categories"], ["accounts", "money_accounts"]] as const) {
+    app.patch(`/admin/finance/${path}/:id`, admin, async (c) => {
+      const db = c.env.DB, id = c.req.param("id");
+      const name = text((await c.req.json<{ name?: string }>()).name, 40);
+      if (!name) return bad(c, "invalid_name");
+      const cur = await db.prepare(`SELECT name FROM ${table} WHERE id = ?`).bind(id).first<{ name: string }>();
+      if (!cur) return bad(c, "catalog_not_found", 404);
+      const conflict = await db.prepare(`SELECT entry_id FROM catalog_aliases WHERE catalog = ? AND name = ? AND entry_id != ?`).bind(table, name, id).first();
+      if (conflict) return bad(c, "catalog_name_exists", 409);
+      try {
+        // Keep old names as aliases for installed clients and automatic entries.
+        await db.batch([
+          db.prepare(`INSERT OR IGNORE INTO catalog_aliases (catalog, name, entry_id) SELECT ?, name, id FROM ${table} WHERE id = ?`).bind(table, id),
+          db.prepare(`UPDATE ${table} SET name = ? WHERE id = ?`).bind(name, id),
+          ...(table === "expense_categories" ? [
+            db.prepare("UPDATE expenses SET category = ? WHERE category_id = ?").bind(name, id),
+          ] : [
+            db.prepare("UPDATE expenses SET paid_from = ? WHERE account_id = ?").bind(name, id),
+            db.prepare("UPDATE teacher_payments SET paid_from = ? WHERE account_id = ?").bind(name, id),
+          ]),
+        ]);
+      } catch (e) {
+        if (/UNIQUE/i.test(String(e))) return bad(c, "catalog_name_exists", 409);
+        throw e;
+      }
+      return c.json({ id, name });
+    });
+
     // Adding a name that exists (any case) returns that entry instead of a copy.
     app.post(`/admin/finance/${path}`, admin, async (c) => {
       const name = text((await c.req.json<{ name?: string }>()).name, 40);
       if (!name) return bad(c, "invalid_name");
-      const existed = await c.env.DB.prepare(`SELECT 1 FROM ${table} WHERE name = ?`).bind(name).first();
+      const existed = await c.env.DB.prepare(`SELECT 1 FROM ${table} WHERE name = ?1 UNION ALL SELECT 1 FROM catalog_aliases WHERE catalog = ?2 AND name = ?1`).bind(name, table).first();
       const entry = await catalogEntry(c, table, undefined, name);
       return entry ? c.json({ ...entry, created: !existed }) : bad(c, "invalid_name");
     });
@@ -967,10 +1017,10 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
 
 // Accounts money leaves from: the studio's first, then the rest of the catalog.
 function accountsQuery(c: Ctx) {
-  return c.env.DB.prepare("SELECT name FROM money_accounts ORDER BY name");
+  return c.env.DB.prepare("SELECT name FROM money_accounts ORDER BY id != 'acc-slou', name");
 }
-const accountNames = (rows: unknown[]) => [STUDIO_ACCOUNT, ...(rows as { name: string }[]).map((r) => r.name).filter((n) => n !== STUDIO_ACCOUNT)];
-const studioFirst = <T extends { name: string }>(rows: T[]) => [...rows.filter((r) => r.name === STUDIO_ACCOUNT), ...rows.filter((r) => r.name !== STUDIO_ACCOUNT)];
+const accountNames = (rows: unknown[]) => (rows as { name: string }[]).map((r) => r.name);
+const studioFirst = <T extends { id: string; name: string }>(rows: T[]) => [...rows].sort((a, b) => Number(b.id === "acc-slou") - Number(a.id === "acc-slou") || a.name.localeCompare(b.name));
 
 // ---------- classes, shared by admin (with pay) and reception (without) ----------
 

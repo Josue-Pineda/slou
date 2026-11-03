@@ -68,6 +68,7 @@ fun SummaryScreen(model: AppViewModel, onClients: () -> Unit) {
     LaunchedEffect(pane) { if (pane == null) state.load() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (pane == null) scope.launch { state.load() } }
     when (pane) {
+        "management" -> { AdminManagementScreen(onClose = { pane = null }); return }
         "products" -> { ProductsScreen(model.sale, onClose = { pane = null }); return }
         "posts" -> { CommunityScreen(model, staff = true, onClose = { pane = null }); return }
         "reports" -> { ReportsScreen(onClose = { pane = null }); return }
@@ -138,6 +139,7 @@ fun SummaryScreen(model: AppViewModel, onClients: () -> Unit) {
             SectionTitle("Atajos")
             Panel {
                 SummaryRow("Clientas", Lucide.Users, onClick = onClients)
+                SummaryRow("Administrar catálogos", Lucide.Tag, onClick = { pane = "management" })
                 SummaryRow("Productos y precios", Lucide.Tag, onClick = { pane = "products" })
             }
             SectionTitle("Comunidad")
