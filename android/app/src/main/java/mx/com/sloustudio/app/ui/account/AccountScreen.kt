@@ -64,6 +64,7 @@ fun AccountScreen(model: AppViewModel, onBuy: () -> Unit, extraSettings: @Compos
         Panel(Modifier.riseIn(2)) {
             extraSettings()
             LinkRow("Aviso de privacidad", trailing = Lucide.ExternalLink) { uri.openUri(ApiConfig.page("privacidad")) }
+            LinkRow("Solicitar eliminación de cuenta", color = Slou.danger, trailing = Lucide.ExternalLink) { uri.openUri(ApiConfig.page("privacidad#eliminar-cuenta")) }
             LinkRow("Cerrar sesión", color = Slou.danger, onClick = model::signOut)
         }
     }

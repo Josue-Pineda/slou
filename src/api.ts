@@ -39,7 +39,7 @@ export interface Config {
   // The sign-in doors that are on (worker/login.ts loginOptions).
   // Packages paid in the app with Stripe Checkout (worker/stripe.ts).
   onlineSales?: boolean;
-  login?: { email: boolean; phone: "whatsapp" | "sms" | "dev" | null; google: boolean; apple: boolean; appleWebClientId: string | null };
+  login?: { password?: boolean; email: boolean; phone: "whatsapp" | "sms" | "dev" | null; google: boolean; apple: boolean; appleWebClientId: string | null };
 }
 
 export type Category = "smoothie" | "merch" | "other";
@@ -199,6 +199,8 @@ export const ERROR_TEXT: Record<string, string> = {
   send_failed: "No pudimos enviar el código. Intenta de nuevo en un momento.",
   ticket_expired: "Se acabó el tiempo para completar tu perfil. Entra de nuevo.",
   invalid_credential: "No se pudo confirmar tu cuenta. Intenta de nuevo.",
+  invalid_password_login: "El correo o la contraseña no son correctos.",
+  invalid_new_password: "Usa una contraseña de entre 15 y 128 caracteres.",
   apple_not_configured: "Entrar con Apple todavía no está disponible.",
 };
 

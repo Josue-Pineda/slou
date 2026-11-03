@@ -26,10 +26,11 @@ android {
 
     defaultConfig {
         applicationId = "mx.com.sloustudio.app"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
     }
 
     signingConfigs {
@@ -99,5 +100,11 @@ dependencies {
     implementation(libs.exifinterface)
     debugImplementation(libs.compose.ui.tooling)
 
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.8.0-alpha03")
+    androidTestImplementation("androidx.test.ext:junit:1.4.0-alpha03")
+    // Android 17 removed an InputManager API used by the stable Espresso release.
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.8.0-alpha03")
     testImplementation(libs.junit)
 }

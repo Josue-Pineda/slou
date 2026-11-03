@@ -137,6 +137,9 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
     var channel by rememberSaveable { mutableStateOf("email") }
     var to by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
+    var passwordMode by remember { mutableStateOf(false) }
+    var resetPassword by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
     var sent by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -169,9 +172,19 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
             profile != null && ticket != null -> CompleteProfile(model, ticket, profile)
             config == null && error == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Slou.ink) }
             config != null -> {
-                if (codes) Panel {
+                if (passwordMode) Panel {
+                    Field(to, { to = it.trim() }, "Correo", keyboard = KeyboardType.Email)
+                    Field(password, { password = it }, "Contraseña", keyboard = KeyboardType.Password)
+                    PrimaryButton(if (busy) "Entrando…" else "Entrar con contraseña", enabled = !busy && to.isNotBlank() && password.isNotEmpty(), onClick = {
+                        act { handle(Api.postFor<SignInResult, Map<String, String>>("/auth/password", mapOf("email" to to, "password" to password))) }
+                    })
+                    TextButton(enabled = !busy, onClick = { passwordMode = false; resetPassword = true; channel = "email"; sent = false; password = ""; error = null }) { Text("Crear o recuperar contraseña", color = Slou.ink) }
+                    TextButton(enabled = !busy, onClick = { passwordMode = false; resetPassword = false; password = ""; error = null }) { Text("Usar código por correo", color = Slou.ink) }
+                }
+                if (!passwordMode && codes) Panel {
                     if (!sent) {
-                        if (doors?.email == true && doors.phone != null) {
+                        if (resetPassword) Text("Confirma tu correo con un código para crear o recuperar tu contraseña. Se cerrarán las otras sesiones.", color = Slou.bodyText)
+                        if (!resetPassword && doors?.email == true && doors.phone != null) {
                             PillSwitch(channel, listOf("email" to "Correo", "phone" to "Celular"), onSelect = { channel = it; to = "" })
                         }
                         if (channel == "email") Field(to, { to = it.trim() }, "tu@correo.com", keyboard = KeyboardType.Email)
@@ -198,8 +211,11 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
                             code, { v -> code = v.filter(Char::isDigit).take(6) }, "000000", keyboard = KeyboardType.NumberPassword,
                             textStyle = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
                         )
-                        PrimaryButton(if (busy) "Revisando…" else "Entrar", enabled = !busy && code.length == 6, onClick = {
-                            act { handle(Api.postFor<SignInResult, Map<String, String>>("/auth/code/verify", mapOf("channel" to channel, "to" to to, "code" to code))) }
+                        if (resetPassword) {
+                            Field(password, { password = it }, "Nueva contraseña (15 a 128 caracteres)", keyboard = KeyboardType.Password)
+                        }
+                        PrimaryButton(if (busy) "Revisando…" else "Entrar", enabled = !busy && code.length == 6 && (!resetPassword || (password.codePointCount(0, password.length) in 15..128)), onClick = {
+                            act { handle(Api.postFor<SignInResult, Map<String, String>>("/auth/code/verify", mapOf("channel" to channel, "to" to to, "code" to code) + if (resetPassword) mapOf("newPassword" to password) else emptyMap())) }
                         })
                         Text("Lo mandamos a $to. Vence en 10 minutos.", style = MaterialTheme.typography.bodySmall, color = Slou.muted)
                         TextButton(enabled = !busy, onClick = {
@@ -207,6 +223,9 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
                         }) { Text("Mandar otro código", color = Slou.ink) }
                         TextButton(onClick = { sent = false; code = "" }) { Text("Cambiar ${if (channel == "email") "correo" else "celular"}", color = Slou.ink) }
                     }
+                }
+                if (doors?.password == true && !passwordMode && !sent) {
+                    TextButton(enabled = !busy, onClick = { passwordMode = true; resetPassword = false; error = null }) { Text("Usar correo y contraseña", color = Slou.ink) }
                 }
                 val googleClient = config?.googleClientId
                 if (doors?.google == true && googleClient != null) {

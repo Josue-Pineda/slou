@@ -9,7 +9,7 @@ import SwiftUI
 // the server gives the role.
 
 struct LoginConfig: Decodable {
-    struct Doors: Decodable { let email: Bool; let phone: String?; let google: Bool; let apple: Bool }
+    struct Doors: Decodable { let password: Bool?; let email: Bool; let phone: String?; let google: Bool; let apple: Bool }
     let appSignup: String?
     let googleIosClientId: String?
     let devLogin: Bool?
@@ -30,6 +30,10 @@ struct EntrarView: View {
     @State private var channel = "email"
     @State private var to = ""
     @State private var code = ""
+    @State private var passwordMode = false
+    @State private var resetPassword = false
+    @State private var password = ""
+    @State private var showPassword = false
     @State private var sent = false
     @State private var busy = false
     @State private var error: String?
@@ -48,7 +52,24 @@ struct EntrarView: View {
             } else if config == nil {
                 ProgressView().frame(maxWidth: .infinity)
             } else {
-                if codes { codeSection }
+                if passwordMode {
+                    Section("Correo y contraseña") {
+                        TextField("Correo", text: $to).keyboardType(.emailAddress).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Group {
+                            if showPassword { TextField("Contraseña", text: $password).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                            else { SecureField("Contraseña", text: $password) }
+                        }.textContentType(.password)
+                        Toggle("Mostrar contraseña", isOn: $showPassword)
+                        Button(busy ? "Entrando…" : "Entrar con contraseña") { Task { await run { try await handle(API.shared.post("/auth/password", body: ["email": to, "password": password], as: SignInResult.self)) } } }.disabled(busy || to.isEmpty || password.isEmpty)
+                        Button("Crear o recuperar contraseña") { passwordMode = false; resetPassword = true; channel = "email"; sent = false; password = ""; error = nil }.disabled(busy)
+                        Button("Usar código por correo") { passwordMode = false; resetPassword = false; password = ""; error = nil }.disabled(busy)
+                    }
+                } else {
+                    if codes { codeSection }
+                    if doors?.password == true && !sent {
+                        Section { Button("Usar correo y contraseña") { passwordMode = true; resetPassword = false; error = nil } }
+                    }
+                }
                 if doors?.apple == true {
                     Section {
                         SignInWithAppleButton(.continue) { $0.requestedScopes = [.fullName, .email] } onCompletion: { r in Task { await apple(r) } }
@@ -89,7 +110,8 @@ struct EntrarView: View {
     @ViewBuilder private var codeSection: some View {
         if !sent {
             Section {
-                if doors?.email == true && doors?.phone != nil {
+                if resetPassword { Text("Confirma tu correo con un código para crear o recuperar tu contraseña. Se cerrarán las otras sesiones.").foregroundStyle(Color.bodyText) }
+                if !resetPassword && doors?.email == true && doors?.phone != nil {
                     Picker("Recibir el código por", selection: $channel) {
                         Text("Correo").tag("email")
                         Text("Celular").tag("phone")
@@ -110,7 +132,14 @@ struct EntrarView: View {
                 TextField("000000", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode).autocorrectionDisabled()
                     .font(.system(size: 28, weight: .semibold, design: .monospaced)).multilineTextAlignment(.center)
                     .onChange(of: code) { code = String(code.filter(\.isNumber).prefix(6)) }
-                Button(busy ? "Revisando…" : "Entrar") { Task { await verify() } }.disabled(busy || code.count != 6)
+                if resetPassword {
+                    Group {
+                        if showPassword { TextField("Nueva contraseña (15 a 128 caracteres)", text: $password).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                        else { SecureField("Nueva contraseña (15 a 128 caracteres)", text: $password) }
+                    }.textContentType(.newPassword)
+                    Toggle("Mostrar contraseña", isOn: $showPassword)
+                }
+                Button(busy ? "Revisando…" : "Entrar") { Task { await verify() } }.disabled(busy || code.count != 6 || (resetPassword && (password.count < 15 || password.count > 128)))
                 Button("Mandar otro código") { Task { await send() } }.disabled(busy).font(.subheadline)
                 Button("Cambiar \(channel == "email" ? "correo" : "celular")") { sent = false; code = "" }.font(.subheadline)
             } header: { Text("Código de 6 dígitos") } footer: { Text("Lo mandamos a \(to). Vence en 10 minutos.") }
@@ -130,7 +159,7 @@ struct EntrarView: View {
     }
 
     private func verify() async {
-        await run { try await handle(API.shared.post("/auth/code/verify", body: ["channel": channel, "to": to, "code": code], as: SignInResult.self)) }
+        await run { try await handle(API.shared.post("/auth/code/verify", body: ["channel": channel, "to": to, "code": code].merging(resetPassword ? ["newPassword": password] : [:]) { _, new in new }, as: SignInResult.self)) }
     }
 
     private func googleSignIn(_ clientId: String) async {

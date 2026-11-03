@@ -5,6 +5,7 @@ import { devLoginEnabled, requireRole, SESSION_DAYS, startSession, verifyGoogleC
 import { now, randomToken, roleFor, sha256, toSessionUser, upsertGoogleUser, USER_COLUMNS, type UserRow } from "./db";
 import { isHuman } from "./human";
 import { emailCodeEnabled, sendEmailCode } from "./email";
+import { hashPassword, validPassword, verifyPassword } from "./password";
 import { cleanName, normalizeEmail, normalizePhone, REFERRAL_SOURCES } from "./validate";
 
 // One "Entrar" for everyone: a 6-digit code by email or phone, Google, or Sign
@@ -31,6 +32,7 @@ export function loginOptions(c: Context<AppEnv>) {
   const env = c.env, dev = devLoginEnabled(c);
   return {
     email: dev || emailCodeEnabled(env),
+    password: dev || emailCodeEnabled(env),
     phone: (env.PHONE_CODE_CHANNEL === "whatsapp" && !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && env.WHATSAPP_OTP_TEMPLATE)) ? "whatsapp"
       : (env.PHONE_CODE_CHANNEL === "sms" && !!(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_VERIFY_SID)) ? "sms"
       : dev ? "dev" : null,
@@ -82,7 +84,7 @@ type Found = UserRow & { complete: number };
 
 async function session(c: Context<AppEnv>, row: UserRow) {
   const user = await toSessionUser(c.env, row);
-  await startSession(c, row.id, user.role === "customer" ? SESSION_DAYS.customer : SESSION_DAYS.staff);
+  await startSession(c, row.id, SESSION_DAYS[user.role]);
   return c.json({ user });
 }
 
@@ -157,6 +159,28 @@ export async function signInWith(c: Context<AppEnv>, proof: Proof) {
 // ---------- routes ----------
 
 export function registerLoginRoutes(app: Hono<AppEnv>) {
+  app.post("/auth/password", async (c) => {
+    if (!loginOptions(c).password) return c.json({ error: "channel_off" }, 404);
+    const b = await c.req.json<{ email?: unknown; password?: unknown }>();
+    const email = normalizeEmail(b.email);
+    if (!email || typeof b.password !== "string" || [...b.password].length > 128) return c.json({ error: "invalid_password_login" }, 401);
+    const db = c.env.DB;
+    const window = Math.floor(Date.now() / 900_000);
+    const ip = c.req.header("CF-Connecting-IP") ?? "local";
+    // Atomic counters cap parallel attempts before any expensive derivation.
+    for (const [key, limit] of [[`email:${email}`, 10], [`ip:${ip}`, 50]] as const) {
+      const bucket = `${window}:${await sha256(key)}`;
+      const count = await db.prepare(`INSERT INTO password_attempts (bucket, attempts, expires_at) VALUES (?, 1, ?)
+        ON CONFLICT(bucket) DO UPDATE SET attempts = attempts + 1 RETURNING attempts`)
+        .bind(bucket, later(30)).first<{ attempts: number }>();
+      if (!count || count.attempts > limit) return c.json({ error: "too_many_attempts" }, 429);
+    }
+    await db.prepare("DELETE FROM password_attempts WHERE expires_at < ?").bind(now()).run();
+    const credential = await db.prepare("SELECT password_hash FROM password_credentials WHERE email = ?").bind(email).first<{ password_hash: string }>();
+    if (!await verifyPassword(b.password, credential?.password_hash ?? null)) return c.json({ error: "invalid_password_login" }, 401);
+    return signInWith(c, { kind: "email", email });
+  });
+
   // Sends a code. The answer never says whether an account exists.
   app.post("/auth/code/send", async (c) => {
     const b = await c.req.json<{ channel?: string; to?: string; turnstileToken?: string; appAttest?: unknown; playIntegrity?: unknown }>();
@@ -202,11 +226,12 @@ export function registerLoginRoutes(app: Hono<AppEnv>) {
   });
 
   app.post("/auth/code/verify", async (c) => {
-    const b = await c.req.json<{ channel?: string; to?: string; code?: string }>();
+    const b = await c.req.json<{ channel?: string; to?: string; code?: string; newPassword?: unknown }>();
     const channel = b.channel === "phone" ? "phone" : "email";
     const target = channel === "email" ? normalizeEmail(b.to) : normalizePhone(b.to);
     const code = typeof b.code === "string" ? b.code.replace(/\D/g, "") : "";
     if (!target || code.length !== 6) return c.json({ error: "invalid_code" }, 400);
+    if (b.newPassword !== undefined && (channel !== "email" || !validPassword(b.newPassword))) return c.json({ error: "invalid_new_password" }, 400);
     const db = c.env.DB;
     const row = await db.prepare(
       "SELECT id, code_hash AS hash, attempts FROM login_codes WHERE target = ? AND channel = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1",
@@ -223,8 +248,15 @@ export function registerLoginRoutes(app: Hono<AppEnv>) {
       ok = res.ok && (await res.json<{ status?: string }>().catch(() => ({ status: "" }))).status === "approved";
     }
     if (!ok) return c.json({ error: "invalid_code" }, 400);
+    const passwordHash = b.newPassword === undefined ? null : await hashPassword(b.newPassword as string);
     const used = await db.prepare("UPDATE login_codes SET used_at = ? WHERE target = ? AND used_at IS NULL").bind(now(), target).run();
     if (!used.meta.changes) return c.json({ error: "code_expired" }, 410);
+    if (passwordHash) {
+      await db.batch([
+        db.prepare("INSERT INTO password_credentials (email, password_hash, updated_at) VALUES (?, ?, ?) ON CONFLICT(email) DO UPDATE SET password_hash = excluded.password_hash, updated_at = excluded.updated_at").bind(target, passwordHash, now()),
+        ...["sessions", "device_tokens", "fcm_tokens"].map((table) => db.prepare(`DELETE FROM ${table} WHERE user_id IN (SELECT id FROM users WHERE email = ?)`).bind(target)),
+      ]);
+    }
     return signInWith(c, channel === "email" ? { kind: "email", email: target } : { kind: "phone", phone: target });
   });
 

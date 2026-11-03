@@ -48,6 +48,14 @@ object ApiErrors {
         "invalid_image" to "Esa imagen no se pudo leer. Prueba con otra foto.",
         "image_too_large" to "La foto es muy pesada. Prueba con otra.",
         "too_many_images" to "Máximo 4 fotos por publicación.",
+        "invalid_password_login" to "El correo o la contraseña no son correctos.",
+        "invalid_new_password" to "Usa una contraseña de entre 15 y 128 caracteres.",
+        "invalid_code" to "Ese código no es correcto. Revisa el correo e intenta de nuevo.",
+        "code_expired" to "Ese código venció o ya se usó. Pide uno nuevo.",
+        "too_many_attempts" to "Demasiados intentos. Espera unos minutos antes de volver a intentar.",
+        "too_many_codes" to "Has pedido varios códigos. Espera unos minutos antes de pedir otro.",
+        "send_failed" to "No pudimos enviar el código. Intenta de nuevo en un momento.",
+        "channel_off" to "Esta opción de acceso no está disponible por ahora.",
         "offline" to "Sin conexión. Revisa tu internet.",
     )
 }

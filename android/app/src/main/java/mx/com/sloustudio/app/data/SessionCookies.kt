@@ -6,7 +6,7 @@ import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
-// The server's session cookie (slou_session, httpOnly, a year for clients),
+// The server's session cookie (slou_session, httpOnly, revocable and without automatic client expiry),
 // kept on this phone so she stays signed in across launches. Only the API's
 // own host is ever stored or sent.
 class SessionCookies(context: Context) : CookieJar {

@@ -138,3 +138,17 @@ Git, logs or the APK. The signed bundle is
 uploading it to the existing internal-testing draft in Play Console. Google
 Sign-In and App Links use the **Play signing** fingerprints for Play installs;
 the upload certificate does not replace those fingerprints.
+
+## Password access checks
+
+Email code remains the primary sign-in method. Email/password is optional; creating
+or resetting a password verifies a fresh email code, then revokes other sessions.
+Use local fixtures only for the instrumentation test `PasswordLoginTest`. Point the
+debug build to localhost, run `adb reverse` for that port, and pass the fixture's
+email/password as `android.testInstrumentationRunnerArguments.slou.email` and
+`android.testInstrumentationRunnerArguments.slou.password` Gradle properties to
+`:app:connectedDebugAndroidTest`. Never supply production credentials. The test
+checks incorrect and correct passwords, persisted native cookie expiry and reopening.
+Espresso 3.8.0-alpha03 is test-only: the stable release calls an InputManager method
+removed in API 37. Server checks: `npm run test:password -- http://localhost:<port>`,
+with the same isolated `SLOU_STATE` used by the local server.

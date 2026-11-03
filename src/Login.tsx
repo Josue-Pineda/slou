@@ -36,6 +36,10 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
   const [channel, setChannel] = useState<Channel>(doors?.email ? "email" : "phone");
   const [to, setTo] = useState("");
   const [code, setCode] = useState("");
+  const [passwordMode, setPasswordMode] = useState(false);
+  const [resetPassword, setResetPassword] = useState(false);
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [ticket, setTicket] = useState<{ ticket: string; profile: Profile } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,7 +86,7 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
     if (r.devCode) setCode(r.devCode); // local only: the server also prints it
     setStep("code");
   });
-  const verify = () => run(async () => after(await api<SignIn>("/auth/code/verify", { method: "POST", body: { channel, to, code } })));
+  const verify = () => run(async () => after(await api<SignIn>("/auth/code/verify", { method: "POST", body: { channel, to, code, ...(resetPassword ? { newPassword: password } : {}) } })));
 
   const apple = () => run(async () => {
     if (!window.AppleID) await script("https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/es_MX/appleid.auth.js");
@@ -107,9 +111,19 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
             <p className="tag">{teacher ? "Acceso de maestras y maestros" : staff ? "Front Desk" : "Entrar"}</p>
             {step === "choose" ? (
               <>
-                {codeDoor ? (
+                {passwordMode ? (
+                  <form className="code-form" onSubmit={(e) => { e.preventDefault(); run(async () => after(await api<SignIn>("/auth/password", { method: "POST", body: { email: to, password } }))); }}>
+                    <label>Correo<input id="password-email" name="email" spellCheck={false} type="email" autoComplete="username" required value={to} onChange={(e) => setTo(e.target.value)} /></label>
+                    <label>Contraseña<input id="current-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+                    <label className="check"><input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} />Mostrar contraseña</label>
+                    <button className="primary" disabled={busy}>{busy ? "Entrando…" : "Entrar con contraseña"}</button>
+                    <button className="link" type="button" disabled={busy} onClick={() => { setPasswordMode(false); setResetPassword(true); setChannel("email"); setPassword(""); setError(null); }}>Crear o recuperar contraseña</button>
+                    <button className="link" type="button" disabled={busy} onClick={() => { setPasswordMode(false); setResetPassword(false); setPassword(""); setError(null); }}>Usar código por correo</button>
+                  </form>
+                ) : codeDoor ? (
                   <form className="code-form" onSubmit={(e) => { e.preventDefault(); send(); }}>
-                    {doors?.email && doors?.phone ? (
+                    {resetPassword ? <p className="muted">Confirma tu correo con un código para crear o recuperar tu contraseña. Se cerrarán las otras sesiones.</p> : null}
+                    {!resetPassword && doors?.email && doors?.phone ? (
                       <div className="seg compact" role="radiogroup" aria-label="Recibir el código por">
                         {(["email", "phone"] as const).map((c) => (
                           <button key={c} type="button" role="radio" aria-checked={channel === c} className={channel === c ? "on" : ""} onClick={() => { setChannel(c); setTo(""); }}>{c === "email" ? "Correo" : "Celular"}</button>
@@ -125,6 +139,7 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
                     </button>
                   </form>
                 ) : null}
+                {doors?.password && !passwordMode ? <button className="link" disabled={busy} onClick={() => { setPasswordMode(true); setResetPassword(false); setError(null); }}>Usar correo y contraseña</button> : null}
                 {doors?.google && config.googleClientId ? <div ref={googleRef} className="google" /> : null}
                 {doors?.appleWebClientId ? <button className="apple-btn" onClick={apple} disabled={busy}> Continuar con Apple</button> : null}
                 {staff && config.devLogin ? (
@@ -141,14 +156,20 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
               <form className="code-form" onSubmit={(e) => { e.preventDefault(); verify(); }}>
                 <p className="muted">Te mandamos un código de 6 dígitos a <strong>{to}</strong>. Vence en 10 minutos.</p>
                 <input className="code-input" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required autoFocus placeholder="000000" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
-                <button type="submit" className="primary" disabled={busy || code.length !== 6}>{busy ? "Revisando…" : "Entrar"}</button>
+                {resetPassword ? <>
+                  <label>Nueva contraseña<input id="new-password" name="newPassword" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={15} maxLength={128} required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+
+                  <label className="check"><input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} />Mostrar contraseña</label>
+                  <p className="muted">Usa entre 15 y 128 caracteres. Puedes usar una frase larga.</p>
+                </> : null}
+                <button type="submit" className="primary" disabled={busy || code.length !== 6 || (resetPassword && ([...password].length < 15 || [...password].length > 128))}>{busy ? "Revisando…" : "Entrar"}</button>
                 <div className="links">
                   <button type="button" className="link" onClick={send} disabled={busy}>Mandar otro código</button>
                   <button type="button" className="link" onClick={() => { setStep("choose"); setCode(""); }}>Cambiar {channel === "email" ? "correo" : "celular"}</button>
                 </div>
               </form>
             )}
-            {error ? <p className="error">{error}</p> : null}
+            {error ? <p className="error" role="alert">{error}</p> : null}
           </div>
         )}
       </div>
@@ -196,7 +217,7 @@ function CompleteProfile({ ticket, profile, studio, onDone, onExpired }: { ticke
         <input type="checkbox" checked={f.marketingOptIn} onChange={set("marketingOptIn")} />
         <span>Quiero recibir promociones de {studio} (opcional).</span>
       </label>
-      {error ? <p className="error">{error}</p> : null}
+      {error ? <p className="error" role="alert">{error}</p> : null}
       <button type="submit" className="primary" disabled={busy}>{busy ? "Guardando…" : "Listo, entrar"}</button>
     </form>
   );

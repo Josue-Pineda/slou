@@ -48,6 +48,8 @@ jobs:
           echo "::error::The local server did not start"; cat dev.log; exit 1
       - name: End-to-end checks
         run: npm run smoke
+      - name: Password and session policy checks
+        run: SLOU_STATE=.wrangler/state npm run test:password -- http://localhost:5173
       - name: Android token API checks
         run: SLOU_STATE=.wrangler/state node scripts/android-platform-api-test.mjs http://localhost:5173
       - name: Server log

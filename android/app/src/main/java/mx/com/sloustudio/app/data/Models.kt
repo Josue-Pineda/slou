@@ -77,7 +77,7 @@ data class LoginConfig(
     val devLogin: Boolean? = null,
     val login: Doors? = null,
 ) {
-    @Serializable data class Doors(val email: Boolean, val phone: String? = null, val google: Boolean, val apple: Boolean)
+    @Serializable data class Doors(val password: Boolean = false, val email: Boolean, val phone: String? = null, val google: Boolean, val apple: Boolean)
 
     /**
      * How this app may sign people up: "open", "closed" (or "integrity" once the

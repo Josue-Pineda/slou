@@ -24,6 +24,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,11 +85,14 @@ fun Field(
     capitalize: Boolean = true,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
 ) {
+    var revealPassword by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
         singleLine = true,
+        trailingIcon = if (keyboard == KeyboardType.Password) { { androidx.compose.material3.TextButton(onClick = { revealPassword = !revealPassword }) { Text(if (revealPassword) "Ocultar" else "Mostrar") } } } else null,
+        visualTransformation = if (keyboard == KeyboardType.Password && !revealPassword) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         textStyle = textStyle,
         shape = Slou.fieldShape,
         keyboardOptions = KeyboardOptions(

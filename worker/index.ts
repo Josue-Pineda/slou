@@ -80,7 +80,7 @@ app.get("/config", (c) =>
 async function staffLogin(c: Context<AppEnv>, profile: Parameters<typeof upsertGoogleUser>[1]) {
   if ((await roleFor(c.env, profile.email)) === "customer") return c.json({ error: "not_staff" }, 403);
   const row = await upsertGoogleUser(c.env, profile);
-  await startSession(c, row.id, SESSION_DAYS.staff);
+  await startSession(c, row.id, SESSION_DAYS[await roleFor(c.env, row.email)]);
   return c.json({ user: await toSessionUser(c.env, row) });
 }
 
@@ -100,7 +100,7 @@ app.post("/auth/google/redirect", async (c) => {
   }
   if ((await roleFor(c.env, profile.email)) === "customer") return c.redirect("/staff", 303);
   const row = await upsertGoogleUser(c.env, profile);
-  await startSession(c, row.id, SESSION_DAYS.staff);
+  await startSession(c, row.id, SESSION_DAYS[await roleFor(c.env, row.email)]);
   return c.redirect("/", 303);
 });
 
@@ -250,6 +250,7 @@ app.delete("/me", requireRole("customer"), async (c) => {
     ).bind(randomToken(16), now(), user.id),
     c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
     c.env.DB.prepare("DELETE FROM device_tokens WHERE user_id = ?").bind(user.id),
+    c.env.DB.prepare("DELETE FROM password_credentials WHERE email = ?").bind(user.email),
   ]);
   await endSession(c);
   return c.json({ ok: true });

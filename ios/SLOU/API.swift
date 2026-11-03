@@ -65,6 +65,14 @@ struct APIError: LocalizedError {
         "invalid_image": "Esa imagen no se pudo leer. Prueba con otra foto.",
         "image_too_large": "La foto es muy pesada. Prueba con otra.",
         "too_many_images": "Máximo 4 fotos por publicación.",
+        "invalid_password_login": "El correo o la contraseña no son correctos.",
+        "invalid_new_password": "Usa una contraseña de entre 15 y 128 caracteres.",
+        "invalid_code": "Ese código no es correcto. Revisa el correo e intenta de nuevo.",
+        "code_expired": "Ese código venció o ya se usó. Pide uno nuevo.",
+        "too_many_attempts": "Demasiados intentos. Espera unos minutos antes de volver a intentar.",
+        "too_many_codes": "Has pedido varios códigos. Espera unos minutos antes de pedir otro.",
+        "send_failed": "No pudimos enviar el código. Intenta de nuevo en un momento.",
+        "channel_off": "Esta opción de acceso no está disponible por ahora.",
         "offline": "Sin conexión. Revisa tu internet.",
     ]
 }

@@ -1,13 +1,19 @@
 import type { Context, MiddlewareHandler } from "hono";
-import { getCookie, setCookie, deleteCookie } from "hono/cookie";
+import { getCookie, deleteCookie } from "hono/cookie";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { AppEnv, Role } from "./env";
 import { now, randomToken, sha256, toSessionUser, USER_COLUMNS, type UserRow } from "./db";
 
 const COOKIE = "slou_session";
-// Customers have nothing to log back in with, so their session is long.
-// Staff sessions are shorter because they carry the power to stamp.
-export const SESSION_DAYS = { customer: 365, staff: 30 } as const;
+// null means no automatic server expiry; logout and password reset still revoke it.
+export const SESSION_DAYS = { customer: null, admin: null, staff: 1, teacher: 30 } as const;
+const PERMANENT = "9999-12-31T23:59:59.000Z";
+function sessionCookie(c: Context<AppEnv>, token: string, expires: Date) {
+  // Native cookie stores can retain year 9999. Browsers clamp it to 400 days,
+  // so authenticated requests renew the cookie without renewing the server token.
+  const secure = new URL(c.req.url).protocol === "https:" ? "; Secure" : "";
+  c.header("Set-Cookie", `${COOKIE}=${token}; Path=/; Expires=${expires.toUTCString()}; HttpOnly; SameSite=Lax${secure}`, { append: true });
+}
 
 // Cached per isolate; jose refreshes the keys when Google rotates them.
 const googleKeys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
@@ -31,19 +37,12 @@ export async function verifyGoogleCredential(credential: string, clientIds: stri
   };
 }
 
-export async function startSession(c: Context<AppEnv>, userId: string, days: number) {
+export async function startSession(c: Context<AppEnv>, userId: string, days: number | null) {
   const token = randomToken();
-  const expires = new Date(Date.now() + days * 86_400_000);
-  await c.env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
-    .bind(await sha256(token), userId, expires.toISOString())
-    .run();
-  setCookie(c, COOKIE, token, {
-    httpOnly: true,
-    secure: new URL(c.req.url).protocol === "https:",
-    sameSite: "Lax",
-    path: "/",
-    expires,
-  });
+  const expires = days === null ? new Date(PERMANENT) : new Date(Date.now() + days * 86_400_000);
+  await c.env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
+    .bind(await sha256(token), userId, expires.toISOString(), now()).run();
+  sessionCookie(c, token, expires);
 }
 
 // deviceId: the app signing out also drops its Face ID token for that device.
@@ -71,14 +70,25 @@ export function requireRole(min: Role): MiddlewareHandler<AppEnv> {
     const token = getCookie(c, COOKIE);
     if (!token) return c.json({ error: "not_authenticated" }, 401);
     const row = await c.env.DB.prepare(
-      `SELECT ${USER_COLUMNS.split(", ").map((col) => `u.${col}`).join(", ")}
+      `SELECT s.created_at AS session_created_at, s.expires_at AS session_expires_at, ${USER_COLUMNS.split(", ").map((col) => `u.${col}`).join(", ")}
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ? AND u.deleted_at IS NULL`,
     )
       .bind(await sha256(token), now())
-      .first<UserRow>();
+      .first<UserRow & { session_created_at: string; session_expires_at: string }>();
     if (!row) return c.json({ error: "not_authenticated" }, 401);
     const user = await toSessionUser(c.env, row);
+    const days = SESSION_DAYS[user.role];
+    const created = Date.parse(row.session_created_at);
+    if (days !== null && (!Number.isFinite(created) || Date.now() >= created + days * 86_400_000)) {
+      await endSession(c);
+      return c.json({ error: "not_authenticated" }, 401);
+    }
+    if (days === null) {
+      if (row.session_expires_at !== PERMANENT) await c.env.DB.prepare("UPDATE sessions SET expires_at = ? WHERE token_hash = ?").bind(PERMANENT, await sha256(token)).run();
+      // Browsers cap persistent cookies; refresh during use. The server token remains revocable without an automatic expiry.
+      sessionCookie(c, token, new Date(PERMANENT));
+    }
     if (min === "teacher" ? user.role !== "teacher" : RANK[user.role] < RANK[min]) return c.json({ error: "forbidden" }, 403);
     c.set("user", user);
     await next();
