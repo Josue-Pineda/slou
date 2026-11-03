@@ -10,6 +10,16 @@ plugins {
 val prodApi = "https://slou.jpblabs.workers.dev"
 val debugApi = (findProperty("slou.apiBase") as String?) ?: prodApi
 
+// Upload credentials stay outside the repository and are supplied only for publishing.
+val uploadStore = providers.environmentVariable("SLOU_UPLOAD_STORE_FILE").orNull
+val uploadPassword = providers.environmentVariable("SLOU_UPLOAD_STORE_PASSWORD").orNull
+val uploadAlias = providers.environmentVariable("SLOU_UPLOAD_KEY_ALIAS").orNull
+val uploadKeyPassword = providers.environmentVariable("SLOU_UPLOAD_KEY_PASSWORD").orNull
+val uploadCredentials = listOf(uploadStore, uploadPassword, uploadAlias, uploadKeyPassword)
+require(uploadCredentials.all { it == null } || uploadCredentials.all { !it.isNullOrBlank() }) {
+    "Provide all four SLOU_UPLOAD_* signing variables, or none for an unsigned build."
+}
+
 android {
     namespace = "mx.com.sloustudio.app"
     compileSdk = 37
@@ -22,11 +32,23 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        if (uploadStore != null) {
+            create("upload") {
+                storeFile = file(uploadStore)
+                storePassword = uploadPassword
+                keyAlias = uploadAlias
+                keyPassword = uploadKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("String", "API_BASE", "\"$debugApi\"")
         }
         release {
+            if (uploadStore != null) signingConfig = signingConfigs.getByName("upload")
             buildConfigField("String", "API_BASE", "\"$prodApi\"")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

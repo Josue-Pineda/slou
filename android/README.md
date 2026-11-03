@@ -119,3 +119,22 @@ The fallback uses inexact AlarmManager alarms and server reminderHours in Mexico
 Integrity is enabled only when PLAY_INTEGRITY_SERVICE_ACCOUNT, PLAY_INTEGRITY_PROJECT_NUMBER and PLAY_INTEGRITY_CERT_SHA256 are configured. Its certificate value is base64url; ANDROID_APP_LINK_SHA256 uses colon-separated Play signing fingerprints. No development bypass is shipped. Asset links return404 without a configured Play fingerprint. The Android and iOS signup flags are independent.
 
 36 JVM tests,39 mocked-boundary server checks,13 isolated D1/API checks and485smoke checks pass. A real Firebase token and a scheduled local reminder were verified in the emulator. Real FCM delivery now passes after the sending role was granted in the Firebase project (initially it was granted in the OAuth project by mistake). Foreground/background and a reception-created booking reminder through cron were received, without a duplicate sweep. Google accepted a real token and returned the first-time profile screen. Release/R8 also builds. No production deployment yet. See the project notes dated31Oct and entregables/android-fase4-consolas.md. Never commit a service-account JSON or .dev.vars.
+
+## Signed Play bundles
+
+The upload key is separate from the Play App Signing key used on installed apps.
+Release signing reads four environment variables; leave all four unset for the
+unsigned CI build, or provide all four for publishing:
+
+- `SLOU_UPLOAD_STORE_FILE`: absolute path to the private JKS file
+- `SLOU_UPLOAD_STORE_PASSWORD`: keystore password
+- `SLOU_UPLOAD_KEY_ALIAS`: upload key alias
+- `SLOU_UPLOAD_KEY_PASSWORD`: key password
+
+Run `./gradlew :app:bundleRelease` after injecting those values from private local
+storage. Do not put passwords in command arguments, Gradle properties tracked by
+Git, logs or the APK. The signed bundle is
+`app/build/outputs/bundle/release/app-release.aab`. Verify its signature before
+uploading it to the existing internal-testing draft in Play Console. Google
+Sign-In and App Links use the **Play signing** fingerprints for Play installs;
+the upload certificate does not replace those fingerprints.
