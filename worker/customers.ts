@@ -211,7 +211,6 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
       ).bind(randomToken(16), now(), member.id),
       c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(member.id),
       c.env.DB.prepare("DELETE FROM device_tokens WHERE user_id = ?").bind(member.id),
-      c.env.DB.prepare("UPDATE recovery_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(now(), member.id),
     ]);
     return c.json({ ok: true });
   });

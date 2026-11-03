@@ -58,7 +58,6 @@ save("classes-day", await admin("GET", `/staff/classes/day?date=${next.date}`));
 save("roster", await admin("GET", `/staff/bookings/roster?date=${next.date}&time=${encodeURIComponent(next.time)}`));
 const search = save("search", await admin("GET", `/staff/search?q=${encodeURIComponent("Fixture")}`));
 save("profile", await admin("GET", `/staff/customers/${search.members[0].id}/profile`));
-save("recovery", await admin("POST", "/staff/recovery", { publicId: search.members[0].publicId }));
 save("reports", await admin("GET", "/staff/community/reports"));
 save("payroll-week", await admin("GET", "/admin/finance/payroll"));
 save("payroll-month", await admin("GET", "/admin/finance/teachers"));

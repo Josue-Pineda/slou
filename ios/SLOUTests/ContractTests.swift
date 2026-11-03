@@ -70,7 +70,6 @@ final class ContractTests: XCTestCase {
         let search = try decode("search", as: MemberList.self)
         XCTAssertFalse(search.members.isEmpty)
         _ = try decode("profile", as: Profile.self)
-        _ = try decode("recovery", as: Recovery.self)
     }
 
     func testAgenda() throws {

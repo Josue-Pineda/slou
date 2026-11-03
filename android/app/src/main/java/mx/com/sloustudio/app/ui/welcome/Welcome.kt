@@ -44,7 +44,6 @@ import mx.com.sloustudio.app.platform.Integrity
 import mx.com.sloustudio.app.platform.IntegrityProof
 import mx.com.sloustudio.app.platform.GoogleSignIn
 import mx.com.sloustudio.app.platform.fragmentActivity
-import mx.com.sloustudio.app.platform.QrScanner
 import mx.com.sloustudio.app.session.AppViewModel
 import mx.com.sloustudio.app.ui.components.ErrorText
 import mx.com.sloustudio.app.ui.components.Field
@@ -59,7 +58,7 @@ import mx.com.sloustudio.app.ui.components.ToggleRow
 import mx.com.sloustudio.app.ui.theme.Slou
 
 // First screens without a session (ios/SLOU/WelcomeView.swift and Login.swift):
-// sign in, create an account, or come back with the one-time code reception gives.
+// sign in or create an account.
 
 @Composable
 fun SignedOut(model: AppViewModel, initial: String? = null) {
@@ -68,7 +67,6 @@ fun SignedOut(model: AppViewModel, initial: String? = null) {
     when (screen) {
         "entrar" -> EntrarScreen(model, close)
         "register" -> RegisterScreen(model, close)
-        "recover" -> RecoverScreen(model, close)
         else -> WelcomeScreen(model, open = { screen = it })
     }
 }
@@ -112,9 +110,6 @@ private fun WelcomeScreen(model: AppViewModel, open: (String) -> Unit) {
             PrimaryButton("Entrar", onClick = { open("entrar") }, tint = if (biometric) Slou.brand else Slou.ink)
             PrimaryButton("Crear mi cuenta", onClick = { open("register") }, tint = Slou.brand)
             if (error != null) Text(error!!, style = MaterialTheme.typography.bodySmall, color = Slou.danger, textAlign = TextAlign.Center)
-            TextButton(onClick = { open("recover") }) {
-                Text("Tengo el código de recepción", style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText)
-            }
             TextButton(onClick = { uri.openUri(ApiConfig.page("sitio")) }) {
                 Text("Ver paquetes y horario", style = MaterialTheme.typography.bodySmall, color = Slou.muted)
             }
@@ -245,7 +240,7 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
                     })
                 }
                 if (!codes && doors?.google != true && config?.devLogin != true) Panel {
-                    Text("Todavía no hay forma de entrar desde la app. Pide en recepción tu código para entrar.", color = Slou.bodyText)
+                    Text("El acceso no está disponible por ahora. Intenta más tarde.", color = Slou.bodyText)
                 }
             }
         }
@@ -341,7 +336,7 @@ private fun RegisterScreen(model: AppViewModel, onClose: () -> Unit) {
     FormScreen("Crear cuenta", onClose) {
         if (signup == "closed") Panel {
             Text(
-                "Por ahora las cuentas nuevas se crean en recepción o en el sitio. Después entras aquí con el código que te dan.",
+                "Por ahora las cuentas nuevas se crean en recepción o en el sitio. Después entras aquí con tu correo.",
                 color = Slou.bodyText,
             )
         }
@@ -370,53 +365,5 @@ private fun RegisterScreen(model: AppViewModel, onClose: () -> Unit) {
                 }
             },
         )
-    }
-}
-
-// ---------- Tengo el código de recepción ----------
-
-@Composable
-private fun RecoverScreen(model: AppViewModel, onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    var pasted by rememberSaveable { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    // The QR holds ".../recuperar#<token>"; a bare token works too.
-    fun claim(raw: String) {
-        if (busy) return
-        val token = raw.substringAfterLast('#').trim()
-        if (token.isEmpty()) return
-        scope.launch {
-            busy = true; error = null
-            try {
-                Api.post("/recover", mapOf("token" to token))
-                model.start()
-            } catch (e: ApiError) { error = e.message }
-            busy = false
-        }
-    }
-
-    LaunchedEffect(Unit) { QrScanner.prepare(context) }
-
-    FormScreen("Entrar", onClose) {
-        Text(
-            "Pide en recepción tu código para entrar. Escanéalo con la cámara o pega la liga que te mandaron.",
-            style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText,
-        )
-        PrimaryButton("Escanear el código", enabled = !busy, onClick = {
-            scope.launch {
-                error = null
-                try { QrScanner.scan(context)?.let(::claim) }
-                catch (_: QrScanner.NotReady) { error = "La cámara se está preparando. Intenta de nuevo en unos segundos." }
-                catch (_: Exception) { error = "No se pudo abrir la cámara. Pega la liga que te mandaron." }
-            }
-        })
-        Panel {
-            Field(pasted, { pasted = it }, "Liga o código", keyboard = KeyboardType.Uri)
-            PrimaryButton(if (busy) "Entrando…" else "Entrar", tint = Slou.brand, enabled = pasted.isNotBlank() && !busy, onClick = { claim(pasted) })
-        }
-        ErrorText(error)
     }
 }

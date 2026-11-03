@@ -9,7 +9,6 @@ serialization = "1.12.0"
 okhttp = "5.5.1"
 credentials = "1.6.0"
 googleid = "1.2.1"
-codeScanner = "16.1.0"
 zxing = "3.5.4"
 lucide = "1.1.0"
 coil = "3.6.3"
@@ -41,7 +40,6 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
 credentials-play-services = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "codeScanner" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 lucide = { group = "com.composables", name = "icons-lucide-android", version.ref = "lucide" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }

@@ -1,14 +1,12 @@
 package mx.com.sloustudio.app.ui.staff
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -18,27 +16,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import mx.com.sloustudio.app.data.Fmt
 import mx.com.sloustudio.app.data.Member
 import mx.com.sloustudio.app.data.Money
 import mx.com.sloustudio.app.data.Profile
-import mx.com.sloustudio.app.data.Recovery
-import mx.com.sloustudio.app.platform.QrImage
 import mx.com.sloustudio.app.session.AppViewModel
 import mx.com.sloustudio.app.ui.components.Field
 import mx.com.sloustudio.app.ui.components.FormScreen
@@ -86,18 +76,14 @@ private fun ClientDetail(member: Member, model: AppViewModel, onClose: () -> Uni
         }
         return
     }
-    state.recovery?.let { recovery -> RecoveryScreen(recovery, state.member.displayName, state::dismissRecovery); return }
     FormScreen("Clienta", onClose) {
         Panel {
             Text(state.member.displayName, style = MaterialTheme.typography.titleLarge, color = Slou.ink)
             Text(listOfNotNull(state.member.email, state.member.phoneLast4?.let { "Tel. ···$it" }).joinToString(" · "), color = Slou.muted)
-            PrimaryButton("Nueva venta", enabled = !state.recovering, onClick = {
+            PrimaryButton("Nueva venta", onClick = {
                 onSell(state.member)
             })
             if (state.profile?.phone != null) TextButton(onClick = { state.beginEdit(); editing = true }) { Text("Editar sus datos", color = Slou.ink) }
-            TextButton(onClick = { scope.launch { state.recover() } }, enabled = !state.recovering) {
-                Text("Código para entrar en un celular nuevo", color = Slou.ink)
-            }
         }
         if (state.loading && state.profile == null) SkeletonList()
         state.error?.let { error -> Panel {
@@ -169,21 +155,5 @@ private fun ClientEdit(state: ClientState, profile: Profile, onClose: () -> Unit
             scope.launch { if (state.save(ClientEditBody(firstName, lastName, phone, email, optIn))) onSaved() }
         })
         TextButton(onClick = close, enabled = !state.saving) { Text("Cancelar", color = Slou.ink) }
-    }
-}
-
-@Composable
-private fun RecoveryScreen(recovery: Recovery, name: String, onClose: () -> Unit) {
-    val qr by produceState<ImageBitmap?>(null, recovery.url) {
-        value = withContext(Dispatchers.Default) { QrImage.bitmap(recovery.url).asImageBitmap() }
-    }
-    FormScreen("Código para entrar en un celular nuevo", onClose) {
-        Panel {
-            Text("Que ${name.split(' ').firstOrNull()?.ifEmpty { "ella" } ?: "ella"} lo escanee", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
-            val image = qr
-            if (image != null) Image(image, "Código para entrar", filterQuality = FilterQuality.None, modifier = Modifier.size(220.dp).align(Alignment.CenterHorizontally))
-            else SkeletonList(rows = 3)
-            Text("En la app: Ya soy clienta → entrar con mi código. Sirve una vez.", color = Slou.muted)
-        }
     }
 }

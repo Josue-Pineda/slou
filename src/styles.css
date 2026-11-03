@@ -110,7 +110,7 @@ th, td { text-align: left; padding: 7px 4px; border-bottom: 1px solid var(--line
 .prose h2 { margin-top: 8px; }
 .links button.link { text-transform: inherit; letter-spacing: inherit; font-size: inherit; }
 
-/* ---------- registration & recovery ---------- */
+/* ---------- registration ---------- */
 .register { gap: 14px; }
 .register .lead { text-align: center; }
 .register label { display: flex; flex-direction: column; gap: 6px; }
@@ -118,8 +118,6 @@ th, td { text-align: left; padding: 7px 4px; border-bottom: 1px solid var(--line
 .register label.check { flex-direction: row; align-items: flex-start; gap: 10px; font-size: 14px; }
 .register label.check input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ink); flex: none; }
 .small-note { font-size: 13px; text-align: center; }
-.recovery { display: flex; flex-direction: column; align-items: center; gap: 10px; background: #fff; border-radius: 16px; padding: 18px; width: 100%; max-width: 460px; text-align: center; }
-.recovery .qr { width: 200px; }
 a.button { display: block; width: 100%; text-align: center; text-decoration: none; border-radius: 999px; padding: 12px 20px; background: var(--pass-top); color: var(--ink); font-weight: 600; }
 a.button.primary { background: var(--ink); color: var(--pass-mid); }
 
@@ -231,7 +229,6 @@ button.big { padding: 16px 20px; font-size: 18px; width: 100%; }
 .done { max-width: 520px; margin: 24px auto; align-items: center; text-align: center; gap: 10px; }
 .done-total { font-size: 44px; font-weight: 700; color: var(--ink); margin: 0; font-variant-numeric: tabular-nums; }
 .done-stamps { margin: 0; background: #f6e3d6; color: var(--cup-dark); padding: 10px 14px; border-radius: 12px; font-weight: 600; }
-.recovery .qr { width: 180px; }
 
 /* day close & dashboard tiles */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }

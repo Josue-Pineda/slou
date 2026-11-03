@@ -2,7 +2,6 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, setStudioBeds, type Card as CardData, type Config, type History, type User } from "./api";
 import Login from "./Login";
 import Register from "./Register";
-import Recover from "./Recover";
 import CardPage, { CUSTOMER_HOME } from "./Card";
 import Staff from "./Staff";
 import Today from "./Today";
@@ -54,7 +53,6 @@ export default function App() {
 
   if (path === "/privacidad") return <Privacy />;
   if (path === "/compra") return <PurchaseDone />;
-  if (path === "/recuperar") return <Recover />;
   if (!config || me === undefined) return <main className="center muted">Cargando…</main>;
 
   // "/" is the studio's door (Negocio or Mostrador by role); customers book on

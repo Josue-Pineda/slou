@@ -138,7 +138,7 @@ export default function Register({ config, onRegistered, onSignIn }: { config: C
             {busy ? "Creando…" : "Crear mi tarjeta"}
           </button>
           {onSignIn ? <button type="button" className="link" onClick={onSignIn}>Ya tengo cuenta: entrar</button> : null}
-          <p className="muted small-note">¿Ya tenías tarjeta y cambiaste de celular? Pide en recepción que te la recuperen.</p>
+          <p className="muted small-note">¿Ya tienes cuenta? Entra con un código por correo o recupera tu contraseña.</p>
         </form>
       </div>
       <nav className="links">

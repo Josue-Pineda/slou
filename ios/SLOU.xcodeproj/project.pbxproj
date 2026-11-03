@@ -218,7 +218,6 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = SLOU;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Para escanear el código que te da recepción y recuperar tu cuenta.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Para entrar a SLOU con tu cara, sin códigos.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Para avisarte cuando llegues al estudio, con tu clase y tu cama. Tu ubicación no sale del iPhone.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -247,7 +246,6 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = SLOU;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Para escanear el código que te da recepción y recuperar tu cuenta.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Para entrar a SLOU con tu cara, sin códigos.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Para avisarte cuando llegues al estudio, con tu clase y tu cama. Tu ubicación no sale del iPhone.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

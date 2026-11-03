@@ -11,7 +11,7 @@ in the project notes.
 | Package | `mx.com.sloustudio.app` (same id as iOS; permanent on Play) |
 | SDK | min 26 · target/compile 37 |
 | Toolchain | AGP 9.5 (built-in Kotlin) · Kotlin 2.4 · Gradle 9.8 wrapper · JDK 17+ (Android Studio's JBR works) |
-| Libraries | Compose BOM, Navigation, kotlinx.serialization, OkHttp, Credential Manager + Google ID, ML Kit code scanner, ZXing, Lucide icons |
+| Libraries | Compose BOM, Navigation, kotlinx.serialization, OkHttp, Credential Manager + Google ID, ZXing, Lucide icons |
 
 ## Layout
 
@@ -19,10 +19,10 @@ in the project notes.
 app/src/main/java/mx/com/sloustudio/app/
   data/       Api (= API.swift), ApiErrors (= APIError.messages), SessionCookies, Models, StaffModels, Format
   session/    AppViewModel (= AppModel.swift)
-  platform/   GoogleSignIn (Credential Manager), QrScanner (ML Kit), QrImage (ZXing)
+  platform/   GoogleSignIn (Credential Manager), QrImage (ZXing)
   ui/theme/   Slou colors, Manrope, shapes 28/20/14, motion
   ui/components/  Panel, SectionTitle, Tag, Logo, PrimaryButton, PillSwitch, SkeletonList, MetricTile, riseIn, forms
-  ui/welcome/ Bienvenida, Entrar (code + Google + fingerprint/face), perfil la primera vez, Crear cuenta, Recuperar
+  ui/welcome/ Bienvenida, Entrar (code + Google + fingerprint/face), perfil la primera vez, Crear cuenta
   ui/home/    Inicio (next class, streak, tiles, 6-month bars, latest post)
   ui/book/    Reservar (days, classes, place reservation, waiver) and Mis clases (cancel)
   ui/community/ Comunidad (posts, photos via Coil, likes, comments, report/block; staff: compose, moderation)
@@ -90,7 +90,7 @@ adb shell am start -n mx.com.sloustudio.app/.MainActivity --es SLOU_DEV_LOGIN ad
 
 `SLOU_DEV_LOGIN=<staff email>`, `SLOU_CODE_LOGIN=<client email>` (email code
 the dev server hands back), `SLOU_CLEAR_SESSION=1`, `SLOU_TAB=<tab id>`,
-`SLOU_SCREEN=entrar|register|recover`.
+`SLOU_SCREEN=entrar|register`.
 
 ## Not yet (see the phase plan)
 

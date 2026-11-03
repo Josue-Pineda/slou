@@ -4,7 +4,7 @@ import { Hono, type Context } from "hono";
 import type { AppEnv } from "./env";
 import { getCookie } from "hono/cookie";
 import { devLoginEnabled, endSession, requireRole, sameOrigin, SESSION_DAYS, startSession, verifyGoogleCredential } from "./auth";
-import { balanceOf, now, randomToken, roleFor, sha256, toSessionUser, upsertGoogleUser, USER_COLUMNS, customerById, customerByPublicId, type UserRow } from "./db";
+import { balanceOf, now, randomToken, roleFor, toSessionUser, upsertGoogleUser, USER_COLUMNS, customerById, customerByPublicId, type UserRow } from "./db";
 import { cleanName, normalizeEmail, normalizePhone, REFERRAL_SOURCES } from "./validate";
 import { memberView } from "./members";
 import { registerProductRoutes } from "./products";
@@ -193,30 +193,6 @@ app.post("/register", async (c) => {
   return c.json({ user: await toSessionUser(c.env, row) });
 });
 
-// Reopens a card on a new phone with the one-time code reception showed.
-app.post("/recover", async (c) => {
-  const { token } = await c.req.json<{ token?: string }>();
-  if (!token) return c.json({ error: "invalid_token" }, 400);
-  const hash = await sha256(token);
-  const claimed = await c.env.DB.prepare(
-    `UPDATE recovery_tokens SET used_at = ?
-     WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
-     RETURNING user_id`,
-  )
-    .bind(now(), hash, now())
-    .first<{ user_id: string }>();
-  if (!claimed) return c.json({ error: "invalid_token" }, 410);
-  const member = await customerById(c.env, claimed.user_id);
-  if (!member) return c.json({ error: "invalid_token" }, 410);
-  // The old phone is presumed lost: its session stops working.
-  await c.env.DB.batch([
-    c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(member.id),
-    c.env.DB.prepare("DELETE FROM device_tokens WHERE user_id = ?").bind(member.id),
-  ]);
-  await startSession(c, member.id, SESSION_DAYS.customer);
-  return c.json({ user: await toSessionUser(c.env, member) });
-});
-
 app.post("/auth/logout", async (c) => {
   const b = await c.req.json<{ deviceId?: unknown }>().catch(() => ({}) as { deviceId?: unknown });
   await endSession(c, typeof b.deviceId === "string" ? b.deviceId : undefined);
@@ -280,21 +256,6 @@ app.get("/staff/search", requireRole("staff"), async (c) => {
     .bind(like, like, digits.length >= 4 ? digits : "", `%${digits}%`)
     .all<UserRow>();
   return c.json({ members: await Promise.all(results.map((m) => memberView(c.env, m))) });
-});
-
-const RECOVERY_MINUTES = 10;
-
-app.post("/staff/recovery", requireRole("staff"), async (c) => {
-  const { publicId } = await c.req.json<{ publicId?: string }>();
-  const member = publicId ? await customerByPublicId(c.env, publicId) : null;
-  if (!member) return c.json({ error: "member_not_found" }, 404);
-  const token = randomToken();
-  const expires = new Date(Date.now() + RECOVERY_MINUTES * 60_000).toISOString();
-  await c.env.DB.prepare("INSERT INTO recovery_tokens (token_hash, user_id, created_by, expires_at) VALUES (?, ?, ?, ?)")
-    .bind(await sha256(token), member.id, c.get("user").id, expires)
-    .run();
-  // The token travels in the URL fragment, which browsers never send to the server or its logs.
-  return c.json({ url: `${new URL(c.req.url).origin}/recuperar#${token}`, expiresAt: expires });
 });
 
 // ---------- admin ----------

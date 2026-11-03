@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Minus, Plus, ScanLine, Search } from "lucide-react";
-import QRCode from "qrcode";
 import { api, ApiError, errorText, mxn, PAYMENT_LABEL, type Member, type Product, type Sale, type User } from "./api";
 import Scanner from "./Scanner";
 import { Empty, Loading, MemberSearch, Modal, staffNav, useToast, WorkBar } from "./ui";
@@ -23,7 +22,6 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ sale: Sale; member: Member | null } | null>(null);
   const [picker, setPicker] = useState<"scan" | "search" | "create" | null>(null);
-  const [recovery, setRecovery] = useState<{ svg: string; expiresAt: string } | null>(null);
   const [find, setFind] = useState("");
 
   const loadProducts = useCallback(() => {
@@ -79,7 +77,6 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
     setMember(null);
     setPay(null);
     setReceived("");
-    setRecovery(null);
     setDone(null);
     setSaleId(crypto.randomUUID());
   };
@@ -123,16 +120,6 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
       toast(e instanceof ApiError && e.code === "no_booking_now" ? "No tiene reserva en la próxima hora. Agrégala en Clases y reservas." : errorText(e), "error");
     }
   };
-  const showRecovery = async () => {
-    if (!member) return;
-    try {
-      const { url, expiresAt } = await api<{ url: string; expiresAt: string }>("/staff/recovery", { method: "POST", body: { publicId: member.publicId } });
-      setRecovery({ svg: await QRCode.toString(url, { type: "svg", margin: 0 }), expiresAt });
-    } catch (e) {
-      toast(errorText(e), "error");
-    }
-  };
-
   const bar = <WorkBar title={user.role === "admin" ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />;
 
   if (done) {
@@ -201,7 +188,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
                   <strong>{member.name}</strong>
                   <span className="muted">Tel. ···{member.phoneLast4}</span>
                 </div>
-                <button className="link" onClick={() => { setMember(null); setRecovery(null); }}>Quitar</button>
+                <button className="link" onClick={() => { setMember(null); }}>Quitar</button>
               </div>
             ) : (
               <>
@@ -213,21 +200,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
                 <p className="muted hint">Sin clienta, la venta se registra igual. Un paquete de clases sí necesita a la clienta.</p>
               </>
             )}
-            {member ? (
-              recovery ? (
-                <div className="recovery">
-                  <p className="tag">Recuperar su cuenta en otro celular</p>
-                  <div className="qr" dangerouslySetInnerHTML={{ __html: recovery.svg }} />
-                  <p className="muted">Que lo escanee con la cámara de su celular nuevo. Sirve una vez y vence a las {new Date(recovery.expiresAt).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}; su sesión anterior se cierra.</p>
-                  <button className="link" onClick={() => setRecovery(null)}>Ocultar</button>
-                </div>
-              ) : (
-                <>
-                  <button className="secondary small" onClick={checkIn}>Llegó a su clase (check-in)</button>
-                  <button className="link small" onClick={showRecovery}>¿Cambió de celular? Recuperar su cuenta</button>
-                </>
-              )
-            ) : null}
+            {member ? <button className="secondary small" onClick={checkIn}>Llegó a su clase (check-in)</button> : null}
           </div>
 
           <div className="ticket-block grow">

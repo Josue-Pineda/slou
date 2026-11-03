@@ -1,14 +1,12 @@
 import SwiftUI
-import VisionKit
 
-// First screen without a session: create an account, or come back with the
-// one-time code reception gives (the same QR as "Recuperar tarjeta" on the web).
+// First screen without a session: sign in or create an account.
 struct WelcomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var sheet: Sheet?
     @State private var faceID = FaceID.saved
     @State private var error: String?
-    enum Sheet: String, Identifiable { case entrar, register, recover; var id: String { rawValue } }
+    enum Sheet: String, Identifiable { case entrar, register; var id: String { rawValue } }
 
     var body: some View {
         ZStack {
@@ -27,8 +25,6 @@ struct WelcomeView: View {
                     Button("Entrar") { sheet = .entrar }.buttonStyle(PrimaryButtonStyle(tint: faceID ? .brand : .ink))
                     Button("Crear mi cuenta") { sheet = .register }.buttonStyle(PrimaryButtonStyle(tint: .brand))
                     if let error { Text(error).font(.footnote).foregroundStyle(Color.danger) }
-                    Button("Tengo el código de recepción") { sheet = .recover }
-                        .font(.subheadline).foregroundStyle(Color.bodyText).padding(.top, 4)
                     Link("Ver paquetes y horario", destination: APIConfig.base.appending(path: "sitio"))
                         .font(.footnote).foregroundStyle(Color.muted)
                 }
@@ -40,7 +36,6 @@ struct WelcomeView: View {
                 switch s {
                 case .entrar: EntrarView()
                 case .register: RegisterView()
-                case .recover: RecoverView()
                 }
             }
                 .environmentObject(model)
@@ -88,7 +83,7 @@ struct RegisterView: View {
         Form {
             if signup == "closed" {
                 Section {
-                    Text("Por ahora las cuentas nuevas se crean en recepción o en el sitio. Después entras aquí con el código que te dan.")
+                    Text("Por ahora las cuentas nuevas se crean en recepción o en el sitio. Después entras aquí con tu correo.")
                         .foregroundStyle(Color.bodyText)
                 }
             }
@@ -124,71 +119,5 @@ struct RegisterView: View {
             await model.start()
         } catch { self.error = error.localizedDescription }
         busy = false
-    }
-}
-
-struct RecoverView: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var scanning = DataScannerViewController.isSupported && DataScannerViewController.isAvailable
-    @State private var pasted = ""
-    @State private var error: String?
-    @State private var busy = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Pide en recepción tu código para entrar. Escanéalo con la cámara o pega la liga que te mandaron.")
-                .foregroundStyle(Color.bodyText)
-            if scanning {
-                QRScanner { code in Task { await claim(code) } }
-                    .frame(height: 300).clipShape(RoundedRectangle(cornerRadius: 20))
-            }
-            TextField("Liga o código", text: $pasted).textFieldStyle(.roundedBorder).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button(busy ? "Entrando…" : "Entrar") { Task { await claim(pasted) } }
-                .buttonStyle(PrimaryButtonStyle()).disabled(pasted.isEmpty || busy)
-            if let error { Text(error).foregroundStyle(Color.danger) }
-            Spacer()
-        }
-        .padding(20)
-        .background(Color.page)
-        .navigationTitle("Entrar")
-        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { dismiss() } } }
-    }
-
-    // The QR holds ".../recuperar#<token>"; a bare token works too.
-    private func claim(_ raw: String) async {
-        guard !busy else { return }
-        let token = raw.split(separator: "#").last.map(String.init)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !token.isEmpty else { return }
-        busy = true; error = nil
-        do {
-            try await API.shared.post("/recover", body: ["token": token])
-            await model.start()
-        } catch { self.error = error.localizedDescription }
-        busy = false
-    }
-}
-
-/// VisionKit's live scanner, reporting the first QR it reads.
-struct QRScanner: UIViewControllerRepresentable {
-    let onCode: (String) -> Void
-
-    func makeUIViewController(context: Context) -> DataScannerViewController {
-        let vc = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: true)
-        vc.delegate = context.coordinator
-        try? vc.startScanning()
-        return vc
-    }
-    func updateUIViewController(_ vc: DataScannerViewController, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode) }
-
-    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-        let onCode: (String) -> Void
-        private var done = false
-        init(onCode: @escaping (String) -> Void) { self.onCode = onCode }
-        func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) {
-            guard !done else { return }
-            for case let .barcode(code) in items { if let value = code.payloadStringValue { done = true; onCode(value); return } }
-        }
     }
 }

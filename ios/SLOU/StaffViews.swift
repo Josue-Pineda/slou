@@ -369,13 +369,11 @@ struct ClientSearchList: View {
     }
 }
 
-// One client: card, packages, classes and purchases, plus selling to her and
-// the one-time code that signs her back in on a new phone.
+// One client: card, packages, classes, purchases and selling to her.
 struct ClientDetail: View {
     @EnvironmentObject var staff: StaffModel
     let member: Member
     @State private var profile: Profile?
-    @State private var recovery: Recovery?
     @State private var editing = false
     @State private var saved: String?
     @State private var error: String?
@@ -390,7 +388,6 @@ struct ClientDetail: View {
                 .padding(.vertical, 4)
                 Button("Nueva venta") { staff.sell(to: member) }
                 if profile?.phone != nil { Button("Editar sus datos") { editing = true } }
-                Button("Código para entrar en un celular nuevo") { Task { await makeRecovery() } }
             }
             if let p = profile {
                 Section("Paquetes") {
@@ -425,7 +422,6 @@ struct ClientDetail: View {
         .navigationTitle("Clienta")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .sheet(item: $recovery) { r in RecoverySheet(recovery: r, name: member.displayName).presentationDetents([.medium]) }
         .sheet(isPresented: $editing) {
             if let p = profile {
                 NavigationStack { ClientEditSheet(id: member.id, profile: p) { name in saved = name; await load() } }
@@ -438,27 +434,6 @@ struct ClientDetail: View {
         catch { self.error = error.localizedDescription }
     }
 
-    private func makeRecovery() async {
-        do { recovery = try await API.shared.post("/staff/recovery", body: ["publicId": member.publicId], as: Recovery.self) }
-        catch { self.error = error.localizedDescription }
-    }
-}
-
-extension Recovery: Identifiable { var id: String { url } }
-
-struct RecoverySheet: View {
-    let recovery: Recovery
-    let name: String
-    var body: some View {
-        VStack(spacing: 14) {
-            Text("Que \(name.split(separator: " ").first.map(String.init) ?? "ella") lo escanee").font(.headline)
-            if let qr = QR.image(recovery.url) {
-                Image(uiImage: qr).interpolation(.none).resizable().scaledToFit().frame(width: 220, height: 220)
-            }
-            Text("En la app: Ya soy clienta → entrar con mi código. Sirve una vez.").font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center)
-        }
-        .padding(24)
-    }
 }
 
 /// Her name, phone, email and marketing consent: the same PATCH the web uses,

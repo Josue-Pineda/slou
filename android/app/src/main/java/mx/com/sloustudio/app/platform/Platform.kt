@@ -8,24 +8,15 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
-import com.google.android.gms.common.moduleinstall.ModuleInstall
-import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.mlkit.common.MlKitException
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
-import kotlinx.coroutines.suspendCancellableCoroutine
 import mx.com.sloustudio.app.data.ApiError
-import kotlin.coroutines.resume
 
-// What the phone itself provides: Google's account sheet, the camera's QR
-// reader and drawing a QR. The iPhone counterparts are StaffLogin.swift,
-// VisionKit's DataScanner and CoreImage.
+// What the phone itself provides: Google's account sheet and drawing a QR.
+// The iPhone counterparts use AuthenticationServices and CoreImage.
 
 object GoogleSignIn {
     /**
@@ -50,41 +41,6 @@ object GoogleSignIn {
             Log.w("SLOU", "Google sign-in failed: ${e.type} ${e.message}")
             throw ApiError(0, "google_failed")
         }
-    }
-}
-
-object QrScanner {
-    /** Thrown while Play services is still downloading the scanner (first use on a phone). */
-    class NotReady : Exception()
-
-    /**
-     * Asks Play services for the scanner's module ahead of time (the manifest
-     * asks for it at install, but only Play Store installs honor that).
-     */
-    fun prepare(context: Context) {
-        val request = ModuleInstallRequest.newBuilder().addApi(GmsBarcodeScanning.getClient(context)).build()
-        ModuleInstall.getClient(context).installModules(request)
-            .addOnFailureListener { Log.w("SLOU", "code scanner module request failed", it) }
-    }
-
-    /**
-     * Google's code scanner, served by Play services: its own camera screen,
-     * so the app needs no camera permission. Null when she backs out; throws
-     * when the scanner is not available on this phone.
-     */
-    suspend fun scan(context: Context): String? = suspendCancellableCoroutine { done ->
-        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-        GmsBarcodeScanning.getClient(context, options).startScan()
-            .addOnSuccessListener { done.resume(it.rawValue) }
-            .addOnCanceledListener { done.resume(null) }
-            .addOnFailureListener {
-                val code = (it as? MlKitException)?.errorCode
-                Log.w("SLOU", "code scanner failed ($code)", it)
-                // Leaving the scanner with the Back gesture comes as a failure too
-                // (INTERNAL, "Failed to scan code"), so any other failure counts as
-                // her backing out: the paste field stays right there.
-                if (code == MlKitException.UNAVAILABLE) done.resumeWith(Result.failure(NotReady())) else done.resume(null)
-            }
     }
 }
 

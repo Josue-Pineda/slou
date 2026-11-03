@@ -130,7 +130,6 @@ data class Profile(
     @Serializable data class Booking(val id: String, val date: String, val time: String, val bed: Int? = null, val status: String)
 }
 
-@Serializable data class Recovery(val url: String, val expiresAt: String)
 
 @Serializable
 data class Agenda(val from: String, val to: String, val beds: Int, val today: String, val classes: List<Klass>) {

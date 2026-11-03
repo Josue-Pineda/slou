@@ -6,7 +6,6 @@ import mx.com.sloustudio.app.data.ApiError
 import mx.com.sloustudio.app.data.LoyaltyCard
 import mx.com.sloustudio.app.data.Member
 import mx.com.sloustudio.app.data.Profile
-import mx.com.sloustudio.app.data.Recovery
 import mx.com.sloustudio.app.ui.staff.ClientEditBody
 import mx.com.sloustudio.app.ui.staff.ClientState
 import org.junit.Assert.*
@@ -47,21 +46,9 @@ class ClientTest {
         assertNull(state.editError)
     }
 
-    @Test fun recoveryUsesPublicIdAndCanBeDismissed() = runBlocking {
-        var requested: String? = null
-        val recovery = Recovery("http://localhost/recuperar#one-time", "2026-10-30T18:00:00Z")
-        val state = ClientState(member, makeRecovery = { requested = it; recovery })
-        state.recover()
-        assertEquals("public-id", requested)
-        assertEquals(recovery, state.recovery)
-        assertFalse(state.recovering)
-        state.dismissRecovery()
-        assertNull(state.recovery)
-    }
-
-    @Test fun loadAndRecoveryFailuresAreVisibleAndRetryable() = runBlocking {
+    @Test fun loadFailuresAreVisibleAndRetryable() = runBlocking {
         var fail = true
-        val state = ClientState(member, fetch = { if (fail) throw ApiError(0, "offline"); profile }, makeRecovery = { throw ApiError(0, "offline") })
+        val state = ClientState(member, fetch = { if (fail) throw ApiError(0, "offline"); profile })
         state.load()
         assertNull(state.profile)
         assertNotNull(state.error)
@@ -69,10 +56,6 @@ class ClientTest {
         fail = false; state.load()
         assertEquals(profile, state.profile)
         assertNull(state.error)
-        state.recover()
-        assertNotNull(state.error)
-        assertNull(state.recovery)
-        assertFalse(state.recovering)
     }
 
     @Test fun savedEditStaysSuccessfulIfProfileReloadFails() = runBlocking {

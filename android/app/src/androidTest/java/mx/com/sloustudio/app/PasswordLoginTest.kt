@@ -12,6 +12,22 @@ import org.junit.Test
 class PasswordLoginTest {
     @get:Rule val compose = createEmptyComposeRule()
 
+    @Test fun welcomeUsesEmailAndPasswordReset() {
+        check(BuildConfig.API_BASE.startsWith("http://localhost:")) { "Local fixtures only" }
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val intent = Intent(context, MainActivity::class.java).putExtra("SLOU_CLEAR_SESSION", "1")
+        ActivityScenario.launch<MainActivity>(intent).use {
+            compose.waitUntil(15_000) { compose.onAllNodesWithText("Crear mi cuenta").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Tengo el código de recepción").assertDoesNotExist()
+            compose.onNodeWithText("Entrar", useUnmergedTree = true).performClick()
+            compose.waitUntil(15_000) { compose.onAllNodesWithText("Usar correo y contraseña").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Usar correo y contraseña").performScrollTo().performClick()
+            compose.onNodeWithText("Crear o recuperar contraseña").performScrollTo().performClick()
+            compose.onNodeWithText("Confirma tu correo con un código para crear o recuperar tu contraseña. Se cerrarán las otras sesiones.").assertExists()
+            compose.onNodeWithText("Enviarme un código").assertExists()
+        }
+    }
+
     @Test fun normalCustomerPasswordAndPersistentSession() {
         check(BuildConfig.API_BASE.startsWith("http://localhost:")) { "Local fixtures only" }
         val args = InstrumentationRegistry.getArguments()

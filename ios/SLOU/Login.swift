@@ -93,7 +93,7 @@ struct EntrarView: View {
                 }
                 #endif
                 if !codes && doors?.apple != true && config?.googleIosClientId == nil && config?.devLogin != true {
-                    Section { Text("Todavía no hay forma de entrar desde la app. Pide en recepción tu código para entrar.").foregroundStyle(Color.bodyText) }
+                    Section { Text("El acceso no está disponible por ahora. Intenta más tarde.").foregroundStyle(Color.bodyText) }
                 }
             }
             if let error { Section { Text(error).foregroundStyle(Color.danger) } }

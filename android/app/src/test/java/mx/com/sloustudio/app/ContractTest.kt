@@ -70,7 +70,6 @@ class ContractTest {
         assertFalse("the fixture books one person in this class", decode<Roster>("roster").bookings.isEmpty())
         assertFalse(decode<MemberList>("search").members.isEmpty())
         decode<Profile>("profile")
-        decode<Recovery>("recovery")
     }
 
     @Test fun agenda() {

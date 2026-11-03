@@ -8,26 +8,22 @@ import mx.com.sloustudio.app.data.Api
 import mx.com.sloustudio.app.data.ApiError
 import mx.com.sloustudio.app.data.Member
 import mx.com.sloustudio.app.data.Profile
-import mx.com.sloustudio.app.data.Recovery
 
 @Serializable
 data class ClientEditBody(val firstName: String, val lastName: String, val phone: String, val email: String, val marketingOptIn: Boolean)
 
-// Profiles and edits use the internal id; sales and recovery use the public id.
+// Profiles and edits use the internal id; sales use the public id.
 class ClientState(
     initial: Member,
     private val fetch: suspend (String) -> Profile = { Api.get<Profile>("/staff/customers/$it/profile") },
     private val patch: suspend (String, ClientEditBody) -> Unit = { id, body -> Api.patch("/staff/customers/$id", body) },
-    private val makeRecovery: suspend (String) -> Recovery = { Api.postFor<Recovery, Map<String, String>>("/staff/recovery", mapOf("publicId" to it)) },
 ) {
     var member by mutableStateOf(initial); private set
     var profile by mutableStateOf<Profile?>(null); private set
     var loading by mutableStateOf(false); private set
     var saving by mutableStateOf(false); private set
-    var recovering by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     var editError by mutableStateOf<String?>(null); private set
-    var recovery by mutableStateOf<Recovery?>(null); private set
 
     suspend fun load() {
         if (loading) return
@@ -59,13 +55,4 @@ class ClientState(
         finally { saving = false }
     }
 
-    suspend fun recover() {
-        if (recovering) return
-        recovering = true; error = null
-        try { recovery = makeRecovery(member.publicId) }
-        catch (e: ApiError) { error = e.message }
-        finally { recovering = false }
-    }
-
-    fun dismissRecovery() { recovery = null }
 }

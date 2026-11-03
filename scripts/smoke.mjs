@@ -656,13 +656,13 @@ check("cost per student splits Estudio and Koltin", kSum?.groups?.some((g) => g.
 const staffRow = (await staff("GET", `/staff/customers?q=ana-${run}`)).body?.customers?.[0];
 check("reception's list carries the card id and free smoothies, for the 'Canjear' link", staffRow?.publicId === anaUser.publicId && typeof staffRow.rewardsAvailable === "number", staffRow);
 
-// ---------- recovery & account ----------
-const rec = await staff("POST", "/staff/recovery", { publicId: anaUser.publicId });
-const token = rec.body?.url?.split("#")[1];
-const used = await newPhone("POST", "/recover", { token });
-check("recovery opens the card on a new phone", used.status === 200 && used.body?.user?.id === anaUser.id, used);
-check("old phone session is closed", (await ana("GET", "/me")).status === 401);
-check("recovery code works only once", (await thief("POST", "/recover", { token })).status === 410);
+// Reception-issued login codes are retired, including for older app installs.
+check("reception cannot issue retired login codes", (await staff("POST", "/staff/recovery", { publicId: anaUser.publicId })).status === 404);
+check("retired login codes cannot authenticate", (await anon("POST", "/recover", { token: "retired" })).status === 404);
+const signInCode = await newPhone("POST", "/auth/code/send", { channel: "email", to: anaUser.email });
+const signedInAgain = await newPhone("POST", "/auth/code/verify", { channel: "email", to: anaUser.email, code: signInCode.body?.devCode });
+check("a new phone signs into the existing customer by verified email", signedInAgain.status === 200 && signedInAgain.body?.user?.id === anaUser.id, signedInAgain);
+check("email sign-in keeps the other phone session", (await ana("GET", "/me")).status === 200);
 
 // ---------- WhatsApp follow-ups from Fitune (First Time) ----------
 const fu_fd = (n) => new Date(Date.now() - 6 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10); // studio day, n days ago

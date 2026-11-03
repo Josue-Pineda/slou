@@ -24,8 +24,8 @@ package balance, automatic capacity, history ownership and monthly attendance.
 
 
 Without a session the app offers **Entrar** (below), **Crear mi cuenta**
-(`/register`, the form), and **Tengo el código de recepción**: the recovery QR
-from reception, scanned with VisionKit or pasted (`/recover`).
+(`/register`, the form). Email codes are the primary sign-in method; password
+sign-in is optional, with password creation/reset through a verified email code.
 
 ## Entrar (clients and staff)
 
@@ -62,7 +62,7 @@ xcrun simctl spawn booted notifyutil -p com.apple.BiometricKit_Sim.pearl.match  
 Launch-environment hooks, read once per launch, against a local server with dev login:
 `SLOU_DEV_LOGIN=<staff email>`, `SLOU_CODE_LOGIN=<client email>` (email code),
 `SLOU_CLEAR_SESSION=1`, `SLOU_TAB=nomina|agenda|…`, `SLOU_PAYROLL=mes`,
-`SLOU_SHEET=entrar|register|recover`, `SLOU_FACEID=enroll|login`.
+`SLOU_SHEET=entrar|register`, `SLOU_FACEID=enroll|login`.
 
 ```bash
 SIMCTL_CHILD_SLOU_DEV_LOGIN=admin@slou.test SIMCTL_CHILD_SLOU_TAB=nomina xcrun simctl launch booted mx.com.sloustudio.app
@@ -100,13 +100,11 @@ xcrun simctl push booted mx.com.sloustudio.app payload.json   # {"aps":{"alert":
 The same app turns into the counter app when the signed-in account is staff or
 admin (`/me` role): **Agenda** (classes by day, places by platform, check-in,
 record the class), **Venta** (products by section, free smoothie, card or cash;
-same `saleId` retry rule as the web), **Clientas** (search, profile, one-time
-recovery QR), and for admins **Resumen** (`/staff/home`) and **Nómina**: the
+same `saleId` retry rule as the web), **Clientas** (search, profile and contact editing), and for admins **Resumen** (`/staff/home`) and **Nómina**: the
 week board teachers are paid from (`/admin/finance/payroll`: each day, why each
 class pays what it pays, pay the week or another amount, undo, void) and the
 month per teacher (`/admin/finance/teachers`). Finance, catalog and imports stay
-on the web, linked from the account menu. (The QR scanner tab is gone; the
-scanner remains for the reception recovery code.)
+on the web, linked from the account menu.
 
 Google in the app is OAuth + PKCE in the system sheet (no SDK). It needs the
 app's own client: Google Cloud → Credentials → OAuth client ID → **iOS**, bundle

@@ -124,7 +124,6 @@ struct Profile: Decodable {
     let marketingOptIn: Int?
 }
 
-struct Recovery: Decodable { let url: String; let expiresAt: String }
 
 enum Money {
     /// "$1,250" — centavos only when there are any ("$22,480.80").
