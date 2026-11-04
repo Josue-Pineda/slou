@@ -11,6 +11,13 @@ final class ContractTests: XCTestCase {
         catch { XCTFail("\(name).json does not decode as \(T.self): \(error)", file: file, line: line); throw error }
     }
 
+    func testClassCatalogs() throws {
+        let data = try decode("class-catalogs", as: ClassCatalogData.self)
+        XCTAssertTrue(data.types.contains { $0.id == "class-default" })
+        XCTAssertTrue(data.groups.contains { $0.id == "studio" })
+        XCTAssertFalse(data.today.isEmpty)
+    }
+
     func testConfig() throws {
         let login = try decode("config", as: LoginConfig.self)
         XCTAssertNotNil(login.login, "/config must say which sign-in options are on")

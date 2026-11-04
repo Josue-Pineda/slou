@@ -1,3 +1,4 @@
+import { ClassAssignmentFields, type ClassCatalog } from "./ClassCatalogs";
 import { useEffect, useMemo, useState } from "react";
 import { Settings2, Trash2 } from "lucide-react";
 import { api, ApiError, errorText, studioBeds } from "./api";
@@ -10,7 +11,7 @@ import { clock } from "./time";
 // hour to add a class, or drop a class on the bin. On the iPad the same works by
 // tapping: tap a class or a teacher, then tap where it goes.
 
-interface Slot { id: string; teacherId: string; teacher: string; weekday: number; time: string; sourceId: string | null; client: string | null; startsOn: string | null; endsOn: string | null; className?: string | null; platformCaps?: string | null }
+interface Slot { id: string; teacherId: string; teacher: string; weekday: number; time: string; sourceId: string | null; client: string | null; startsOn: string | null; endsOn: string | null; classTypeId: string; className?: string | null; platformCaps?: string | null }
 interface Client { id: string; name: string }
 interface TeacherLite { id: string; name: string }
 type Picked = { kind: "slot"; id: string } | { kind: "teacher"; id: string } | null;
@@ -26,14 +27,14 @@ const liveOn = (s: Slot, d: string) => (!s.startsOn || s.startsOn <= d) && (!s.e
 
 export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
   const toast = useToast();
-  const [data, setData] = useState<{ slots: Slot[]; clients: Client[] } | null>(null);
+  const [data, setData] = useState<{ slots: Slot[]; clients: Client[]; catalogs: ClassCatalog } | null>(null);
   const [from, setFrom] = useState(today());
   const [picked, setPicked] = useState<Picked>(null);
   const [over, setOver] = useState<string | null>(null);
   const [editing, setEditing] = useState<Slot | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = () => api<{ slots: Slot[]; clients: Client[] }>("/admin/finance/schedule").then(setData).catch((e) => toast(errorText(e), "error"));
+  const load = () => api<{ slots: Slot[]; clients: Client[]; catalogs: ClassCatalog }>("/admin/finance/schedule").then(setData).catch((e) => toast(errorText(e), "error"));
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const color = useMemo(() => new Map(teachers.map((t, i) => [t.id, COLORS[i % COLORS.length]])), [teachers]);
@@ -83,12 +84,6 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
       return run(() => api(`/admin/finance/schedule/${occupant.id}/move`, { method: "POST", body: { teacherId: what.id, from } }), `${DAYS[target.day - 1]} ${ampm(target.time)} ahora la da ${nameOf(what.id)}${when}`);
     }
     return run(() => api("/admin/finance/schedule", { method: "POST", body: { teacherId: what.id, weekdays: [target.day], times: [target.time], startsOn: later ? from : null } }), `Clase de ${nameOf(what.id)} agregada: ${DAYS[target.day - 1]} ${ampm(target.time)}${when}`);
-  };
-
-  const cycleClient = (s: Slot) => {
-    const order = [null, ...(data?.clients ?? []).map((c) => c.id)];
-    const next = order[(order.indexOf(s.sourceId) + 1) % order.length];
-    run(() => api(`/admin/finance/schedule/${s.id}`, { method: "PATCH", body: { sourceId: next } }), next ? `Ahora es clase de ${data?.clients.find((c) => c.id === next)?.name}` : "Ahora es clase del estudio");
   };
 
   const dragProps = (what: NonNullable<Picked>) => ({
@@ -148,7 +143,7 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
                             <span className="board-slot-top"><strong>{s.teacher}</strong>
                               <button type="button" className="board-gear" aria-label={`Nombre y lugares de la clase de ${s.teacher}`} onClick={(e) => { e.stopPropagation(); setEditing(s); }}><Settings2 aria-hidden /></button></span>
                             {s.className ? <span className="small">{s.className}</span> : null}
-                            {data.clients.length ? <button type="button" className={s.client ? "client-tag on" : "client-tag"} title="Cambiar grupo" onClick={(e) => { e.stopPropagation(); cycleClient(s); }}>{s.client ?? "Estudio"}</button> : null}
+                            <span className="client-tag">{s.client ?? data.catalogs.groups.find((g) => g.id === "studio")?.name}</span>
                             {s.startsOn && s.startsOn > today() ? <span className="small">desde {short(s.startsOn)}</span> : null}
                             {s.endsOn ? <span className="small">hasta {short(s.endsOn)}</span> : null}
                           </div>
@@ -162,7 +157,7 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
           </table>
         </div>
       )}
-      {editing ? <SlotSettings slot={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} /> : null}
+      {editing ? <SlotSettings catalog={data!.catalogs} slot={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} /> : null}
       {picked ? <p className="board-picked">{picked.kind === "slot" ? "Clase seleccionada: toca otra hora para moverla o «Quitar» para borrarla." : `${nameOf(picked.id)} seleccionada: toca una clase para dársela o una hora vacía para agregarle clase.`} <button className="link" onClick={() => setPicked(null)}>Cancelar</button></p> : null}
     </section>
   );
@@ -184,28 +179,30 @@ export default function SchedulePage({ user, onLogout }: { user: User; onLogout:
 
 // The settings button on a class: the name clients see, and how many beds each platform may take.
 const PLATFORMS = [["fitpass", "Fitpass"], ["totalpass", "TotalPass"], ["wellhub", "Wellhub"]] as const;
-function SlotSettings({ slot, onClose, onSaved }: { slot: Slot; onClose: () => void; onSaved: () => void }) {
+function SlotSettings({ slot, catalog, onClose, onSaved }: { slot: Slot; catalog: ClassCatalog; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const caps = (() => { try { return JSON.parse(slot.platformCaps ?? "{}") as Record<string, number>; } catch { return {}; } })();
-  const [name, setName] = useState(slot.className ?? "");
+  const [typeId, setTypeId] = useState(slot.classTypeId);
+  const [sourceId, setSourceId] = useState(slot.sourceId ?? "");
+  const [busy, setBusy] = useState(false);
   const [f, setF] = useState<Record<string, string>>(Object.fromEntries(PLATFORMS.map(([k]) => [k, caps[k] != null ? String(caps[k]) : ""])));
   const save = async (e: React.FormEvent) => {
-    e.preventDefault();
+    e.preventDefault(); if (busy) return; setBusy(true);
     try {
-      await api(`/admin/classes/slot/${slot.id}`, { method: "PATCH", body: { className: name, platformCaps: Object.fromEntries(PLATFORMS.map(([k]) => [k, f[k] === "" ? null : Number(f[k])])) } });
+      await api(`/admin/classes/slot/${slot.id}`, { method: "PATCH", body: { classTypeId: typeId, sourceId: sourceId || null, platformCaps: Object.fromEntries(PLATFORMS.map(([k]) => [k, f[k] === "" ? null : Number(f[k])])) } });
       toast("Clase actualizada");
       onSaved();
-    } catch (err) { toast(errorText(err), "error"); }
+    } catch (err) { toast(errorText(err), "error"); } finally { setBusy(false); }
   };
   return (
     <Modal title={`${DAYS[slot.weekday - 1]} ${ampm(slot.time)} · ${slot.teacher}`} onClose={onClose}>
       <form className="product-form" onSubmit={save}>
-        <label><span className="tag">Nombre de la clase</span><input value={name} placeholder="Ej. Form, Morning Pulse" maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
+        <ClassAssignmentFields catalog={catalog} typeId={typeId} sourceId={sourceId} onType={setTypeId} onGroup={setSourceId} currentType={slot.classTypeId} currentSource={slot.sourceId ?? undefined} />
         <p className="tag">Lugares por plataforma <span className="muted">(vacío = sin tope, solo los {studioBeds} lugares)</span></p>
         <div className="form-row">
           {PLATFORMS.map(([k, label]) => <label key={k}><span className="tag">{label}</span><input type="number" min={0} max={studioBeds} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>)}
         </div>
-        <button type="submit" className="primary">Guardar</button>
+        <button type="submit" className="primary" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</button>
       </form>
     </Modal>
   );

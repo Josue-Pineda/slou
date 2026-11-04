@@ -52,6 +52,7 @@ const sent = save("code-sent", await coder("POST", "/auth/code/send", { channel:
 save("sign-in", await coder("POST", "/auth/code/verify", { channel: "email", to: email, code: sent.devCode }));
 
 // Staff side.
+save("class-catalogs", await admin("GET", "/staff/classes/catalogs"));
 save("staff-home", await admin("GET", "/staff/home"));
 save("products", await admin("GET", "/staff/products"));
 save("classes-day", await admin("GET", `/staff/classes/day?date=${next.date}`));

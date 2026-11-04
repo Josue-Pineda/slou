@@ -41,6 +41,8 @@ struct AttendanceView: View {
                 }
                 ForEach(day.slots) { slot in
                     Section {
+                        if let name = slot.className { Text(name).font(.subheadline).foregroundStyle(Color.muted) }
+                        if let client = slot.client { Text(client).font(.caption).foregroundStyle(Color.muted) }
                         if let id = slot.classId {
                             Label(slot.cancelled == 1 ? "Cancelada antes de la clase" : "\(Plural.people(slot.people ?? 0))", systemImage: slot.cancelled == 1 ? "xmark.circle" : "checkmark.circle.fill")
                                 .foregroundStyle(slot.cancelled == 1 ? Color.muted : Color.ok)

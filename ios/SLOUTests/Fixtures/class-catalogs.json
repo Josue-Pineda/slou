@@ -1,0 +1,36 @@
+{
+  "today": "2026-11-04",
+  "types": [
+    {
+      "id": "1aefd542-ccc7-4344-a39a-a2dbcd680022",
+      "name": "Form",
+      "active": 1
+    },
+    {
+      "id": "class-default",
+      "name": "Pilates",
+      "active": 1
+    }
+  ],
+  "groups": [
+    {
+      "id": "studio",
+      "name": "Estudio",
+      "active": 1,
+      "classRateCents": null
+    },
+    {
+      "id": "src-koltin",
+      "name": "Koltin",
+      "active": 1,
+      "classRateCents": 150000
+    }
+  ],
+  "rates": [
+    {
+      "sourceId": "src-koltin",
+      "startsOn": "0000-01-01",
+      "rateCents": 150000
+    }
+  ]
+}

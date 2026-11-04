@@ -32,6 +32,7 @@ struct AdminManagementView: View {
         List {
             if let error { Section { Text(error).foregroundStyle(Color.danger); Button("Reintentar") { Task { await load() } } } }
             if !loaded { ProgressView() }
+            Section { NavigationLink("Clases y convenios") { ClassCatalogManagement() } }
             Section("Maestras") {
                 NavigationLink("Agregar maestra") { AdminTeacherForm(teacher: nil, defaultTiers: defaultTiers, today: today, onSaved: load) }
                 ForEach(teachers.filter { matches($0.name) }) { t in

@@ -98,7 +98,7 @@ export async function sendReminders(env: Env) {
 // Public preview keeps its 3-hour window; cron targets a specific booking in the configured window.
 async function reminderFor(env: Env, userId: string, bookingId?: string) {
   const b = await env.DB.prepare(
-    `SELECT b.id, b.class_date AS date, b.class_time AS time, COALESCE(s.class_name, p.class_name, 'Pilates') AS name
+    `SELECT b.id, b.class_date AS date, b.class_time AS time, COALESCE(s.class_name, p.class_name, (SELECT name FROM class_types WHERE id = 'class-default')) AS name
      FROM bookings b LEFT JOIN class_schedule s ON s.id = b.schedule_id LEFT JOIN class_day_plan p ON p.id = b.day_plan_id
      WHERE b.user_id = ? AND (? IS NULL OR b.id = ?) AND b.status = 'booked' AND (b.class_date || ' ' || b.class_time) > ? AND (b.class_date || ' ' || b.class_time) <= ?
      ORDER BY b.class_date, b.class_time LIMIT 1`,

@@ -1,3 +1,4 @@
+import { resolveClassType, validClassGroup } from "./class-catalogs";
 import type { Context, Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { requireRole } from "./auth";
@@ -61,7 +62,7 @@ export async function classesBetween(env: Env, from: string, to: string): Promis
   for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
   const res = await db.batch(dates.flatMap((d) => [
     db.prepare(
-      `SELECT ?1 AS date, s.class_time AS time, COALESCE(s.class_name, 'Pilates') AS name, COALESCE(ot.name, t.name) AS teacher, COALESCE(o.teacher_id, s.teacher_id) AS teacherId,
+      `SELECT ?1 AS date, s.class_time AS time, COALESCE(s.class_name, (SELECT name FROM class_types WHERE id = 'class-default')) AS name, COALESCE(ot.name, t.name) AS teacher, COALESCE(o.teacher_id, s.teacher_id) AS teacherId,
               s.id AS scheduleId, NULL AS planId, s.platform_caps AS caps, src.name AS client
        FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id AND t.active = 1
        LEFT JOIN class_day_plan o ON o.schedule_id = s.id AND o.class_date = ?1 AND o.kind = 'override' AND o.voided_at IS NULL
@@ -71,7 +72,7 @@ export async function classesBetween(env: Env, from: string, to: string): Promis
          AND NOT EXISTS (SELECT 1 FROM teacher_classes k WHERE k.schedule_id = s.id AND k.class_date = ?1 AND k.voided_at IS NULL AND k.cancelled = 1)`,
     ).bind(d, weekdayOf(d)),
     db.prepare(
-      `SELECT p.class_date AS date, p.class_time AS time, COALESCE(p.class_name, 'Pilates') AS name, t.name AS teacher, t.id AS teacherId,
+      `SELECT p.class_date AS date, p.class_time AS time, COALESCE(p.class_name, (SELECT name FROM class_types WHERE id = 'class-default')) AS name, t.name AS teacher, t.id AS teacherId,
               NULL AS scheduleId, p.id AS planId, NULL AS caps, src.name AS client
        FROM class_day_plan p JOIN teachers t ON t.id = p.teacher_id
        LEFT JOIN income_sources src ON src.id = p.source_id
@@ -295,7 +296,7 @@ export async function setStatus(c: Ctx, b: BookingRow, status: "attended" | "no_
     .bind(status, status, status, c.get("user").id, now(), b.id)];
   if (status === "attended" || status === "no_show") {
     const k = await classAt(c.env, b.class_date, b.class_time);
-    stmts.push(mirror(c.env, b, status, k?.name ?? "Pilates"));
+    stmts.push(mirror(c.env, b, status, k?.name ?? (await c.env.DB.prepare("SELECT name FROM class_types WHERE id = 'class-default'").first<{ name: string }>())!.name));
   } else {
     // A visit mirrored earlier (checked in by mistake, then cancelled) goes away.
     stmts.push(db.prepare("DELETE FROM client_visits WHERE source = 'slou' AND external_id = ?").bind(b.id));
@@ -495,8 +496,13 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
 
   // A class's public name and its spots per platform.
   app.patch("/admin/classes/slot/:id", requireRole("admin"), async (c) => {
-    const b = await c.req.json<{ className?: string | null; platformCaps?: Partial<Record<Via, number | null>> | null }>();
-    const name = b.className === undefined ? undefined : b.className === null || b.className.trim() === "" ? null : b.className.trim().slice(0, 40);
+    const b = await c.req.json<{ className?: string | null; classTypeId?: string; sourceId?: string | null; platformCaps?: Partial<Record<Via, number | null>> | null }>();
+    const current = await c.env.DB.prepare("SELECT class_type_id AS typeId, source_id AS sourceId FROM class_schedule WHERE id = ? AND active = 1").bind(c.req.param("id")).first<{ typeId: string; sourceId: string | null }>();
+    if (!current) return c.json({ error: "not_found" }, 404);
+    const changingType = b.classTypeId !== undefined || b.className !== undefined;
+    const type = changingType ? await resolveClassType(c.env, b.classTypeId, b.className, current.typeId) : null;
+    if (changingType && !type) return c.json({ error: "invalid_class_type" }, 400);
+    if (!await validClassGroup(c.env, b.sourceId, current.sourceId)) return c.json({ error: "source_not_found" }, 400);
     let caps: string | null | undefined;
     if (b.platformCaps !== undefined) {
       if (b.platformCaps === null) caps = null;
@@ -512,8 +518,8 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
       }
     }
     const res = await c.env.DB.prepare(
-      "UPDATE class_schedule SET class_name = CASE WHEN ?1 THEN ?2 ELSE class_name END, platform_caps = CASE WHEN ?3 THEN ?4 ELSE platform_caps END WHERE id = ?5 AND active = 1",
-    ).bind(name !== undefined ? 1 : 0, name ?? null, caps !== undefined ? 1 : 0, caps ?? null, c.req.param("id")).run();
+      "UPDATE class_schedule SET class_name = CASE WHEN ?1 THEN ?2 ELSE class_name END, platform_caps = CASE WHEN ?3 THEN ?4 ELSE platform_caps END, class_type_id = CASE WHEN ?1 THEN ?6 ELSE class_type_id END, source_id = CASE WHEN ?7 THEN ?8 ELSE source_id END WHERE id = ?5 AND active = 1",
+    ).bind(changingType ? 1 : 0, type?.name ?? null, caps !== undefined ? 1 : 0, caps ?? null, c.req.param("id"), type?.id ?? null, b.sourceId !== undefined ? 1 : 0, b.sourceId || null).run();
     return res.meta.changes ? c.json({ ok: true }) : c.json({ error: "not_found" }, 404);
   });
 }

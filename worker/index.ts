@@ -1,3 +1,4 @@
+import { registerClassCatalogRoutes } from "./class-catalogs";
 import { integrityConfigured } from "./playintegrity";
 import type { Env } from "./env";
 import { Hono, type Context } from "hono";
@@ -321,6 +322,7 @@ app.delete("/admin/staff/:email", requireRole("admin"), async (c) => {
   return c.json({ ok: true });
 });
 
+registerClassCatalogRoutes(app);
 registerLoginRoutes(app);
 registerProductRoutes(app);
 registerSaleRoutes(app);

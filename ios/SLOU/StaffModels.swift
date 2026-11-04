@@ -40,6 +40,7 @@ struct DayClasses: Decodable {
         let teacherId: String?
         let teacher: String?
         let client: String?
+        let className: String?
         let classId: String?
         let people: Int?
         let cancelled: Int?

@@ -52,6 +52,8 @@ jobs:
         run: npm run smoke
       - name: Teacher attendance pay checks
         run: npm run test:teacher-pay -- http://localhost:5173
+      - name: Class catalogs and dated convenio rates
+        run: npm run test:class-catalogs -- http://localhost:5173
       - name: Admin catalog checks
         run: npm run test:admin -- http://localhost:5173
       - name: Kiosk access and check-in checks

@@ -1,3 +1,4 @@
+import { resolveClassType, validClassGroup } from "./class-catalogs";
 import type { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
@@ -24,7 +25,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       // saved change for the day if any, else the regular teacher.
       db.prepare(
         `SELECT s.id AS slotId, NULL AS planId, s.class_time AS time, COALESCE(o.teacher_id, s.teacher_id) AS teacherId,
-                COALESCE(ot.name, t.name) AS teacher, s.teacher_id AS regularTeacherId, t.name AS regularTeacher, cs.name AS client,
+                COALESCE(ot.name, t.name) AS teacher, s.teacher_id AS regularTeacherId, t.name AS regularTeacher, cs.name AS client, s.class_name AS className,
                 k.id AS classId, k.people, k.cancelled, k.teacher_id AS taughtById, kt.name AS taughtBy
          FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id
          LEFT JOIN class_day_plan o ON o.schedule_id = s.id AND o.class_date = ?1 AND o.kind = 'override' AND o.voided_at IS NULL
@@ -39,7 +40,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       // Extra classes added for that day only: shown in the grid like any slot.
       db.prepare(
         `SELECT NULL AS slotId, p.id AS planId, p.class_time AS time, p.teacher_id AS teacherId, t.name AS teacher,
-                p.teacher_id AS regularTeacherId, t.name AS regularTeacher, cs.name AS client,
+                p.teacher_id AS regularTeacherId, t.name AS regularTeacher, cs.name AS client, p.class_name AS className,
                 k.id AS classId, k.people, k.cancelled, k.teacher_id AS taughtById, kt.name AS taughtBy
          FROM class_day_plan p JOIN teachers t ON t.id = p.teacher_id
          LEFT JOIN income_sources cs ON cs.id = p.source_id
@@ -92,14 +93,17 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
 
   // An extra class for one day: hour and teacher now, attendance when it happens.
   app.post("/staff/classes/extra", staff, async (c) => {
-    const b = await c.req.json<{ date?: string; time?: string; teacherId?: string; sourceId?: string | null }>();
+    const b = await c.req.json<{ date?: string; time?: string; teacherId?: string; sourceId?: string | null; classTypeId?: string }>();
     if (!isDate(b.date) || typeof b.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time)) return c.json({ error: "invalid_time" }, 400);
     const t = await c.env.DB.prepare("SELECT 1 FROM teachers WHERE id = ? AND active = 1").bind(b.teacherId ?? "").first();
     if (!t) return c.json({ error: "teacher_not_found" }, 404);
+    const type = await resolveClassType(c.env, b.classTypeId);
+    if (!type) return c.json({ error: "invalid_class_type" }, 400);
+    if (!await validClassGroup(c.env, b.sourceId)) return c.json({ error: "source_not_found" }, 400);
     const id = crypto.randomUUID();
     await c.env.DB.prepare(
-      "INSERT INTO class_day_plan (id, kind, class_date, class_time, teacher_id, source_id, created_by, created_at) VALUES (?, 'extra', ?, ?, ?, ?, ?, ?)",
-    ).bind(id, b.date, b.time, b.teacherId, b.sourceId ?? null, c.get("user").id, now()).run();
+      "INSERT INTO class_day_plan (id, kind, class_date, class_time, teacher_id, source_id, created_by, created_at, class_type_id) VALUES (?, 'extra', ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(id, b.date, b.time, b.teacherId, b.sourceId ?? null, c.get("user").id, now(), type.id).run();
     return c.json({ id });
   });
 

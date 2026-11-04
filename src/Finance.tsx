@@ -212,7 +212,7 @@ function Summary({ month }: { month: string }) {
         <section key={k.id} className="panel">
           <h2>Convenio {k.name} · {monthName(month, { month: "long" })}</h2>
           <div className="kpis">
-            <div className="kpi"><span className="tag">Clases dadas</span><strong>{k.classes}</strong><span className="muted">{k.people} asistencias · {money(k.rateCents)} por clase</span></div>
+            <div className="kpi"><span className="tag">Clases dadas</span><strong>{k.classes}</strong><span className="muted">{k.people} asistencias · tarifas según fecha</span></div>
             <div className="kpi"><span className="tag">Cobro</span><strong>{money(k.receivedCents || k.expectedCents)}</strong>
               <span className="muted">{k.receivedCents ? (k.receivedCents === k.expectedCents ? "registrado, cuadra con las clases" : `registrado · por clases serían ${money(k.expectedCents)}`) : "esperado, aún sin registrar"}</span></div>
             <div className="kpi"><span className="tag">Costo maestra</span><strong>{money(k.teacherCents)}</strong><span className="muted">{k.classes ? `${money(Math.round(k.teacherCents / k.classes))} por clase` : "sin clases"}</span></div>
@@ -239,7 +239,7 @@ function Summary({ month }: { month: string }) {
               </tbody>
             </table>
           </div>
-          <p className="muted hint">Las alumnas de cada grupo no se mezclan: las de Koltin solo toman sus clases.</p>
+          <p className="muted hint">Los grupos de convenio conservan sus clases exclusivas.</p>
         </section>
       ) : null}
 
@@ -679,7 +679,7 @@ function TiersForm({ tiers, onClose, onSaved }: { tiers: Tier[]; onClose: () => 
 
 // ---------------------------------------------------------------- Ingresos
 
-interface Source { id: string; name: string; kind: "platform" | "other"; visitRateCents: number | null; classRateCents: number | null; classes: number | null; active: number }
+interface Source { id: string; name: string; kind: "platform" | "other"; visitRateCents: number | null; classRateCents: number | null; expectedCents: number; classes: number | null; active: number }
 interface IncomeRow { id: string; sourceId: string; source: string; kind: string; period: string; receivedOn: string | null; amountCents: number; visits: number | null; note: string | null; voidedAt: string | null }
 
 function Income({ month }: { month: string }) {
@@ -723,7 +723,7 @@ function Income({ month }: { month: string }) {
               <span className="tag">{x.name}{x.kind === "other" ? " · otro" : ""}</span>
               <strong>{cur ? money(cur.cents) : "Sin registrar"}</strong>
               <span className="muted">
-                {x.classRateCents ? <span className="block">{x.classes ?? 0} clases × {money(x.classRateCents)} = <strong>{money((x.classes ?? 0) * x.classRateCents)}</strong> por cobrar</span> : null}
+                {x.classRateCents != null ? <span className="block">{x.classes ?? 0} clases · <strong>{money(x.expectedCents)}</strong> por cobrar</span> : null}
                 {cur?.visits ? `${cur.visits} visitas · ` : ""}
                 {before ? `mes anterior ${money(before)}` : "sin dato del mes anterior"}
                 {delta !== null ? <span className={delta < 0 ? "neg" : "pos"}> {delta > 0 ? "▲" : delta < 0 ? "▼" : ""}{Math.abs(delta)}%</span> : null}
@@ -761,7 +761,7 @@ function Income({ month }: { month: string }) {
 
 function IncomeForm({ month, sources, initial, onClose, onSaved }: { month: string; sources: Source[]; initial?: Source; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const expected = (x?: Source) => (x?.classRateCents && x.classes ? String((x.classes * x.classRateCents) / 100) : "");
+  const expected = (x?: Source) => (x?.classRateCents && x.classes ? String(x.expectedCents / 100) : "");
   const [f, setF] = useState({ sourceId: initial?.id ?? sources[0]?.id ?? "", amount: expected(initial), visits: "", receivedOn: "", note: "" });
   const source = sources.find((x) => x.id === f.sourceId);
   const setVisits = (v: string) => setF((cur) => ({ ...cur, visits: v, amount: source?.visitRateCents && v ? String((Number(v) * source.visitRateCents) / 100) : cur.amount }));

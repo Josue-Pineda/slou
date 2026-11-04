@@ -1,3 +1,5 @@
+import { ClassAssignmentFields, type ClassCatalog } from "./ClassCatalogs";
+import { useLoad } from "./Finance";
 import { useCallback, useEffect, useState } from "react";
 import { Check, X } from "lucide-react";
 import { api, errorText, type User } from "./api";
@@ -11,7 +13,7 @@ import { clock } from "./time";
 
 interface Slot {
   slotId: string | null; planId: string | null; time: string | null; teacherId: string; teacher: string; regularTeacherId: string; regularTeacher: string;
-  client?: string | null; classId: string | null; people: number | null; cancelled?: number; taughtById: string | null; taughtBy: string | null;
+  className?: string; client?: string | null; classId: string | null; people: number | null; cancelled?: number; taughtById: string | null; taughtBy: string | null;
 }
 interface Extra { classId: string; time: string | null; people: number | null; cancelled?: number; taughtById: string; taughtBy: string }
 interface Day { date: string; today: string; beds: number; slots: Slot[]; extras: Extra[]; teachers: { id: string; name: string }[] }
@@ -181,7 +183,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
             const key = keyOf(s);
             const head = (
               <div className="slot-head">
-                <span className="slot-time">{hhmm(s.time)}{s.client ? <span className="client-tag on">{s.client}</span> : null}{s.planId ? <span className="client-tag">Extra</span> : null}</span>
+                <span className="slot-time">{hhmm(s.time)}{s.className ? <span className="client-tag">{s.className}</span> : null}{s.client ? <span className="client-tag on">{s.client}</span> : null}{s.planId ? <span className="client-tag">Extra</span> : null}</span>
                 {s.classId ? <span className={s.cancelled ? "slot-check off" : "slot-check"} aria-hidden>{s.cancelled ? <X aria-hidden /> : <Check aria-hidden />}</span> : overdue(s) ? <span className="chip warn">Pendiente</span> : null}
                 {s.time && !s.cancelled ? (
                   <button className="book-chip" onClick={() => setRoster(s.time)} aria-label={`Reservas de las ${hhmm(s.time)}`}>
@@ -268,11 +270,13 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
 function ExtraModal({ date, today, beds, teachers, onClose, onSaved }: { date: string; today: string; beds: number; teachers: { id: string; name: string }[]; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [f, setF] = useState<{ teacherId: string; time: string; people: number | null }>({ teacherId: teachers[0]?.id ?? "", time: "", people: null });
+  const catalog = useLoad<ClassCatalog>("/staff/classes/catalogs");
+  const [typeId, setTypeId] = useState("class-default"), [sourceId, setSourceId] = useState("");
   const canCount = date <= today;
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const { id } = await api<{ id: string }>("/staff/classes/extra", { method: "POST", body: { date, teacherId: f.teacherId, time: f.time } });
+      const { id } = await api<{ id: string }>("/staff/classes/extra", { method: "POST", body: { date, teacherId: f.teacherId, time: f.time, classTypeId: typeId, sourceId: sourceId || null } });
       if (canCount && f.people !== null) {
         await api("/staff/classes", { method: "POST", body: { planId: id, teacherId: f.teacherId, date, people: f.people } });
         toast(`Clase extra registrada: ${f.people} ${f.people === 1 ? "persona" : "personas"}`);
@@ -300,6 +304,8 @@ function ExtraModal({ date, today, beds, teachers, onClose, onSaved }: { date: s
             <select value={f.teacherId} onChange={(e) => setF({ ...f, teacherId: e.target.value })}>{teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
           </label>
         </div>
+        {catalog.data && <ClassAssignmentFields catalog={catalog.data} typeId={typeId} sourceId={sourceId} onType={setTypeId} onGroup={setSourceId} />}
+        {catalog.error && <p role="alert">{catalog.error}</p>}
         {canCount ? (
           <div>
             <span className="tag">Personas <span className="muted">· opcional</span></span>
@@ -311,7 +317,7 @@ function ExtraModal({ date, today, beds, teachers, onClose, onSaved }: { date: s
             </div>
           </div>
         ) : null}
-        <button type="submit" className="primary">{canCount && f.people !== null ? "Registrar clase extra" : "Agregar a la cuadrícula"}</button>
+        <button type="submit" className="primary" disabled={!catalog.data}>{canCount && f.people !== null ? "Registrar clase extra" : "Agregar a la cuadrícula"}</button>
       </form>
     </Modal>
   );

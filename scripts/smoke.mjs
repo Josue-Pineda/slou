@@ -911,6 +911,7 @@ const bkSlotT = fu_fd(-2), bkWd = ((new Date(`${bkSlotT}T00:00:00Z`).getUTCDay()
 await admin("POST", "/admin/finance/schedule", { teacherId: bkTeacher.id, weekdays: [bkWd], times: ["23:00"] });
 const bkSlot = (await admin("GET", "/admin/finance/schedule")).body.slots.find((x) => x.weekday === bkWd && x.time === "23:00");
 check("reception cannot set class spots", (await staff("PATCH", `/admin/classes/slot/${bkSlot.id}`, { platformCaps: { fitpass: 1 } })).status === 403);
+await admin("POST", "/admin/classes/types", { name: "Form" });
 await admin("PATCH", `/admin/classes/slot/${bkSlot.id}`, { className: "Form", platformCaps: { fitpass: 1 } });
 await staff("POST", "/staff/bookings", { userId: bkUsers[0].id, date: bkSlotT, time: "23:00", via: "fitpass" });
 check("the platform cap is respected", (await staff("POST", "/staff/bookings", { userId: bkUsers[1].id, date: bkSlotT, time: "23:00", via: "fitpass" })).body?.error === "platform_full");
