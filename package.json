@@ -19,7 +19,8 @@
     "test:ios": "node scripts/ios-fixtures.mjs && cd ios && xcodebuild test -project SLOU.xcodeproj -scheme SLOU -sdk iphonesimulator -destination \"platform=iOS Simulator,name=iPhone 18 Pro\" -derivedDataPath /tmp/slou-build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO -quiet",
     "db:reset:local": "node scripts/local-state.mjs reset",
     "test:admin": "node scripts/admin-management-test.mjs",
-    "test:teachers": "node scripts/teacher-attendance-test.mjs"
+    "test:teachers": "node scripts/teacher-attendance-test.mjs",
+    "test:teacher-pay": "node scripts/teacher-pay-test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "5.3.0",

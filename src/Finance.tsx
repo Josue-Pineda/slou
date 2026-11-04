@@ -345,7 +345,7 @@ function Line({ label, cents, note, strong, indent }: { label: string; cents: nu
 // ---------------------------------------------------------------- Maestras
 
 type Scheme = "per_class_tiered" | "per_class_flat" | "weekly_fixed";
-export interface Teacher { id: string; name: string; scheme: Scheme; rateCents: number | null; active: number; balanceFrom: string; savedCents: number | null; savedAllCents: number | null; classes: number; people: number; earnedCents: number; paidCents: number; owedCents: number }
+export interface Teacher { id: string; name: string; scheme: Scheme; rateCents: number | null; active: number; balanceFrom: string; tiers?: Tier[] | null; tiersFrom?: string | null; savedCents: number | null; savedAllCents: number | null; classes: number; people: number; earnedCents: number; paidCents: number; owedCents: number }
 interface Tier { minPeople: number; rateCents: number }
 interface ClassRow { id: string; teacherId: string; teacher: string; date: string; time: string | null; people: number | null; cancelled?: number; payCents: number; note: string | null; voidedAt: string | null }
 interface PaymentRow { id: string; teacherId: string; teacher: string; date: string; amountCents: number; method: string; paidFrom: string; note: string | null; voidedAt: string | null }
@@ -362,7 +362,6 @@ const FORM_SCHEMES: { key: FormScheme; label: string }[] = [
   { key: "weekly_fixed", label: "Sueldo semanal" },
   { key: "unpaid", label: "Socia, sin pago" },
 ];
-const tierFor = (tiers: Tier[], people: number) => [...tiers].sort((a, b) => b.minPeople - a.minPeople).find((t) => t.minPeople <= people)?.rateCents ?? 0;
 const tierText = (tiers: Tier[]) =>
   tiers.map((t, i) => {
     const next = tiers[i + 1];
@@ -372,7 +371,7 @@ const tierText = (tiers: Tier[]) =>
 
 function Teachers({ month }: { month: string }) {
   const voidRow = useVoid();
-  const t = useLoad<{ teachers: Teacher[]; tiers: Tier[]; accounts: string[] }>(`/admin/finance/teachers?month=${month}`);
+  const t = useLoad<{ teachers: Teacher[]; tiers: Tier[]; accounts: string[]; today: string }>(`/admin/finance/teachers?month=${month}`);
   const k = useLoad<{ classes: ClassRow[] }>(`/admin/finance/classes?month=${month}`);
   const p = useLoad<{ payments: PaymentRow[] }>(`/admin/finance/payments?month=${month}`);
   const [modal, setModal] = useState<null | { kind: "teacher"; teacher?: Teacher }>(null);
@@ -463,7 +462,7 @@ function Teachers({ month }: { month: string }) {
         )}
       </section>
 
-      {modal?.kind === "teacher" ? <TeacherForm teacher={modal.teacher} tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
+      {modal?.kind === "teacher" ? <TeacherForm teacher={modal.teacher} tiers={t.data.tiers} today={t.data.today} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
     </>
   );
 }
@@ -473,7 +472,7 @@ function Teachers({ month }: { month: string }) {
 // that also uses them.
 export function TeacherTools({ onSaved }: { onSaved: () => void }) {
   const month = todayLocal().slice(0, 7);
-  const t = useLoad<{ teachers: Teacher[]; tiers: Tier[]; accounts: string[] }>(`/admin/finance/teachers?month=${month}`);
+  const t = useLoad<{ teachers: Teacher[]; tiers: Tier[]; accounts: string[]; today: string }>(`/admin/finance/teachers?month=${month}`);
   const [modal, setModal] = useState<null | "class" | "teacher" | "tiers">(null);
   const active = (t.data?.teachers ?? []).filter((x) => x.active);
   const saved = () => { t.reload(); onSaved(); };
@@ -485,7 +484,7 @@ export function TeacherTools({ onSaved }: { onSaved: () => void }) {
         <button className="ghost small" onClick={() => setModal("tiers")} disabled={!t.data}>Tarifa por asistencia</button>
       </div>
       {t.data && modal === "class" ? <ClassForm month={month} teachers={active} tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={saved} /> : null}
-      {t.data && modal === "teacher" ? <TeacherForm tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={() => { setModal(null); saved(); }} /> : null}
+      {t.data && modal === "teacher" ? <TeacherForm tiers={t.data.tiers} today={t.data.today} onClose={() => setModal(null)} onSaved={() => { setModal(null); saved(); }} /> : null}
       {t.data && modal === "tiers" ? <TiersForm tiers={t.data.tiers} onClose={() => setModal(null)} onSaved={() => { setModal(null); saved(); }} /> : null}
     </>
   );
@@ -503,7 +502,7 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
   const preview = !teacher ? null
     : f.cancelled ? 0
     : custom !== null ? custom
-    : teacher.scheme === "per_class_tiered" ? (people === null ? null : tierFor(tiers, people))
+    : teacher.scheme === "per_class_tiered" ? null
     : teacher.scheme === "per_class_flat" ? teacher.rateCents
     : null;
   // Without a head count yet (a class ahead of time, or one whose count comes later) it is
@@ -543,7 +542,7 @@ function ClassForm({ month, teachers, tiers, initial, onClose, onSaved }: { mont
         <label className="toggle"><input type="checkbox" checked={f.cancelled} onChange={(e) => setF({ ...f, cancelled: e.target.checked })} /> Se canceló antes (paga $0)</label>
         <p className="muted hint">
           {teacher ? schemeText(teacher) : ""}
-          {plan ? " · Sin personas todavía: se agenda para ese día y aparece en Clases, donde se registra cuántas llegaron." : preview !== null ? <> · Esta clase paga <strong>{money(preview)}</strong></> : teacher?.scheme === "weekly_fixed" ? " · El sueldo se suma una vez por semana, con su primera clase." : teacher?.scheme === "per_class_tiered" ? ` · ${tierText(tiers)}` : ""}
+          {plan ? " · Sin personas todavía: se agenda para ese día y aparece en Clases, donde se registra cuántas llegaron." : preview !== null ? <> · Esta clase paga <strong>{money(preview)}</strong></> : teacher?.scheme === "weekly_fixed" ? " · El sueldo se suma una vez por semana, con su primera clase." : teacher?.scheme === "per_class_tiered" ? " · El servidor calcula el pago con la tabla vigente para esa fecha." : ""}
         </p>
         <button type="submit" className="primary">{plan ? "Agendar clase" : "Guardar clase"}</button>
       </form>
@@ -580,15 +579,20 @@ function CatalogSelect({ label, noun, options, value, onChange, hint }: { label:
   );
 }
 
-export function TeacherForm({ teacher, tiers, onClose, onSaved }: { teacher?: Teacher; tiers: Tier[]; onClose: () => void; onSaved: () => void }) {
+export function TeacherForm({ teacher, tiers, today, onClose, onSaved }: { teacher?: Teacher; tiers: Tier[]; today: string; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
   const [busy, setBusy] = useState(false);
+  const [personal, setPersonal] = useState(!!teacher?.tiers);
+  const [startsOn, setStartsOn] = useState(teacher?.tiersFrom ?? today);
+  const [payTiers, setPayTiers] = useState((teacher?.tiers ?? tiers).map((t) => ({ minPeople: String(t.minPeople), amount: String(t.rateCents / 100) })));
   const [f, setF] = useState({ name: teacher?.name ?? "", scheme: (teacher ? (isUnpaid(teacher) ? "unpaid" : teacher.scheme) : "per_class_tiered") as FormScheme, rate: teacher?.rateCents ? String(teacher.rateCents / 100) : "", active: teacher ? !!teacher.active : true, balanceFrom: teacher && teacher.balanceFrom > "0000-01-01" ? teacher.balanceFrom : "" });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const scheme = f.scheme === "unpaid" ? "per_class_flat" : f.scheme;
     const rateCents = f.scheme === "unpaid" ? 0 : f.scheme === "per_class_tiered" ? null : centsOrNull(f.rate);
-    const body = { name: f.name, scheme, rateCents, active: f.active, balanceFrom: f.balanceFrom || "0000-01-01" };
+    const body = { name: f.name, scheme, rateCents, active: f.active, balanceFrom: f.balanceFrom || "0000-01-01",
+      ...(scheme === "per_class_tiered" ? { tiersFrom: startsOn, tiers: personal ? payTiers.map((t) => ({ minPeople: t.minPeople.trim() ? Number(t.minPeople) : -1, rateCents: centsOrNull(t.amount) })) : null } : {}),
+    };
     if (busy) return;
     setBusy(true);
     void act(() => (teacher ? api(`/admin/finance/teachers/${teacher.id}`, { method: "PATCH", body }) : api("/admin/finance/teachers", { method: "POST", body })), teacher ? "Cambios guardados" : "Maestra agregada", onSaved).finally(() => setBusy(false));
@@ -603,7 +607,20 @@ export function TeacherForm({ teacher, tiers, onClose, onSaved }: { teacher?: Te
           ))}
         </div>
         {f.scheme === "per_class_tiered" ? (
-          <p className="muted hint">Cada clase paga según cuántas personas llegaron: {tierText(tiers)}.</p>
+          <fieldset>
+            <legend>Tarifa por asistencia</legend>
+            <label className="toggle"><input type="checkbox" checked={personal} onChange={(e) => setPersonal(e.target.checked)} /> Tabla propia de esta maestra</label>
+            <label>Vigente desde<input type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} /></label>
+            {personal ? <>
+              <p className="muted hint">Incluye 0 asistentes. Cada rango paga el monto indicado desde ese mínimo de personas.</p>
+              {payTiers.map((t, i) => <div className="form-row" key={i}>
+                <label>Desde cuántas personas<input type="number" required min={0} max={100} step={1} value={t.minPeople} onChange={(e) => setPayTiers(payTiers.map((r, n) => n === i ? { ...r, minPeople: e.target.value } : r))} /></label>
+                <label>Pago por clase ($)<input inputMode="decimal" required value={t.amount} onChange={(e) => setPayTiers(payTiers.map((r, n) => n === i ? { ...r, amount: e.target.value } : r))} /></label>
+                <button type="button" className="ghost" onClick={() => setPayTiers(payTiers.filter((_, n) => n !== i))}>Quitar rango</button>
+              </div>)}
+              <button type="button" className="ghost" disabled={payTiers.length >= 10} onClick={() => setPayTiers([...payTiers, { minPeople: "", amount: "" }])}>Agregar rango</button>
+            </> : <p className="muted hint">Tabla general: {tierText(tiers)}.</p>}
+          </fieldset>
         ) : f.scheme === "unpaid" ? (
           <p className="muted hint">Sus clases se registran para el horario, la asistencia y las estadísticas, pero pagan $0.</p>
         ) : (

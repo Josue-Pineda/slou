@@ -6,7 +6,7 @@ import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 type Entry = { id: string; name: string; uses: number; cents: number };
 type Catalogs = { categories: Entry[]; accounts: Entry[] };
 export default function AdminManagement({ user, onLogout }: { user: User; onLogout: () => void }) {
-  const teachers = useLoad<{ teachers: Teacher[]; tiers: { minPeople: number; rateCents: number }[] }>("/admin/finance/teachers");
+  const teachers = useLoad<{ today: string; teachers: Teacher[]; tiers: { minPeople: number; rateCents: number }[] }>("/admin/finance/teachers");
   const catalogs = useLoad<Catalogs>("/admin/finance/catalogs");
   const [teacher, setTeacher] = useState<Teacher | "new" | null>(null);
   const [entry, setEntry] = useState<{ kind: keyof Catalogs; item?: Entry } | null>(null);
@@ -20,7 +20,7 @@ export default function AdminManagement({ user, onLogout }: { user: User; onLogo
     <section className="panel">
       <div className="page-head"><h2>Maestras</h2><button className="primary" disabled={!teachers.data} onClick={() => setTeacher("new")}>Agregar maestra</button></div>
       {teachers.error ? <p role="alert">{teachers.error} <button onClick={teachers.reload}>Reintentar</button></p> : !teachers.data ? <Loading /> : <>
-        <ul className="list">{teachers.data.teachers.filter((t) => t.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((t) => <li key={t.id} className="list-row"><span><strong>{t.name}</strong><br /><span className="muted">{t.active ? "Activa" : "Inactiva"} · {t.scheme === "per_class_tiered" ? "Según asistencia" : `${mxn(t.rateCents ?? 0)} ${t.scheme === "weekly_fixed" ? "por semana" : "por clase"}`}</span></span><button className="ghost" onClick={() => setTeacher(t)} aria-label={`Editar a ${t.name}`}>Editar</button></li>)}</ul>
+        <ul className="list">{teachers.data.teachers.filter((t) => t.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((t) => <li key={t.id} className="list-row"><span><strong>{t.name}</strong><br /><span className="muted">{t.active ? "Activa" : "Inactiva"} · {t.scheme === "per_class_tiered" ? `${t.tiers ? "Tabla propia" : "Tabla general"}${t.tiersFrom ? ` · desde ${t.tiersFrom}` : ""}` : `${mxn(t.rateCents ?? 0)} ${t.scheme === "weekly_fixed" ? "por semana" : "por clase"}`}</span></span><button className="ghost" onClick={() => setTeacher(t)} aria-label={`Editar a ${t.name}`}>Editar</button></li>)}</ul>
         {!teachers.data.teachers.length && <Empty title="Sin maestras">Agrega una maestra con su forma de pago.</Empty>}
       </>}
       <a href="/admin/equipo">Configurar accesos del equipo</a>
@@ -29,7 +29,7 @@ export default function AdminManagement({ user, onLogout }: { user: User; onLogo
       <div className="page-head"><h2>{kind === "categories" ? "Categorías de gastos" : "Cuentas de dinero"}</h2><button className="primary" onClick={() => setEntry({ kind })}>Agregar {kind === "categories" ? "categoría" : "cuenta"}</button></div>
       {catalogs.error ? <p role="alert">{catalogs.error} <button onClick={catalogs.reload}>Reintentar</button></p> : !catalogs.data ? <Loading /> : <ul className="list">{catalogs.data[kind].filter((x) => x.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((x) => <li className="list-row" key={x.id}><span><strong>{x.name}</strong><br /><span className="muted">{x.uses} movimientos · {mxn(x.cents)}</span></span><button className="ghost" onClick={() => setEntry({ kind, item: x })} aria-label={`Editar ${x.name}`}>Editar</button></li>)}</ul>}
     </section>)}
-    {teacher && teachers.data && <TeacherForm teacher={teacher === "new" ? undefined : teacher} tiers={teachers.data.tiers} onClose={() => setTeacher(null)} onSaved={() => { setTeacher(null); reload(); }} />}
+    {teacher && teachers.data && <TeacherForm teacher={teacher === "new" ? undefined : teacher} tiers={teachers.data.tiers} today={teachers.data.today} onClose={() => setTeacher(null)} onSaved={() => { setTeacher(null); reload(); }} />}
     {entry && <CatalogForm kind={entry.kind} item={entry.item} onClose={() => setEntry(null)} onSaved={() => { setEntry(null); reload(); }} />}
   </main>;
 }

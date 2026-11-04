@@ -128,7 +128,7 @@ struct PayrollWeekView: View {
                     }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 } footer: {
-                    if !b.tiers.isEmpty { Text("Se paga al cierre de cada semana, lunes a domingo. Tabulador: \(tierText(b.tiers))") }
+                    if !b.tiers.isEmpty { Text("Se paga al cierre de cada semana, lunes a domingo. Tabla general: \(tierText(b.tiers)). Cada maestra puede tener una tabla propia.") }
                 }
                 if let done {
                     Section {

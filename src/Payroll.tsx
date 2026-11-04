@@ -124,7 +124,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
       <div className="page-head">
         <div>
           <h1>Nómina de la semana</h1>
-          {d ? <p className="muted">Se paga al cierre de cada semana (lunes a domingo){d.tiers.length ? <> · Tabulador: {tierText(d.tiers)}</> : null}</p> : null}
+          {d ? <p className="muted">Se paga al cierre de cada semana (lunes a domingo){d.tiers.length ? <> · Tabla general: {tierText(d.tiers)} (puede variar por maestra)</> : null}</p> : null}
         </div>
         {d ? (
           <div className="day-pick">

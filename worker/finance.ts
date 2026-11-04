@@ -100,6 +100,34 @@ async function catalogEntry(c: Ctx, table: Catalog, id: unknown, name: unknown) 
 // (a new one is added to the catalog by the insert trigger).
 const ACCOUNT_NAME_SQL = (v: string) => `COALESCE((SELECT a.name FROM money_accounts a JOIN catalog_aliases x ON x.entry_id = a.id WHERE x.catalog = 'money_accounts' AND x.name = ${v}), (SELECT a.name FROM money_accounts a WHERE a.name = ${v}), ${v})`;
 
+type PayTier = { minPeople: number; rateCents: number };
+type TeacherChange = { name?: string; scheme?: string; rateCents?: number | null; active?: boolean; balanceFrom?: string; tiers?: PayTier[] | null; tiersFrom?: string };
+const validTiers = (tiers: unknown): tiers is PayTier[] => Array.isArray(tiers) && tiers.length > 0 && tiers.length <= 10
+  && tiers.every((t) => t && Number.isInteger(t.minPeople) && t.minPeople >= 0 && t.minPeople <= 100 && isCents(t.rateCents))
+  && tiers.some((t) => t.minPeople === 0) && new Set(tiers.map((t) => t.minPeople)).size === tiers.length;
+function payRuleError(b: TeacherChange) {
+  if (b.tiers === undefined) return null;
+  if (!isDate(b.tiersFrom)) return "invalid_date";
+  const date = new Date(`${b.tiersFrom}T00:00:00Z`);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== b.tiersFrom) return "invalid_date";
+  return b.tiers === null || validTiers(b.tiers) ? null : "invalid_tiers";
+}
+function payRuleStatement(c: Ctx, id: string, b: TeacherChange) {
+  return c.env.DB.prepare(`INSERT INTO teacher_pay_rules (teacher_id, starts_on, tiers_json, updated_by, updated_at)
+    VALUES (?, ?, ?, ?, ?) ON CONFLICT(teacher_id, starts_on) DO UPDATE SET tiers_json = excluded.tiers_json, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
+    .bind(id, b.tiersFrom, b.tiers === null ? null : JSON.stringify([...b.tiers!].sort((a, b) => a.minPeople - b.minPeople)), c.get("user").id, now());
+}
+// Resolve by the class date, including when an old class is entered later.
+async function attendancePay(db: D1Database, teacherId: string, date: string, people: number) {
+  const rule = await db.prepare("SELECT tiers_json FROM teacher_pay_rules WHERE teacher_id = ? AND starts_on <= ? ORDER BY starts_on DESC LIMIT 1").bind(teacherId, date).first<{ tiers_json: string | null }>();
+  if (rule?.tiers_json) {
+    const tiers = JSON.parse(rule.tiers_json) as PayTier[];
+    return tiers.filter((t) => t.minPeople <= people).sort((a, b) => b.minPeople - a.minPeople)[0]?.rateCents ?? 0;
+  }
+  const tier = await db.prepare("SELECT rate_cents FROM pay_tiers WHERE min_people <= ? ORDER BY min_people DESC LIMIT 1").bind(people).first<{ rate_cents: number }>();
+  return tier?.rate_cents ?? 0;
+}
+
 interface TeacherRow { id: string; name: string; pay_scheme: (typeof SCHEMES)[number]; rate_cents: number | null; active: number; balance_from: string }
 
 // What each teacher is owed: classes minus payments, both from her balance_from day.
@@ -127,6 +155,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const [teachers, tiers, accounts] = await db.batch([
       db.prepare(
         `SELECT t.id, t.name, t.pay_scheme AS scheme, t.rate_cents AS rateCents, t.active, t.balance_from AS balanceFrom,
+           (SELECT starts_on FROM teacher_pay_rules WHERE teacher_id = t.id ORDER BY starts_on DESC LIMIT 1) AS tiersFrom,
+           (SELECT tiers_json FROM teacher_pay_rules WHERE teacher_id = t.id ORDER BY starts_on DESC LIMIT 1) AS tiersJson,
            COALESCE(m.classes, 0) AS classes, COALESCE(m.people, 0) AS people,
            COALESCE(m.earned, 0) + (SELECT COALESCE(SUM(x.amount_cents), 0) FROM teacher_extras x
              WHERE x.teacher_id = t.id AND x.voided_at IS NULL AND substr(x.extra_date, 1, 7) = ?1) AS earnedCents,
@@ -146,11 +176,15 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       db.prepare("SELECT min_people AS minPeople, rate_cents AS rateCents FROM pay_tiers ORDER BY min_people"),
       accountsQuery(c),
     ]);
-    return c.json({ month, teachers: teachers.results, tiers: tiers.results, accounts: accountNames(accounts.results) });
+    return c.json({ month, today: localToday(c.env), teachers: teachers.results.map((row) => {
+      const { tiersJson, ...teacher } = row as Record<string, unknown>;
+      return { ...teacher, tiers: typeof tiersJson === "string" ? JSON.parse(tiersJson) : null };
+    }), tiers: tiers.results, accounts: accountNames(accounts.results) });
   });
 
   app.post("/admin/finance/teachers", admin, async (c) => {
-    const b = await c.req.json<{ name?: string; scheme?: string; rateCents?: number | null; balanceFrom?: string }>();
+    const b = await c.req.json<TeacherChange>();
+    const ruleError = payRuleError(b); if (ruleError) return bad(c, ruleError);
     const name = text(b.name, 40);
     if (b.balanceFrom !== undefined && b.balanceFrom !== "0000-01-01" && !isDate(b.balanceFrom)) return bad(c, "invalid_date");
     const scheme = SCHEMES.find((s) => s === b.scheme);
@@ -159,12 +193,16 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     // A flat rate of $0 is a partner who teaches without pay; weekly pay must be positive.
     if (scheme !== "per_class_tiered" && !isCents(b.rateCents, scheme === "per_class_flat" ? 0 : 1)) return bad(c, "invalid_rate");
     const id = crypto.randomUUID();
-    const res = await c.env.DB.prepare(
-      "INSERT INTO teachers (id, name, pay_scheme, rate_cents, balance_from, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-    )
-      .bind(id, name, scheme, scheme === "per_class_tiered" ? null : b.rateCents, b.balanceFrom ?? "0000-01-01", c.get("user").id, now())
-      .run();
-    if (!res.meta.changes) return bad(c, "teacher_exists", 409);
+    try {
+      await c.env.DB.batch([
+        c.env.DB.prepare("INSERT INTO teachers (id, name, pay_scheme, rate_cents, balance_from, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+          .bind(id, name, scheme, scheme === "per_class_tiered" ? null : b.rateCents, b.balanceFrom ?? "0000-01-01", c.get("user").id, now()),
+        ...(b.tiers !== undefined ? [payRuleStatement(c, id, b)] : []),
+      ]);
+    } catch (e) {
+      if (/UNIQUE/i.test(String(e))) return bad(c, "teacher_exists", 409);
+      throw e;
+    }
     return c.json({ id });
   });
 
@@ -172,7 +210,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   app.patch("/admin/finance/teachers/:id", admin, async (c) => {
     const cur = await c.env.DB.prepare("SELECT * FROM teachers WHERE id = ?").bind(c.req.param("id")).first<TeacherRow>();
     if (!cur) return bad(c, "teacher_not_found", 404);
-    const b = await c.req.json<{ name?: string; scheme?: string; rateCents?: number | null; active?: boolean; balanceFrom?: string }>();
+    const b = await c.req.json<TeacherChange>();
+    const ruleError = payRuleError(b); if (ruleError) return bad(c, ruleError);
     if (b.balanceFrom !== undefined && b.balanceFrom !== "0000-01-01" && !isDate(b.balanceFrom)) return bad(c, "invalid_date");
     const name = b.name === undefined ? cur.name : text(b.name, 40);
     const scheme = b.scheme === undefined ? cur.pay_scheme : SCHEMES.find((s) => s === b.scheme);
@@ -181,9 +220,11 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const rate = scheme === "per_class_tiered" ? null : b.rateCents === undefined ? cur.rate_cents : b.rateCents;
     if (scheme !== "per_class_tiered" && !isCents(rate, scheme === "per_class_flat" ? 0 : 1)) return bad(c, "invalid_rate");
     try {
-      await c.env.DB.prepare("UPDATE teachers SET name = ?, pay_scheme = ?, rate_cents = ?, active = ?, balance_from = ? WHERE id = ?")
-        .bind(name, scheme, rate, b.active === undefined ? cur.active : b.active ? 1 : 0, b.balanceFrom ?? cur.balance_from, cur.id)
-        .run();
+      await c.env.DB.batch([
+        c.env.DB.prepare("UPDATE teachers SET name = ?, pay_scheme = ?, rate_cents = ?, active = ?, balance_from = ? WHERE id = ?")
+          .bind(name, scheme, rate, b.active === undefined ? cur.active : b.active ? 1 : 0, b.balanceFrom ?? cur.balance_from, cur.id),
+        ...(b.tiers !== undefined ? [payRuleStatement(c, cur.id, b)] : []),
+      ]);
     } catch (e) {
       if (/UNIQUE/i.test(String(e))) return bad(c, "teacher_exists", 409);
       throw e;
@@ -256,16 +297,15 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const b = await c.req.json<{ payCents?: number | null; note?: string }>();
     const db = c.env.DB;
     const k = await db.prepare(
-      `SELECT k.people, k.cancelled, t.pay_scheme AS scheme, t.rate_cents AS rateCents FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
+      `SELECT k.teacher_id AS teacherId, k.class_date AS date, k.people, k.cancelled, t.pay_scheme AS scheme, t.rate_cents AS rateCents FROM teacher_classes k JOIN teachers t ON t.id = k.teacher_id
        WHERE k.id = ? AND k.voided_at IS NULL`,
-    ).bind(c.req.param("id")).first<{ people: number | null; cancelled: number; scheme: string; rateCents: number | null }>();
+    ).bind(c.req.param("id")).first<{ teacherId: string; date: string; people: number | null; cancelled: number; scheme: string; rateCents: number | null }>();
     if (!k) return bad(c, "not_found", 404);
     if (k.cancelled) return bad(c, "class_cancelled", 409);
     let pay: number;
     if (b.payCents == null) {
       if (k.scheme === "weekly_fixed") return bad(c, "invalid_amount");
-      const tier = await db.prepare("SELECT rate_cents FROM pay_tiers WHERE min_people <= ? ORDER BY min_people DESC LIMIT 1").bind(k.people ?? 0).first<{ rate_cents: number }>();
-      pay = k.scheme === "per_class_flat" ? k.rateCents ?? 0 : tier?.rate_cents ?? 0;
+      pay = k.scheme === "per_class_flat" ? k.rateCents ?? 0 : await attendancePay(db, k.teacherId, k.date, k.people ?? 0);
     } else if (isCents(b.payCents)) {
       pay = b.payCents;
     } else {
@@ -1074,8 +1114,7 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
     pay = b.payCents!;
   } else if (teacher.pay_scheme === "per_class_tiered") {
     if (people === null) return { error: "people_required", status: 400 };
-    const tier = await db.prepare("SELECT rate_cents FROM pay_tiers WHERE min_people <= ? ORDER BY min_people DESC LIMIT 1").bind(people).first<{ rate_cents: number }>();
-    pay = tier?.rate_cents ?? 0;
+    pay = await attendancePay(db, teacher.id, b.date, people);
   } else if (teacher.pay_scheme === "per_class_flat") {
     pay = teacher.rate_cents ?? 0;
   } else {
