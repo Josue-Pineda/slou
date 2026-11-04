@@ -9,7 +9,7 @@ struct AgendaView: View {
     @State private var day: String?
     @State private var error: String?
 
-    private var days: [String] { Array(Set(agenda?.classes.map(\.date) ?? [])).sorted() }
+    private var days: [String] { guard let a = agenda else { return [] }; return (0..<7).map { PayDate.shift(a.from, days: $0) } }
     private var shownDay: String? { day ?? agenda.map { a in a.classes.contains { $0.date == a.today } ? a.today : (days.first ?? a.from) } }
     private var classes: [Agenda.Klass] { agenda?.classes.filter { $0.date == shownDay } ?? [] }
 
@@ -17,6 +17,13 @@ struct AgendaView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text(agenda.map { Fmt.monthYear($0.from).firstUpper } ?? "Agenda").font(.headline)
+                        Spacer()
+                        Button { shiftWeek(-7) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("Semana anterior")
+                        Button { weekStart = nil; day = nil } label: { Text("Hoy").font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44) }
+                        Button { shiftWeek(7) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel("Semana siguiente")
+                    }
                     weekStrip
                     if let d = shownDay {
                         HStack {
@@ -51,7 +58,6 @@ struct AgendaView: View {
 
     private var weekStrip: some View {
         HStack(spacing: 6) {
-            Button { shiftWeek(-7) } label: { Image(systemName: "chevron.left").frame(width: 28, height: 56) }
             ForEach(days, id: \.self) { d in
                 let on = d == shownDay
                 let count = agenda?.classes.filter { $0.date == d }.reduce(0) { $0 + $1.inBeds.count } ?? 0
@@ -66,7 +72,6 @@ struct AgendaView: View {
                     .background(on ? Color.ink : d == agenda?.today ? Color.passMid : Color.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
-            Button { shiftWeek(7) } label: { Image(systemName: "chevron.right").frame(width: 28, height: 56) }
         }
         .buttonStyle(.plain)
         .foregroundStyle(Color.ink)
@@ -129,7 +134,7 @@ struct ClassCard: View {
             if k.waitlist > 0 { Label("\(k.waitlist) en lista de espera", systemImage: "hourglass").font(.caption).foregroundStyle(Color.muted) }
         }
         .padding(14)
-        .background(Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .opacity(k.started && k.date < Agenda.todayGuess ? 0.75 : 1)
     }
 }

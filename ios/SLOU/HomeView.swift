@@ -15,7 +15,7 @@ struct HomeView: View {
                         ClientAvatar(user: model.me?.user, size: 56)
                         VStack(alignment: .leading, spacing: 3) {
                             TagText("TU ESPACIO SLOU")
-                            Text("Hola, \(model.me?.user.firstName ?? "")").font(.largeTitle.weight(.semibold)).tracking(-1)
+                            Text("Hola, \(model.me?.user.firstName ?? "")").font(.largeTitle.weight(.semibold)).tracking(0)
                         }
                         Spacer(minLength: 0)
                     }
@@ -26,25 +26,31 @@ struct HomeView: View {
                             Button("Volver a intentar") { Task { await reload() } }
                         }
                     }
-                    if let stats { MonthlyPractice(stats: stats) }
-                    NextClassCard()
                     PackageCard { buying = true }
+                    NextClassCard()
+                    if let stats { MonthlyPractice(stats: stats) }
                     HStack {
                         SectionTitle("Tu práctica en números")
                         Spacer()
                     }
                     if let stats { StatsGrid(stats: stats) }
                     else if error == nil { SkeletonList(rows: 2) }
-                    Panel {
-                        TagText("ENCUENTRA TU CLASE")
-                        Text("Una práctica para cada momento").font(.title3.weight(.semibold))
-                        Text("Form · Pulse · Jump · Strength · Balance")
-                            .font(.subheadline).foregroundStyle(Color.bodyText)
-                        Text("Técnica, fuerza, fluidez y movimiento consciente en Reformer.")
-                            .font(.subheadline).foregroundStyle(Color.muted)
-                        Button("Explorar horarios") { model.showMine = false; model.tab = "reservar" }
-                            .font(.headline).padding(.top, 4)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Image("Studio").resizable().scaledToFill().frame(height: 160).clipped()
+                            .accessibilityLabel("El estudio SLOU y sus equipos de Reformer")
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("SLOU Studio").font(.title2.weight(.semibold))
+                                Text("Reformer Pilates").font(.subheadline).foregroundStyle(Color.muted)
+                            }
+                            Spacer()
+                            Button { model.showMine = false; model.tab = "reservar" } label: {
+                                Image(systemName: "arrow.up.right").frame(width: 48, height: 48)
+                                    .background(Color.ink, in: Circle()).foregroundStyle(Color.surface)
+                            }.accessibilityLabel("Explorar horarios")
+                        }
                     }
+
                 }
                 .padding(20)
             }
@@ -84,17 +90,17 @@ struct PackageCard: View {
     var showDetails = true
     var buy: () -> Void
     var body: some View {
-        Panel {
+        VStack(alignment: .leading, spacing: 12) {
             HStack { TagText("TU PAQUETE"); Spacer(); Image(uiImage: PilatesSymbol.packages.image).renderingMode(.template).foregroundStyle(Color.muted).accessibilityHidden(true) }
             if let p = model.currentPack {
                 Text(p.name).font(.title2.weight(.semibold))
                 if let left = p.left, let total = p.credits, total > 0 {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("\(left)").font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                        Text("\(left)").font(.system(size: 52, weight: .semibold)).monospacedDigit()
                         Text("de \(total) clases disponibles").foregroundStyle(Color.bodyText)
                     }
                     ProgressView(value: Double(max(0, min(left, total))), total: Double(total)).tint(Color.ink)
-                    Text("Las clases reservadas ya se descuentan de tu saldo.").font(.caption).foregroundStyle(Color.muted)
+
                 } else { Text("Clases ilimitadas").font(.title3.weight(.medium)) }
                 if let expires = p.expiresOn { Label("Vigente hasta el \(Fmt.long(expires).lowercased())", systemImage: "calendar").font(.subheadline).foregroundStyle(Color.muted) }
                 if showDetails { Button("Ver mis paquetes") { model.tab = "paquetes" }.font(.subheadline.weight(.semibold)) }
@@ -106,6 +112,8 @@ struct PackageCard: View {
                 Button("Explorar paquetes", action: buy).buttonStyle(PrimaryButtonStyle())
             }
         }
+        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.practice, in: RoundedRectangle(cornerRadius: 20))
     }
 }
 
@@ -159,7 +167,7 @@ struct NextClassCard: View {
             Text(b?.date == AgendaView.iso(.now) ? "HOY EN SLOU" : "TU PRÓXIMA CLASE").font(.tag).foregroundStyle(Color.brand)
             if let b {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(Fmt.time(b.time)).font(.largeTitle.weight(.semibold)).tracking(-1)
+                    Text(Fmt.time(b.time)).font(.largeTitle.weight(.semibold)).tracking(0)
                     Spacer()
                     Label("Lugar reservado", systemImage: "checkmark.circle").font(.subheadline.weight(.medium))
                 }

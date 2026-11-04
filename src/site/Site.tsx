@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ArrowUpRight, Users, Clock3 } from "lucide-react";
 import { mxn } from "../api";
 import { Logo } from "../Logo";
 import { ABOUT, CLASSES, CLUB, FACTS, LINKS, SECTION_TITLE } from "./content";
@@ -79,10 +80,11 @@ function HomePage({ site }: { site: SiteData | null }) {
         <img src="/site/hero.jpg" alt="El estudio de SLOU con sus equipos de Reformer" fetchPriority="high" />
         <div className="site-hero-text">
           <p className="site-kicker">Reformer Pilates · Ciudad de México</p>
-          <h1>Breathe. Align. <span>Move SLOU</span></h1>
+          <h1>SLOU Studio</h1>
+          <p className="site-hero-slogan">Breathe. Align. Move SLOU</p>
           <div className="site-actions">
             <a className="site-btn tan" href={`${SITE_BASE}/comprar`}>{firstTime ? `Tu primera clase · ${mxn(firstTime.priceCents)}` : "¡Únete a SLOU!"}</a>
-            <a className="site-btn ghost" href={`${SITE_BASE}/horario`}>Ver horario</a>
+            <a className="site-btn ghost" href={`${SITE_BASE}/horario`}>Ver horario <ArrowUpRight aria-hidden /></a>
           </div>
         </div>
       </section>
@@ -161,40 +163,51 @@ function HomePage({ site }: { site: SiteData | null }) {
   );
 }
 
-const dayName = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
 const hhmm = (t: string) => clock(t);
 
 function Schedule({ site }: { site: SiteData | null }) {
   const [classes, setClasses] = useState<Klass[] | null>(null);
   const [beds, setBeds] = useState(6);
   const [error, setError] = useState(false);
-  useEffect(() => { getJson<{ beds: number; classes: Klass[] }>("/site/schedule").then((d) => { setBeds(d.beds); setClasses(d.classes); }).catch(() => setError(true)); }, []);
-  const days = [...new Set((classes ?? []).map((k) => k.date))];
-  const today = new Date().toLocaleDateString("en-CA");
+  const [filter, setFilter] = useState("Todas");
+  const [selected, setSelected] = useState<string | null>(null);
+  const load = () => {
+    setError(false);
+    getJson<{ beds: number; classes: Klass[] }>("/site/schedule").then((d) => { setBeds(d.beds); setClasses(d.classes); }).catch(() => setError(true));
+  };
+  useEffect(load, []);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
+  const days = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(`${today}T12:00:00Z`) + i * 86400000).toISOString().slice(0, 10));
+  const names = [...new Set((classes ?? []).map((k) => k.name))];
+  const activeDay = selected ?? today;
   return (
-    <section className="site-section">
-      <p className="site-kicker">Horario</p>
-      <h2>Los próximos 7 días</h2>
-      <p className="site-lead">Clases de 50 minutos en Reformer, {beds} lugares por clase.</p>
-      {error ? <p>No pudimos cargar el horario. Intenta de nuevo en un momento.</p> : !classes ? <p className="site-muted">Cargando…</p> : (
-        days.length === 0 ? <p className="site-muted">Todavía no hay clases publicadas para esta semana. Escríbenos por WhatsApp para reservar.</p> : <div className="site-days">
-          {days.map((d) => (
-            <div key={d} className={d === today ? "site-day is-today" : "site-day"}>
-              <h3><span>{dayName(d).charAt(0).toUpperCase() + dayName(d).slice(1)}</span>{d === today ? <span className="site-today">Hoy</span> : null}</h3>
-              <ul>
-                {classes.filter((k) => k.date === d).map((k, i) => (
-                  <li key={`${k.time}-${i}`}>
-                    <span className="site-time">{hhmm(k.time)}</span>
-                    <span className="site-what"><strong>{k.name}</strong> con {k.teacher}</span>
-                    <span className={k.free ? "site-free" : "site-free full"}>{k.free ? `${k.free} ${k.free === 1 ? "lugar" : "lugares"}` : "Llena"}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
+    <section className="site-section site-schedule">
+      <p className="site-kicker">Tu tiempo, tu práctica</p>
+      <div className="site-schedule-title"><h1>Horario de clases</h1><span><Clock3 aria-hidden />50 min <Users aria-hidden />{beds} lugares</span></div>
+      <div className="site-filters" aria-label="Tipo de clase">
+        {["Todas", ...names].map((name) => <button key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}</button>)}
+      </div>
+      {error ? <div role="alert"><p>No pudimos cargar el horario.</p><button className="site-btn" onClick={load}>Reintentar</button></div> : !classes ? <p className="site-muted" role="status">Cargando horario…</p> : (
+        <>
+          <div className="site-date-strip" aria-label="Día de clase">
+            {days.map((d) => <button key={d} aria-pressed={d === activeDay} onClick={() => setSelected(d)}><span>{new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short" })}</span><strong>{Number(d.slice(8))}</strong></button>)}
+          </div>
+          <div className="site-week">
+            {days.map((d) => {
+              const list = classes.filter((k) => k.date === d && (filter === "Todas" || k.name === filter));
+              return <section key={d} className={`site-week-day${d === activeDay ? " is-selected" : ""}${d === today ? " is-today" : ""}`}>
+                <h2><span>{new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short" })}</span><strong>{Number(d.slice(8))}</strong></h2>
+                {list.length ? list.map((k, i) => <article key={`${k.time}-${i}`} className={`site-session${k.free === 0 ? " is-full" : ""}`}>
+                  <time>{hhmm(k.time)}</time><h3>{k.name}</h3><p>con {k.teacher}</p>
+                  <span className="site-session-spots">{k.free > 0 ? `${k.free} ${k.free === 1 ? "lugar disponible" : "lugares disponibles"}` : "Completa"}</span>
+                  <BookButton site={site} className="site-session-book" label={k.free > 0 ? "Reservar" : "Ver clase"} />
+                </article>) : <p className="site-week-empty">Sin clases{filter !== "Todas" ? ` de ${filter}` : ""}</p>}
+              </section>;
+            })}
+          </div>
+        </>
       )}
-      <div className="site-center"><BookButton site={site} label="Reservar" /></div>
+      <div className="site-center"><BookButton site={site} label="Reservar mi próxima clase" /></div>
     </section>
   );
 }

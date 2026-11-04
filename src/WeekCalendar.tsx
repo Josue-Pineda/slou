@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight, CalendarDays, List } from "lucide-react";
 import { api, errorText } from "./api";
 import { Loading } from "./ui";
 import { Roster } from "./Roster";
@@ -48,6 +49,8 @@ function bedsOf(k: AgendaClass, beds: number) {
 }
 
 export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void }) {
+  const [view, setView] = useState<"week" | "day">("week");
+  const [selectedDay, setSelectedDay] = useState(localToday);
   const [from, setFrom] = useState(() => mondayOf(localToday()));
   const [week, setWeek] = useState<Agenda | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,13 +74,22 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void 
     <section className="week-cal" aria-label="Calendario de la semana">
       <div className="week-head">
         <div className="day-pick">
-          <button className="icon-btn" aria-label="Semana anterior" onClick={() => setFrom(shiftDay(from, -7))}>‹</button>
+          <button className="icon-btn" aria-label="Semana anterior" onClick={() => setFrom(shiftDay(from, -7))}><ChevronLeft aria-hidden /></button>
           <strong>{range(from)}</strong>
-          <button className="icon-btn" aria-label="Semana siguiente" onClick={() => setFrom(shiftDay(from, 7))}>›</button>
+          <button className="icon-btn" aria-label="Semana siguiente" onClick={() => setFrom(shiftDay(from, 7))}><ChevronRight aria-hidden /></button>
           {from !== mondayOf(today) ? <button className="link small" onClick={() => setFrom(mondayOf(today))}>Hoy</button> : null}
         </div>
         {totals && totals.seats ? <p className="muted">{totals.taken} de {totals.seats} lugares reservados</p> : null}
         {live?.at ? <p className={minutesAgo(live.at) > 30 ? "error small" : "muted small"}>Fitune en vivo: {agoText(live.at)}</p> : null}
+      </div>
+      <div className="calendar-controls">
+        <div className="calendar-mode" aria-label="Vista del calendario">
+          <button aria-pressed={view === "week"} onClick={() => setView("week")}><CalendarDays aria-hidden />Semana</button>
+          <button aria-pressed={view === "day"} onClick={() => setView("day")}><List aria-hidden />Día</button>
+        </div>
+        {view === "day" ? <div className="calendar-dates" aria-label="Fecha">
+          {days.map((d) => <button key={d} aria-pressed={selectedDay === d || (!days.includes(selectedDay) && d === from)} onClick={() => setSelectedDay(d)}><span>{weekday(d)}</span><strong>{dayNum(d)}</strong></button>)}
+        </div> : null}
       </div>
       <ul className="platform-legend" aria-label="Plataformas">
         {PLATFORMS.map((p) => <li key={p.via}><i style={{ background: p.color }} />{p.label}</li>)}
@@ -87,9 +99,9 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void 
       {!shown && !error ? <Loading /> : null}
 
       {shown ? (
-        <div className="week-scroll">
-          <div className="week-grid" style={{ gridTemplateColumns: `repeat(7, minmax(132px, 1fr))` }}>
-            {days.map((d) => {
+        <div className={`week-scroll${view === "day" ? " day-view" : ""}`}>
+          <div className="week-grid" style={{ gridTemplateColumns: view === "week" ? "repeat(7, minmax(132px, 1fr))" : "minmax(0, 1fr)" }}>
+            {(view === "week" ? days : [days.includes(selectedDay) ? selectedDay : from]).map((d) => {
               const classes = shown.classes.filter((k) => k.date === d);
               return (
                 <div key={d} className={d === today ? "week-day is-today" : d < today ? "week-day is-past" : "week-day"}>
@@ -114,6 +126,7 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void 
                           <strong>{hhmm(k.time)}</strong>
                           <span className={full ? "week-count full" : "week-count"}>{taken}/{shown.beds}</span>
                         </span>
+                        <strong className="week-class-name">{k.name}</strong>
                         <span className="week-teacher">{k.teacher}{k.client ? ` · ${k.client}` : ""}</span>
                         <span className="week-beds" aria-hidden>
                           {map.map((b, i) => (
@@ -122,6 +135,7 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void 
                               title={b ? `Lugar reservado: ${b.name || "Clienta"} · ${LABEL[b.platform ?? ""] ?? LABEL[b.via] ?? b.via}` : "Lugar disponible"} />
                           ))}
                         </span>
+                        <span className={`week-availability${full ? " full" : ""}`}>{full ? "Completa" : `${shown.beds - taken} ${(shown.beds - taken) === 1 ? "lugar disponible" : "lugares disponibles"}`}</span>
                         {waitlist ? <span className="week-wait">{waitlist} en espera</span> : null}
                       </button>
                     );

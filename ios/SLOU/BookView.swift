@@ -13,7 +13,7 @@ struct BookView: View {
         while d <= last { result.append(d); d = PayDate.shift(d, days: 1) }
         return result
     }
-    private var selectedDay: String { day ?? days.first ?? AgendaView.iso(.now) }
+    private var selectedDay: String { day.flatMap { days.contains($0) ? $0 : nil } ?? days.first ?? AgendaView.iso(.now) }
     private var classes: [Schedule.Klass] { model.schedule?.classes.filter { $0.date == selectedDay && (!$0.started || $0.mine != nil) } ?? [] }
 
     var body: some View {
@@ -32,7 +32,7 @@ struct BookView: View {
                             }
                             if model.schedule == nil && model.error == nil { SkeletonList(rows: 4) }
                             if !days.isEmpty {
-                                Panel {
+                                VStack(alignment: .leading, spacing: 12) {
                                     Text(Fmt.monthYear(selectedDay).firstUpper).font(.headline)
                                     ScrollView(.horizontal, showsIndicators: false) {
                                         HStack(spacing: 6) {
@@ -46,7 +46,7 @@ struct BookView: View {
                                                     .frame(height: 64)
                                                     .containerRelativeFrame(.horizontal, count: 7, spacing: 6)
                                                     .foregroundStyle(d == selectedDay ? Color.surface : Color.ink)
-                                                    .background(d == selectedDay ? Color.ink : Color.passMid, in: RoundedRectangle(cornerRadius: 20))
+                                                    .background(d == selectedDay ? Color.ink : Color.passMid, in: RoundedRectangle(cornerRadius: 14))
                                                 }.buttonStyle(.plain)
                                                 .accessibilityLabel(Fmt.long(d))
                                                 .accessibilityAddTraits(d == selectedDay ? .isSelected : [])
@@ -58,16 +58,8 @@ struct BookView: View {
                                 if classes.isEmpty { Panel { Text("No hay clases disponibles para este día. Elige otra fecha.").foregroundStyle(Color.muted) } }
                                 ForEach(classes) { k in
                                     Button { picked = k } label: {
-                                        Panel {
-                                            ClassRow(k: k)
-                                            Divider().overlay(Color.page)
-                                            HStack {
-                                                Label("Reformer Pilates", systemImage: "figure.pilates")
-                                                Spacer()
-                                                Text(k.mine != nil ? "Ver reserva" : k.started ? "Ver clase" : k.free > 0 ? "Reservar lugar" : "Lista de espera")
-                                                Image(systemName: "arrow.up.right")
-                                            }.font(.caption.weight(.medium)).foregroundStyle(Color.muted)
-                                        }
+                                        ClassRow(k: k)
+                                            .padding(16).background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
                                     }.buttonStyle(Pressable())
                                 }
                             } else if model.schedule?.open == true {
@@ -92,18 +84,21 @@ struct BookView: View {
 struct ClassRow: View {
     let k: Schedule.Klass
     var body: some View {
-        HStack(spacing: 14) {
-            Text(Fmt.time(k.time)).font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(Color.muted).lineLimit(1).fixedSize().frame(minWidth: 74, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(spacing: 5) {
+                Text(Fmt.time(k.time)).font(.subheadline.weight(.semibold).monospacedDigit())
+                Image(systemName: "figure.pilates").font(.title3)
+            }.foregroundStyle(Color.ink).frame(width: 82).frame(minHeight: 64)
+                .background(Color.passMid, in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 7) {
                 Text(k.name).font(.headline).foregroundStyle(Color.ink)
                 Text("con \(k.teacher)").font(.subheadline).foregroundStyle(Color.muted)
-            }
-            Spacer()
-            if k.mine != nil { Label("Reservada", systemImage: "checkmark.circle.fill").labelStyle(.iconOnly).foregroundStyle(Color.ok) }
-            else if k.started { Text("Empezó").font(.caption).foregroundStyle(Color.muted) }
-            else { Text(k.free > 0 ? "\(k.free) libres" : "Llena").font(.caption.weight(.semibold)).foregroundStyle(k.free > 0 ? Color.ok : Color.muted) }
+                Text(k.mine != nil ? (k.mine?.status == "waitlist" ? "En espera" : "Lugar reservado") : k.started ? "Empezó" : k.free > 0 ? "\(k.free) \(k.free == 1 ? "lugar disponible" : "lugares disponibles")" : "Lista de espera")
+                    .font(.caption.weight(.semibold)).foregroundStyle(k.free > 0 || k.mine != nil ? Color.ok : Color.muted)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.muted).padding(.top, 5)
         }
-        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 

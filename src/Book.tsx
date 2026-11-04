@@ -70,9 +70,10 @@ export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
   return (
     <section className="book" aria-label="Reservar">
       <p className="credits-line">{s.packages.length ? <>Te {credits === 1 ? "queda" : "quedan"} <strong>{credits == null ? "clases ilimitadas" : `${credits} ${credits === 1 ? "clase" : "clases"}`}</strong> · {s.packages[0].name}</> : <>No tienes clases disponibles. Compra un paquete abajo o en recepción.</>}</p>
-      <div className="day-strip" role="tablist" aria-label="Día">
+      <h3 className="booking-date">{day ? longDay(day) : "Próximas clases"}</h3>
+      <div className="day-strip" aria-label="Día">
         {days.map((d) => { const l = dayLabel(d); return (
-          <button key={d} role="tab" aria-selected={d === day} className={d === day ? "day on" : "day"} onClick={() => setDay(d)}><span>{l.wd}</span><strong>{l.n}</strong></button>
+          <button key={d} aria-pressed={d === day} className={d === day ? "day on" : "day"} onClick={() => setDay(d)}><span>{l.wd}</span><strong>{l.n}</strong></button>
         ); })}
       </div>
       {list.length === 0 ? <p className="muted center-note">No hay clases este día.</p> : (

@@ -27,6 +27,7 @@ body:has(.work) { background: var(--canvas); }
 .work {
   --page: var(--canvas);
   --surface: var(--card);
+  --practice: #e0e8de;
   --pass-mid: var(--card-2);
   --pass-top: #ede6dc;
   --line: var(--hair);
@@ -559,3 +560,45 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
 .teacher-header .logo { width: 100px; height: auto; flex-shrink: 0; }
 .teacher-header > div { min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; overflow-wrap: anywhere; }
 .teacher-header span { font-size: 14px; }
+
+/* Calendar refinement: stable columns, explicit availability and a narrow-screen day view. */
+.work .calendar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.work .calendar-mode { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; }
+.work .calendar-mode button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; background: transparent; color: var(--ink); border-radius: 14px; }
+.work .calendar-mode button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.work .calendar-mode svg, .week-head .icon-btn svg { width: 18px; height: 18px; }
+.work .calendar-dates { display: flex; flex: 1; gap: 6px; }
+.work .calendar-dates button { display: grid; gap: 4px; flex: 1; min-width: 0; padding: 8px 4px; min-height: 58px; border-radius: 14px; background: var(--surface); color: var(--ink); }
+.work .calendar-dates button span { font-size: 12px; }
+.work .calendar-dates button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.work .week-day { background: transparent; border-radius: 0; padding: 0 6px; border-inline-start: 1px solid var(--line); }
+.work .week-day.is-today { box-shadow: none; padding: 0 6px; }
+.work .week-day-head { min-height: 62px; border-radius: 14px; padding: 10px; }
+.work .week-day.is-today .week-day-head { background: var(--ink); color: var(--surface); }
+.work .week-day.is-today .week-day-head :is(.tag, strong) { color: inherit; }
+.work .week-class { padding: 12px; gap: 9px; border-radius: 14px; border: 1px solid var(--line); box-shadow: none; }
+.work .week-class.is-full { background: #f5e7e5; }
+.work .week-class-name { font-size: 14px; font-weight: 650; color: var(--ink); }
+.work .week-teacher { white-space: normal; overflow-wrap: anywhere; }
+.work .week-availability { font-size: 12px; color: #3d6b4f; }
+.work .week-availability.full { color: #923f34; }
+.work .week-scroll.day-view .week-grid { min-width: 0; }
+.work .week-scroll.day-view .week-day { border: 0; padding: 0; }
+.work .week-scroll.day-view .week-class { grid-template-columns: minmax(100px, .7fr) minmax(0, 1fr); align-items: center; }
+.work .week-scroll.day-view .week-class-top { grid-row: span 2; }
+.work .week-scroll.day-view .week-class-name { font-size: 16px; }
+.work .week-scroll.day-view .week-beds { max-width: 220px; }
+.booking-date { margin: 16px 0 12px; font-size: 17px; text-transform: capitalize; }
+.book .credits-line { background: var(--practice); padding: 16px 18px; border-radius: 14px; color: var(--ink); }
+.book .day-strip { gap: 8px; padding-bottom: 12px; }
+.book .day { min-width: 48px; min-height: 64px; border-radius: 14px; }
+.book .class-list { display: grid; gap: 10px; }
+.book .class-list > li { border: 0; }
+.book .class-row { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; gap: 14px; }
+.book .class-time { background: var(--pass-mid); border-radius: 8px; padding: 14px 8px; min-width: 82px; text-align: center; color: var(--ink); }
+.book .class-spots { white-space: normal; }
+@media (max-width: 560px) {
+  .work .calendar-dates { flex-basis: 100%; }
+  .book .class-row { grid-template-columns: 82px minmax(0, 1fr); }
+  .book .class-spots { grid-column: 2; justify-self: start; }
+}

@@ -144,8 +144,16 @@ struct RosterView: View {
                 if let h = r.healthNotes, !h.isEmpty { Label(h, systemImage: "cross.case").font(.caption).foregroundStyle(Color.danger) }
             }
             Spacer()
-            Text(BookingStatus.label[r.status] ?? r.status).font(.caption.weight(.semibold))
-                .foregroundStyle(r.status == "attended" ? Color.ok : r.status == "no_show" ? Color.danger : Color.muted)
+            if r.status == "booked" {
+                Button { Task { await act(r, "checkin") } } label: {
+                    Label("Llegó", systemImage: "checkmark").font(.caption.weight(.semibold))
+                        .padding(.horizontal, 12).frame(minHeight: 44)
+                        .background(Color.practice, in: Capsule()).foregroundStyle(Color.ok)
+                }.buttonStyle(.borderless).accessibilityLabel("Llegó: \(r.name)")
+            } else {
+                Text(BookingStatus.label[r.status] ?? r.status).font(.caption.weight(.semibold))
+                    .foregroundStyle(r.status == "attended" ? Color.ok : r.status == "no_show" ? Color.danger : Color.muted)
+            }
         }
         .listRowBackground(Color.surface)
         .swipeActions(edge: .leading) {
@@ -513,6 +521,11 @@ struct SummaryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let h = home {
+                        HStack(spacing: 10) {
+                            Image(systemName: "sun.max").font(.title3).foregroundStyle(Color.ok)
+                            Text(Fmt.long(AgendaView.iso(.now))).font(.subheadline.weight(.medium)).foregroundStyle(Color.muted)
+                            Spacer(minLength: 0)
+                        }.padding(.top, 8)
                         alerts(h)
                         SectionTitle("Hoy")
                         HStack(spacing: 12) {
@@ -542,7 +555,7 @@ struct SummaryView: View {
                         Divider().padding(.leading, 52)
                         NavigationLink { ProductsAdminView() } label: { RowLabel(text: "Productos y precios", icon: "tag") }
                     }
-                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     SectionTitle("Comunidad")
                     VStack(spacing: 0) {
                         NavigationLink { CommunityView(staff: true) } label: { RowLabel(text: "Publicaciones", icon: "bubble.left.and.bubble.right") }
@@ -551,10 +564,10 @@ struct SummaryView: View {
                             RowLabel(text: reports > 0 ? "Reportes por revisar (\(reports))" : "Reportes", icon: "flag", tint: reports > 0 ? .danger : .ink)
                         }
                     }
-                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     Link(destination: APIConfig.base.appending(path: "admin")) {
                         RowLabel(text: "Finanzas y catálogo en la web", icon: "safari")
-                            .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            .background(Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
                     if let error { Text(error).foregroundStyle(Color.danger) }
                 }
@@ -611,13 +624,13 @@ struct MetricTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.tag).foregroundStyle(dark ? Color.brand : warn ? Color.warnText : Color.muted)
-            Text(value).font(.system(size: 28, weight: .semibold)).monospacedDigit().tracking(-0.6)
+            Text(value).font(.system(size: 28, weight: .semibold)).monospacedDigit().tracking(0)
                 .foregroundStyle(dark ? Color.surface : Color.ink).lineLimit(1).minimumScaleFactor(0.6)
             if let note { Text(note).font(.caption).foregroundStyle(dark ? Color.surface.opacity(0.7) : Color.muted) }
         }
         .padding(18)
         .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
-        .background(dark ? Color.ink : warn ? Color.warnBg : Color.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(dark ? Color.ink : warn ? Color.warnBg : Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
         .riseIn(index)
     }

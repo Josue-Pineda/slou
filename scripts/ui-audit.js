@@ -39,7 +39,7 @@ const PAGES = ["/admin", "/admin/ventas", "/admin/clientas", "/admin/equipo", "/
   "/admin/finanzas", "/admin/finanzas/ingresos", "/admin/finanzas/gastos", "/admin/finanzas/maestras", "/admin/finanzas/plataformas", "/admin/finanzas/facturas",
   "/staff", "/staff/hoy", "/staff/clases", "/staff/clientas", "/staff/productos", "/staff/inventario", "/staff/reportes", "/staff/mensajes",
   // Public pages of the online purchase (the client's /cuenta needs her session: run uiAudit({ paths: ["/cuenta"] }) signed in as her).
-  "/sitio/comprar", "/compra?compra=ok"];
+  "/sitio", "/sitio/horario", "/sitio/comprar", "/compra?compra=ok"];
 
 // The radius scale of the work area (--r-xl, --r-lg, --r-md in theme.css).
 const RADII = [28, 20, 14];

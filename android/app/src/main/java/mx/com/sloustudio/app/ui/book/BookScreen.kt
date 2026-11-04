@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import java.time.LocalDate
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.CircleCheck
 import com.composables.icons.lucide.Lucide
@@ -90,15 +91,15 @@ fun BookScreen(model: AppViewModel, onBuy: () -> Unit) {
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
                 if (model.showMine) "Mis clases" else "Reservar",
-                style = MaterialTheme.typography.headlineMedium, color = Slou.ink, modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.headlineMedium, color = Slou.ink,
             )
-            PillSwitch(model.showMine, listOf(false to "Clases", true to "Mis clases"), onSelect = { model.showMine = it })
+            PillSwitch(model.showMine, listOf(false to "Explorar", true to "Mis reservas"), onSelect = { model.showMine = it })
         }
         model.error?.let { message ->
             Column(Modifier.padding(horizontal = 16.dp)) {
@@ -130,7 +131,11 @@ fun BookScreen(model: AppViewModel, onBuy: () -> Unit) {
 @Composable
 private fun Classes(model: AppViewModel) {
     val s = model.schedule ?: return
-    val days = remember(s.classes) { s.classes.map { it.date }.distinct().sorted() }
+    val days = remember(s.classes) {
+        val dates = s.classes.map { it.date }.distinct().sorted()
+        if (dates.isEmpty()) emptyList() else generateSequence(LocalDate.parse(dates.first())) { it.plusDays(1) }
+            .takeWhile { it <= LocalDate.parse(dates.last()) }.map { it.toString() }.toList()
+    }
     var day by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = day?.takeIf { it in days } ?: days.firstOrNull()
     var picked by remember { mutableStateOf<Schedule.Klass?>(null) }
@@ -144,11 +149,15 @@ private fun Classes(model: AppViewModel) {
             )
         }
         item {
+            Text(selected?.let { Fmt.long(it) } ?: "Próximas clases", style = MaterialTheme.typography.titleMedium, color = Slou.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(days, key = { it }) { d -> DayChip(d, on = d == selected) { day = d } }
             }
         }
-        val classes = s.classes.filter { it.date == selected }
+        val classes = s.classes.filter { it.date == selected && (!it.started || it.mine != null) }
+        if (classes.isEmpty()) item {
+            Text("No hay clases disponibles para este día. Elige otra fecha.", style = MaterialTheme.typography.bodyMedium, color = Slou.muted, modifier = Modifier.padding(16.dp))
+        }
         if (classes.isNotEmpty()) item(key = selected) {
             Column(Modifier.padding(horizontal = 16.dp).riseIn(0).fillMaxWidth().background(Slou.surface, Slou.tileShape)) {
                 classes.forEachIndexed { i, k ->
@@ -183,26 +192,23 @@ private fun DayChip(iso: String, on: Boolean, onClick: () -> Unit) {
 @Composable
 private fun ClassRow(k: Schedule.Klass, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(16.dp),
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(
-            Fmt.time(k.time), maxLines = 1, color = Slou.muted, modifier = Modifier.widthIn(min = 74.dp),
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.width(82.dp).heightIn(min = 64.dp).background(Slou.passMid, RoundedCornerShape(10.dp)).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(Fmt.time(k.time), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Slou.ink)
+            Icon(mx.com.sloustudio.app.ui.components.PilatesIcons.Booking, null, tint = Slou.ink, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(k.name, style = MaterialTheme.typography.titleMedium, color = Slou.ink)
             Text("con ${k.teacher}", style = MaterialTheme.typography.bodyMedium, color = Slou.muted)
-        }
-        when {
-            k.mine != null -> Icon(Lucide.CircleCheck, contentDescription = "Reservada", tint = Slou.ok, modifier = Modifier.size(22.dp))
-            k.started -> Text("Empezó", style = MaterialTheme.typography.bodySmall, color = Slou.muted)
-            else -> Text(
-                if (k.free > 0) "${k.free} libres" else "Llena",
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                color = if (k.free > 0) Slou.ok else Slou.muted,
-            )
+            Text(when {
+                k.mine != null -> if (k.mine.status == "waitlist") "En espera" else "Lugar reservado"
+                k.started -> "Empezó"
+                k.free > 0 -> "${k.free} ${if (k.free == 1) "lugar disponible" else "lugares disponibles"}"
+                else -> "Lista de espera"
+            }, style = MaterialTheme.typography.labelMedium, color = if (k.free > 0 || k.mine != null) Slou.ok else Slou.muted)
         }
     }
 }

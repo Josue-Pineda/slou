@@ -37,6 +37,7 @@ object Slou {
     val bodyText = Color(0xFF3B3129)
     val muted = Color(0xFF6F6357)     // 4.6:1 on the canvas, 5.7:1 on a card (WCAG AA)
     val surface = Color(0xFFFFFDF9)
+    val practice = Color(0xFFE0E8DE)
     val passMid = Color(0xFFF5F0E8)   // wells inside a card
     val warnBg = Color(0xFFF7E7D3)
     val warnText = Color(0xFF6B4320)

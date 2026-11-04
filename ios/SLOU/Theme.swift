@@ -14,6 +14,7 @@ extension Color {
     static let bodyText = Color(hex: 0x3B3129)
     static let muted = Color(hex: 0x6F6357) // 4.6:1 on the canvas, 5.7:1 on a card (WCAG AA)
     static let surface = Color(hex: 0xFFFDF9)
+    static let practice = Color(hex: 0xE0E8DE)
     static let passMid = Color(hex: 0xF5F0E8) // wells inside a card
     static let warnBg = Color(hex: 0xF7E7D3)
     static let warnText = Color(hex: 0x6B4320)
@@ -44,7 +45,7 @@ struct Panel<Content: View>: View {
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .foregroundStyle(dark ? Color.surface : Color.ink)
-            .background(dark ? Color.ink : Color.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .background(dark ? Color.ink : Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
@@ -71,7 +72,7 @@ struct PillSwitch<Value: Hashable>: View {
                 Button { withAnimation(Motion.snappy) { selection = value } } label: {
                     Text(label).font(.subheadline.weight(.semibold))
                         .foregroundStyle(selection == value ? Color.surface : Color.ink)
-                        .padding(.horizontal, 14).frame(minHeight: 34)
+                        .padding(.horizontal, 14).frame(minHeight: 44)
                         .background {
                             if selection == value { Capsule().fill(Color.ink).matchedGeometryEffect(id: "on", in: pill) }
                         }

@@ -1,5 +1,9 @@
 package mx.com.sloustudio.app.ui.home
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import mx.com.sloustudio.app.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -138,16 +142,26 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit) {
                 )
             }
 
-            NextClassCard(model, Modifier.riseIn(0))
-
-            stats?.let { StreakCard(it, Modifier.riseIn(1)) }
-
-            Row(Modifier.riseIn(2), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PackagePanel(model, onBuy, Modifier.riseIn(0))
+            NextClassCard(model, Modifier.riseIn(1))
+            stats?.let { StreakCard(it, Modifier.riseIn(2)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 QuickAction("Reservar", PilatesIcons.Booking, Modifier.weight(1f)) { model.tab = "reservar"; model.showMine = false }
                 QuickAction("Comprar", Lucide.ShoppingBag, Modifier.weight(1f), onBuy)
             }
-
-            PackagePanel(model, onBuy, Modifier.riseIn(3))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Image(painterResource(R.drawable.studio), "El estudio SLOU y sus equipos de Reformer",
+                    Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Crop)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("SLOU Studio", style = MaterialTheme.typography.titleLarge, color = Slou.ink)
+                        Text("Reformer Pilates", style = MaterialTheme.typography.bodyMedium, color = Slou.muted)
+                    }
+                    androidx.compose.material3.IconButton(onClick = { model.tab = "reservar"; model.showMine = false }) {
+                        Icon(Lucide.ChevronRight, "Explorar horarios", tint = Slou.ink)
+                    }
+                }
+            }
 
             stats?.let { StatsGrid(it, Modifier.riseIn(4)) }
 
@@ -170,7 +184,7 @@ private fun NextClassCard(model: AppViewModel, modifier: Modifier = Modifier) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     Fmt.time(b.time), color = Slou.surface,
-                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp, lineHeight = 46.sp, letterSpacing = (-0.8).sp),
+                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, lineHeight = 44.sp, letterSpacing = 0.sp),
                 )
                 Spacer(Modifier.weight(1f))
                 Text("Lugar reservado", style = MaterialTheme.typography.labelMedium, color = Slou.surface)
@@ -214,9 +228,9 @@ private fun QuickAction(title: String, icon: ImageVector, modifier: Modifier = M
 
 @Composable
 private fun PackagePanel(model: AppViewModel, onBuy: () -> Unit, modifier: Modifier = Modifier) {
-    Panel(modifier) {
+    Column(modifier.fillMaxWidth().background(Slou.practice, Slou.tileShape).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Tag("Tu paquete")
+            Tag("TU PAQUETE")
             Spacer(Modifier.weight(1f))
             Icon(PilatesIcons.Packages, contentDescription = null, tint = Slou.muted, modifier = Modifier.size(24.dp))
         }
@@ -226,12 +240,15 @@ private fun PackagePanel(model: AppViewModel, onBuy: () -> Unit, modifier: Modif
             val credits = p.credits
             val left = p.left
             if (credits != null && left != null && credits > 0) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("$left", style = MaterialTheme.typography.displaySmall.copy(fontSize = 52.sp, lineHeight = 58.sp), color = Slou.ink)
+                    Text("de $credits clases disponibles", style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText, modifier = Modifier.weight(1f).padding(bottom = 6.dp))
+                }
                 LinearProgressIndicator(
                     progress = { (left.toFloat() / credits).coerceIn(0f, 1f) },
                     color = Slou.brand, trackColor = Slou.passMid, drawStopIndicator = {},
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                 )
-                Text("Te quedan $left de $credits clases", style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText)
             } else {
                 Text("Clases ilimitadas", style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText)
             }
