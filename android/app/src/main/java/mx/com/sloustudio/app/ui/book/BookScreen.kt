@@ -155,8 +155,8 @@ private fun Classes(model: AppViewModel) {
             }
         }
         val classes = s.classes.filter { it.date == selected && (!it.started || it.mine != null) }
-        if (classes.isEmpty()) item {
-            Text("No hay clases disponibles para este día. Elige otra fecha.", style = MaterialTheme.typography.bodyMedium, color = Slou.muted, modifier = Modifier.padding(16.dp))
+        if (s.open && classes.isEmpty()) item {
+            Text(if (days.isEmpty()) "No hay clases publicadas por ahora." else "No hay clases disponibles para este día.", style = MaterialTheme.typography.bodyMedium, color = Slou.muted, modifier = Modifier.padding(16.dp))
         }
         if (classes.isNotEmpty()) item(key = selected) {
             Column(Modifier.padding(horizontal = 16.dp).riseIn(0).fillMaxWidth().background(Slou.surface, Slou.tileShape)) {

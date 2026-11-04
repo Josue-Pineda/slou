@@ -51,6 +51,15 @@ struct DayClasses: Decodable {
     let today: String
     let beds: Int
     let slots: [Slot]
+    struct Extra: Decodable, Identifiable {
+        let classId: String
+        let time: String?
+        let people: Int?
+        let cancelled: Int?
+        let taughtBy: String
+        var id: String { classId }
+    }
+    let extras: [Extra]?
 }
 
 struct Roster: Decodable {

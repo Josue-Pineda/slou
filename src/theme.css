@@ -1,5 +1,4 @@
-/* =====================================================================
-   Work area (Front Desk & admin), design v2.
+/* ==============================================================   Work area (Front Desk & admin), design v2.
    A warm canvas with white rounded cards on it, one dark surface (ink) for
    navigation and emphasis, and the brand tostado for "you are here".
    Line icons (Lucide, 1.75 stroke) always next to a text label.
@@ -576,7 +575,7 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
 .work .week-day-head { min-height: 62px; border-radius: 14px; padding: 10px; }
 .work .week-day.is-today .week-day-head { background: var(--ink); color: var(--surface); }
 .work .week-day.is-today .week-day-head :is(.tag, strong) { color: inherit; }
-.work .week-class { padding: 12px; gap: 9px; border-radius: 14px; border: 1px solid var(--line); box-shadow: none; }
+.work .week-class { padding: 12px; gap: 12px; border-radius: 14px; border: 1px solid var(--line); box-shadow: none; }
 .work .week-class.is-full { background: #f5e7e5; }
 .work .week-class-name { font-size: 14px; font-weight: 650; color: var(--ink); }
 .work .week-teacher { white-space: normal; overflow-wrap: anywhere; }
@@ -602,3 +601,16 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
   .book .class-row { grid-template-columns: 82px minmax(0, 1fr); }
   .book .class-spots { grid-column: 2; justify-self: start; }
 }
+/* Attendance is the primary calendar action; reservations remain separate. */
+.work .week-record, .work .week-reservations { display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px; width:100%; padding:6px; font-size:13px; white-space:normal; }
+.work .week-record { background:var(--ink); color:var(--card); }
+.work .week-reservations { background:transparent; border:1px solid var(--edge-strong); }
+.work .slot:focus { outline:3px solid var(--ink); outline-offset:4px; }
+
+.work .count-pad { grid-template-columns:repeat(auto-fit, minmax(44px, 1fr)); }
+
+.work .week-scroll.day-view :is(.week-record, .week-reservations) { grid-column: 1 / -1; }
+
+.work .week-day { gap: 12px; }
+.work .slot-head { gap: 12px; }
+.work .week-day.is-past { opacity: 1; }

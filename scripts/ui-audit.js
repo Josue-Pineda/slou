@@ -97,6 +97,7 @@ function auditDocument(win, root = null) {
     found.push({ kind, element: label(el), text: text(el), detail });
   };
   const visible = (el) => {
+    if (el.closest(".sr-only")) return false;
     const r = el.getBoundingClientRect();
     const s = win.getComputedStyle(el);
     return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.05;

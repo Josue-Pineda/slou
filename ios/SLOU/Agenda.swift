@@ -1,9 +1,27 @@
 import SwiftUI
 
-// The admin's calendar: a week at a glance, each class with its six beds
-// colored by how the client pays (SLOU package, Fitpass, TotalPass, Wellhub,
-// courtesy), as Fitune shows it. Tapping a class opens it to manage bookings.
+// Staff open attendance totals first; the reservation calendar remains one tap away.
 struct AgendaView: View {
+    @State private var view = "record"
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("Vista de clases", selection: $view) {
+                    Text("Registrar").tag("record")
+                    Text("Horario y reservas").tag("bookings")
+                }.pickerStyle(.segmented).padding(.horizontal, 16).padding(.bottom, 8)
+                if view == "record" { AttendanceView() } else { BookingsAgendaView() }
+            }
+            .background(Color.page)
+            .navigationTitle("Clases")
+            .staffAccountMenu()
+        }
+    }
+    static func iso(_ d: Date) -> String { BookingsAgendaView.iso(d) }
+}
+
+// The reservation calendar shows capacity and payment platforms for each class.
+struct BookingsAgendaView: View {
     @State private var agenda: Agenda?
     @State private var weekStart: String?
     @State private var day: String?
@@ -14,7 +32,6 @@ struct AgendaView: View {
     private var classes: [Agenda.Klass] { agenda?.classes.filter { $0.date == shownDay } ?? [] }
 
     var body: some View {
-        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
@@ -46,14 +63,11 @@ struct AgendaView: View {
                 .padding(16)
             }
             .background(Color.page)
-            .navigationTitle("Agenda")
-            .staffAccountMenu()
             .refreshable { await load() }
             .task(id: weekStart) { await load() }
             .onAppear { if agenda != nil { Task { await load() } } }
             .overlay(alignment: .top) { if agenda == nil && error == nil { SkeletonList(rows: 4).background(Color.page) } }
             .animation(Motion.rise, value: agenda == nil)
-        }
     }
 
     private var weekStrip: some View {

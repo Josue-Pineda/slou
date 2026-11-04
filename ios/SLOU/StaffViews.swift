@@ -31,7 +31,7 @@ struct StaffTabs: View {
     var body: some View {
         TabView(selection: $staff.tab) {
             if isAdmin { SummaryView().tabItem { Label("Resumen", systemImage: "chart.bar") }.tag("resumen") }
-            AgendaView().tabItem { Label("Agenda", systemImage: "calendar") }.tag("agenda")
+            AgendaView().tabItem { Label("Clases", systemImage: "calendar") }.tag("agenda")
             if isAdmin { PayrollView().tabItem { Label("Nómina", systemImage: "banknote") }.tag("nomina") }
             NewSaleView().tabItem { Label("Venta", systemImage: "cart") }.tag("venta")
             if isAdmin {
@@ -96,15 +96,6 @@ struct RosterView: View {
 
     var body: some View {
         List {
-            Section {
-                if roster != nil && rows.isEmpty { Text("Nadie ha reservado esta clase.").foregroundStyle(Color.muted) }
-                ForEach(rows) { r in row(r) }
-            } header: {
-                Text("\(roster?.class.teacher ?? "") · \(rows.filter { $0.status != "waitlist" }.count) de \(beds) lugares reservados")
-            } footer: {
-                Text("Desliza a la derecha: llegó. A la izquierda: no llegó o quitar.")
-            }
-
             if let slot, slot.cancelled != 1 {
                 Section("Registrar la clase") {
                     if let n = recordedPeople ?? (slot.recorded ? slot.people : nil) {
@@ -115,6 +106,13 @@ struct RosterView: View {
                     }
                 }
             }
+            Section {
+                if roster != nil && rows.isEmpty { Text("Nadie ha reservado esta clase.").foregroundStyle(Color.muted) }
+                ForEach(rows) { r in row(r) }
+            } header: {
+                Text("\(roster?.class.teacher ?? "") · \(rows.filter { $0.status != "waitlist" }.count) de \(beds) lugares reservados")
+            }
+
             if let message { Text(message).foregroundStyle(failed ? Color.danger : Color.ok) }
         }
         .scrollContentBackground(.hidden).background(Color.page)
