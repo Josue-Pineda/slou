@@ -559,3 +559,11 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
 .teacher-header .logo { width: 100px; height: auto; flex-shrink: 0; }
 .teacher-header > div { min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; overflow-wrap: anywhere; }
 .teacher-header span { font-size: 14px; }
+
+/* Attendance is the primary calendar action; reservations remain separate. */
+.work .week-record, .work .week-reservations { display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px; width:100%; padding:6px; font-size:13px; white-space:normal; }
+.work .week-record { background:var(--ink); color:var(--card); }
+.work .week-reservations { background:transparent; border:1px solid var(--edge-strong); }
+.work .slot:focus { outline:3px solid var(--ink); outline-offset:4px; }
+
+.work .count-pad { grid-template-columns:repeat(auto-fit, minmax(44px, 1fr)); }

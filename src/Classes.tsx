@@ -6,12 +6,8 @@ import { Roster } from "./Roster";
 import { WeekCalendar } from "./WeekCalendar";
 import { clock } from "./time";
 
-// "Clases y reservas" opens on the week calendar (WeekCalendar.tsx: every
-// class with its beds colored by platform, like Fitune). "Registrar" is
-// reception's view of one day: the weekly timetable (plus extras added for
-// that day) turned into a grid of classes. Tapping how many people came (0–6,
-// one per reformer) records the class with "Deshacer" in the toast. Teacher
-// changes for upcoming classes are kept until "Guardar cambios". Pay never shows here.
+// Attendance totals open first; bookings and the week remain secondary views.
+// All recording, correction and payroll rules stay on the server.
 
 interface Slot {
   slotId: string | null; planId: string | null; time: string | null; teacherId: string; teacher: string; regularTeacherId: string; regularTeacher: string;
@@ -33,7 +29,7 @@ const nowHHMM = () => new Date().toTimeString().slice(0, 5);
 export default function Classes({ user, onLogout }: { user: User; onLogout: () => void }) {
   const toast = useToast();
   const isAdmin = user.role === "admin";
-  const [view, setView] = useState<"week" | "day">(() => (new URLSearchParams(location.search).get("vista") === "dia" ? "day" : "week"));
+  const [view, setView] = useState<"week" | "day">(() => (new URLSearchParams(location.search).get("vista") === "calendario" ? "week" : "day"));
   const [date, setDate] = useState<string | null>(() => new URLSearchParams(location.search).get("fecha"));
   const [day, setDay] = useState<Day | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +41,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
 
   // Bookings per class (beds taken, waitlist), and the class whose list is open.
   const [beds, setBeds] = useState<Record<string, { taken: number; waitlist: number; checkedIn: number }>>({});
+  const [focusTime, setFocusTime] = useState<string | null>(null);
   const [roster, setRoster] = useState<string | null>(null);
   const load = useCallback(() => {
     setError(null);
@@ -56,6 +53,12 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
   }, [date]);
   useEffect(() => { if (view === "day") load(); }, [load, view]);
 
+  useEffect(() => {
+    if (view !== "day" || !focusTime || day?.date !== date) return;
+    const target = Array.from(document.querySelectorAll<HTMLElement>("[data-attendance-time]")).find((el) => el.dataset.attendanceTime === focusTime);
+    if (target) { target.scrollIntoView({ block: "center" }); target.focus({ preventScroll: true }); setFocusTime(null); }
+  }, [view, focusTime, day, date]);
+
   const pending = day ? day.slots.filter((s) => s.slotId && !s.classId && sub[s.slotId] && sub[s.slotId] !== s.teacherId) : [];
   // Leaving with unsaved teacher changes asks first.
   useEffect(() => {
@@ -65,12 +68,13 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
     return () => window.removeEventListener("beforeunload", warn);
   }, [pending.length]);
 
-  const showView = (v: "week" | "day", on?: string) => {
+  const showView = (v: "week" | "day", on?: string, time?: string) => {
     if (v === "week" && pending.length && !confirm("Hay cambios de maestra sin guardar. ¿Salir sin guardarlos?")) return;
     if (v === "week") setSub({});
     if (on) setDate(on);
+    setFocusTime(time ?? null);
     setView(v);
-    history.replaceState(history.state, "", v === "week" ? location.pathname : `?vista=dia${on ?? date ? `&fecha=${on ?? date}` : ""}`);
+    history.replaceState(history.state, "", v === "week" ? "?vista=calendario" : `?vista=dia${on ?? date ? `&fecha=${on ?? date}` : ""}`);
   };
 
   const changeDay = (to: string) => {
@@ -147,11 +151,11 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
           {view === "day" && day && total ? <p className="muted">{recorded} de {total} registradas</p> : null}
         </div>
         <div className="seg compact" role="radiogroup" aria-label="Vista">
-          <button role="radio" aria-checked={view === "week"} className={view === "week" ? "on" : ""} onClick={() => showView("week")}>Calendario</button>
           <button role="radio" aria-checked={view === "day"} className={view === "day" ? "on" : ""} onClick={() => showView("day")}>Registrar</button>
+          <button role="radio" aria-checked={view === "week"} className={view === "week" ? "on" : ""} onClick={() => showView("week")}>Horario y reservas</button>
         </div>
       </div>
-      {view === "week" ? <WeekCalendar onOpenDay={(d) => showView("day", d)} /> : null}
+      {view === "week" ? <WeekCalendar onOpenDay={(d, t) => showView("day", d, t)} /> : null}
       {view === "day" ? <>
       <div className="page-head">
         <div className="day-pick">
@@ -181,16 +185,14 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
                 {s.classId ? <span className={s.cancelled ? "slot-check off" : "slot-check"} aria-hidden>{s.cancelled ? <X aria-hidden /> : <Check aria-hidden />}</span> : overdue(s) ? <span className="chip warn">Pendiente</span> : null}
                 {s.time && !s.cancelled ? (
                   <button className="book-chip" onClick={() => setRoster(s.time)} aria-label={`Reservas de las ${hhmm(s.time)}`}>
-                    {/* Until the Fitune integration, most bookings live in Fitune: a recorded class
-                        shows who came (the larger of the record and SLOU's bookings), so it matches "N personas". */}
-                    {s.classId ? "Llegaron" : "Reservas"} {s.classId ? Math.max(beds[s.time]?.taken ?? 0, s.people ?? 0) : beds[s.time]?.taken ?? 0}/{day!.beds}{beds[s.time]?.waitlist ? ` · ${beds[s.time].waitlist} en espera` : ""}
+                    Reservas {beds[s.time]?.taken ?? 0}/{day!.beds}{beds[s.time]?.waitlist ? ` · ${beds[s.time].waitlist} en espera` : ""}
                   </button>
                 ) : null}
               </div>
             );
             if (s.classId) {
               return (
-                <article key={key} className="panel slot is-done">
+                <article key={key} id={`attendance-${key}`} data-attendance-time={s.time ?? undefined} tabIndex={-1} className="panel slot is-done">
                   {head}
                   <p className="slot-who"><strong>{s.taughtBy}</strong>{s.taughtById !== s.regularTeacherId ? <span className="muted"> · suplió a {s.regularTeacher}</span> : null}</p>
                   <p className="slot-count">{s.cancelled ? "Cancelada" : `${s.people} ${s.people === 1 ? "persona" : "personas"}`}</p>
@@ -201,7 +203,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
             const chosen = (s.slotId && sub[s.slotId]) || s.teacherId;
             const unsaved = !!s.slotId && chosen !== s.teacherId;
             return (
-              <article key={key} className={overdue(s) ? "panel slot due" : unsaved ? "panel slot unsaved" : "panel slot"}>
+              <article key={key} id={`attendance-${key}`} data-attendance-time={s.time ?? undefined} tabIndex={-1} className={overdue(s) ? "panel slot due" : unsaved ? "panel slot unsaved" : "panel slot"}>
                 {head}
                 {s.slotId ? (
                   <label className="slot-who">
@@ -218,15 +220,15 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
                   <p className="muted small-note">La asistencia se registra el día de la clase.</p>
                 ) : (
                   <>
+                    <p className="tag">¿Cuántas personas llegaron?</p>
+                    <div className="count-pad" style={{ "--cols": counts.length } as React.CSSProperties} role="group" aria-label={`Personas en la clase de ${hhmm(s.time)}`}>
+                      {counts.map((n) => <button key={n} disabled={busy === key} onClick={() => record(s, n)} aria-label={`Registrar ${n} ${n === 1 ? "asistente" : "asistentes"} a las ${hhmm(s.time)}`}>{n}</button>)}
+                    </div>
                     {s.time && beds[s.time]?.taken ? (
-                      <button className="primary full" disabled={busy === key} onClick={() => record(s, beds[s.time!].checkedIn)}>
-                        Registrar con check-in: {beds[s.time].checkedIn} de {beds[s.time].taken} {beds[s.time].taken === 1 ? "reservada" : "reservadas"}
+                      <button className="secondary full" disabled={busy === key} onClick={() => record(s, beds[s.time!].checkedIn)}>
+                        Usar llegadas registradas: {beds[s.time].checkedIn}
                       </button>
                     ) : null}
-                    <p className="tag">{s.time && beds[s.time]?.taken ? "O toca cuántas llegaron en total" : "¿Cuántas personas llegaron?"}</p>
-                    <div className="count-pad" style={{ "--cols": counts.length } as React.CSSProperties} role="group" aria-label={`Personas en la clase de ${hhmm(s.time)}`}>
-                      {counts.map((n) => <button key={n} disabled={busy === key} onClick={() => record(s, n)}>{n}</button>)}
-                    </div>
                     <button className="secondary full" disabled={busy === key} onClick={() => record(s, null, true)}>Se canceló antes</button>
                   </>
                 )}

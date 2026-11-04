@@ -1,13 +1,12 @@
+import { ClipboardCheck, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "./api";
 import { Loading } from "./ui";
 import { Roster } from "./Roster";
 import { clock } from "./time";
 
-// The week at a glance, like Fitune's calendar: one column per day, one block
-// per class, and each reformer painted by how its booking pays (package,
-// Fitpass, TotalPass, Wellhub, courtesy). Tapping a class opens its list; the
-// day's header opens that day to record attendance.
+// The weekly calendar opens attendance first, with a separate booking action.
+// Platform colors describe reservations without exposing numbered places.
 
 interface Booking { id: string; userId: string; bed: number | null; via: string; platform?: string | null; status: string; source: string; name: string }
 interface AgendaClass { date: string; time: string; name: string; teacher: string; client: string | null; started: boolean; bookings: Booking[] }
@@ -47,7 +46,7 @@ function bedsOf(k: AgendaClass, beds: number) {
   return map;
 }
 
-export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void }) {
+export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string, time?: string) => void }) {
   const [from, setFrom] = useState(() => mondayOf(localToday()));
   const [week, setWeek] = useState<Agenda | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -104,12 +103,10 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void 
                     const waitlist = k.bookings.filter((b) => b.status === "waitlist").length;
                     const full = taken >= shown.beds;
                     return (
-                      <button
-                        key={`${k.time}-${n}`}
-                        className={`week-class${k.started ? " is-started" : ""}${full ? " is-full" : ""}`}
-                        onClick={() => setOpen({ date: d, time: k.time })}
-                        aria-label={`${hhmm(k.time)}, ${k.teacher}: ${taken} de ${shown.beds} reservadas${waitlist ? `, ${waitlist} en espera` : ""}`}
-                      >
+                      <article key={`${k.time}-${n}`} className={`week-class${k.started ? " is-started" : ""}${full ? " is-full" : ""}`}>
+                        <button className="week-record" onClick={() => onOpenDay(d, k.time)} aria-label={`Registrar asistentes de las ${hhmm(k.time)}, ${k.teacher}`}>
+                          <ClipboardCheck size={16} aria-hidden="true" /> Registrar
+                        </button>
                         <span className="week-class-top">
                           <strong>{hhmm(k.time)}</strong>
                           <span className={full ? "week-count full" : "week-count"}>{taken}/{shown.beds}</span>
@@ -123,7 +120,8 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string) => void 
                           ))}
                         </span>
                         {waitlist ? <span className="week-wait">{waitlist} en espera</span> : null}
-                      </button>
+                        <button className="week-reservations" onClick={() => setOpen({ date: d, time: k.time })} aria-label={`Ver ${taken} reservas de las ${hhmm(k.time)}`}><Users size={14} aria-hidden="true" /> Reservas</button>
+                      </article>
                     );
                   })}
                 </div>
