@@ -1,10 +1,11 @@
 import type { Context, Hono } from "hono";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import type { AppEnv, Env } from "./env";
+import type { AppEnv } from "./env";
 import { devLoginEnabled, requireRole, SESSION_DAYS, startSession, verifyGoogleCredential } from "./auth";
 import { now, randomToken, roleFor, sha256, toSessionUser, upsertGoogleUser, USER_COLUMNS, type UserRow } from "./db";
 import { isHuman } from "./human";
 import { emailCodeEnabled, sendEmailCode } from "./email";
+import { phoneCodeEnabled, sendWhatsAppCode } from "./whatsapp";
 import { hashPassword, validPassword, verifyPassword } from "./password";
 import { cleanName, normalizeEmail, normalizePhone, REFERRAL_SOURCES } from "./validate";
 
@@ -33,43 +34,12 @@ export function loginOptions(c: Context<AppEnv>) {
   return {
     email: dev || emailCodeEnabled(env),
     password: dev || emailCodeEnabled(env),
-    phone: (env.PHONE_CODE_CHANNEL === "whatsapp" && !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && env.WHATSAPP_OTP_TEMPLATE)) ? "whatsapp"
-      : (env.PHONE_CODE_CHANNEL === "sms" && !!(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_VERIFY_SID)) ? "sms"
-      : dev ? "dev" : null,
+    phone: phoneCodeEnabled(env) ? "whatsapp" : dev ? "dev" : null,
     google: !!env.GOOGLE_CLIENT_ID,
     apple: list(env.APPLE_CLIENT_IDS).length > 0,
     appleWebClientId: env.APPLE_WEB_CLIENT_ID && list(env.APPLE_CLIENT_IDS).includes(env.APPLE_WEB_CLIENT_ID) ? env.APPLE_WEB_CLIENT_ID : null,
   };
 }
-
-// ---------- delivery ----------
-
-// WhatsApp authentication templates carry the code in the body and in the copy-code button.
-async function sendWhatsAppCode(env: Env, phone: string, code: string) {
-  const res = await fetch(`https://graph.facebook.com/v21.0/${env.WHATSAPP_PHONE_ID}/messages`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      messaging_product: "whatsapp", to: `52${phone}`, type: "template",
-      template: {
-        name: env.WHATSAPP_OTP_TEMPLATE, language: { code: "es_MX" },
-        components: [
-          { type: "body", parameters: [{ type: "text", text: code }] },
-          { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: code }] },
-        ],
-      },
-    }),
-  });
-  if (!res.ok) throw new Error(`whatsapp_http_${res.status}`);
-}
-
-// Twilio Verify makes and checks the code itself.
-const twilio = (env: Env, path: string, form: Record<string, string>) =>
-  fetch(`https://verify.twilio.com/v2/Services/${env.TWILIO_VERIFY_SID}/${path}`, {
-    method: "POST",
-    headers: { Authorization: `Basic ${btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`)}`, "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(form),
-  });
 
 // ---------- who a proof belongs to ----------
 
@@ -201,11 +171,10 @@ export function registerLoginRoutes(app: Hono<AppEnv>) {
       return c.json({ error: "too_many_codes" }, 429);
     }
     const id = crypto.randomUUID(), code = sixDigits();
-    const viaTwilio = channel === "phone" && opts.phone === "sms";
     await db.batch([
       db.prepare("DELETE FROM login_codes WHERE created_at < ?").bind(minutesAgo(48 * 60)),
       db.prepare("INSERT INTO login_codes (id, channel, target, code_hash, ip, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .bind(id, channel, target, viaTwilio ? null : await sha256(`${id}:${code}`), ip, now(), later(CODE_MINUTES)),
+        .bind(id, channel, target, await sha256(`${id}:${code}`), ip, now(), later(CODE_MINUTES)),
     ]);
     if (devLoginEnabled(c) && (channel === "email" ? !emailCodeEnabled(c.env) : opts.phone === "dev")) {
       console.log(`[dev] sign-in code for ${target}: ${code}`);
@@ -213,10 +182,7 @@ export function registerLoginRoutes(app: Hono<AppEnv>) {
     }
     try {
       if (channel === "email") await sendEmailCode(c.env, target, code, CODE_MINUTES);
-      else if (viaTwilio) {
-        const res = await twilio(c.env, "Verifications", { To: `+52${target}`, Channel: "sms" });
-        if (!res.ok) throw new Error(`twilio_http_${res.status}`);
-      } else await sendWhatsAppCode(c.env, target, code);
+      else await sendWhatsAppCode(c.env, target, code);
     } catch (e) {
       console.log("sign-in code not sent:", channel, String(e));
       await db.prepare("DELETE FROM login_codes WHERE id = ?").bind(id).run();
@@ -236,17 +202,12 @@ export function registerLoginRoutes(app: Hono<AppEnv>) {
     const row = await db.prepare(
       "SELECT id, code_hash AS hash, attempts FROM login_codes WHERE target = ? AND channel = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1",
     ).bind(target, channel, now()).first<{ id: string; hash: string | null; attempts: number }>();
-    if (!row) return c.json({ error: "code_expired" }, 410);
+    if (!row?.hash) return c.json({ error: "code_expired" }, 410);
     if (row.attempts >= CODE_TRIES) return c.json({ error: "too_many_attempts" }, 429);
     // Count the try before checking it, so parallel guesses can't share one.
     const counted = await db.prepare("UPDATE login_codes SET attempts = attempts + 1 WHERE id = ? AND attempts < ? RETURNING attempts").bind(row.id, CODE_TRIES).first();
     if (!counted) return c.json({ error: "too_many_attempts" }, 429);
-    let ok: boolean;
-    if (row.hash) ok = (await sha256(`${row.id}:${code}`)) === row.hash;
-    else {
-      const res = await twilio(c.env, "VerificationCheck", { To: `+52${target}`, Code: code });
-      ok = res.ok && (await res.json<{ status?: string }>().catch(() => ({ status: "" }))).status === "approved";
-    }
+    const ok = (await sha256(`${row.id}:${code}`)) === row.hash;
     if (!ok) return c.json({ error: "invalid_code" }, 400);
     const passwordHash = b.newPassword === undefined ? null : await hashPassword(b.newPassword as string);
     const used = await db.prepare("UPDATE login_codes SET used_at = ? WHERE target = ? AND used_at IS NULL").bind(now(), target).run();

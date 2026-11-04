@@ -98,7 +98,7 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
   const devLogin = (e: React.FormEvent) => { e.preventDefault(); run(async () => { await api("/auth/dev", { method: "POST", body: { email: devEmail } }); onLogin(); }); };
 
   const codeDoor = doors?.email || doors?.phone;
-  const phoneVia = doors?.phone === "whatsapp" ? "por WhatsApp" : doors?.phone === "sms" ? "por SMS" : "";
+  const phoneVia = doors?.phone === "whatsapp" ? "por WhatsApp" : "";
 
   return (
     <main className="page">

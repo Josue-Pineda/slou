@@ -12,6 +12,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "smoke": "node scripts/smoke.mjs",
     "test:password": "node scripts/password-test.mjs",
+    "test:whatsapp": "node scripts/whatsapp-test.mjs",
     "test:email": "node scripts/email-code-test.mjs",
     "test:android-server": "node scripts/android-platform-test.mjs",
     "test:ios-server": "node scripts/appattest-test.mjs",

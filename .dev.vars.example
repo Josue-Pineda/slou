@@ -31,3 +31,11 @@ MAIL_FROM=
 
 # Loyalty is paused by default. Use 1 only to test or explicitly reactivate it.
 # LOYALTY_ENABLED=1
+
+# WhatsApp Cloud API. Production credentials are Worker secrets.
+# Phone sign-in appears only when token, phone ID and authentication template exist.
+# WHATSAPP_TOKEN=<Meta access token>
+# WHATSAPP_PHONE_ID=<business phone number ID>
+# WHATSAPP_OTP_TEMPLATE=<approved es_MX authentication template>
+# WHATSAPP_VERIFY_TOKEN=<webhook verification token>
+# WHATSAPP_APP_SECRET=<Meta app secret for signed delivery receipts>

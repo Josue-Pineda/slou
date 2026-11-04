@@ -29,6 +29,8 @@ jobs:
         run: npx tsc --noEmit
       - name: Email code provider checks
         run: npm run test:email
+      - name: WhatsApp authentication and messaging checks
+        run: npm run test:whatsapp
       - name: App Attest and APNs unit checks
         run: npm run test:ios-server
       - name: Android platform server checks

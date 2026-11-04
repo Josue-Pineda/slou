@@ -39,7 +39,7 @@ export interface Config {
   // The sign-in doors that are on (worker/login.ts loginOptions).
   // Packages paid in the app with Stripe Checkout (worker/stripe.ts).
   onlineSales?: boolean;
-  login?: { password?: boolean; email: boolean; phone: "whatsapp" | "sms" | "dev" | null; google: boolean; apple: boolean; appleWebClientId: string | null };
+  login?: { password?: boolean; email: boolean; phone: "whatsapp" | "dev" | null; google: boolean; apple: boolean; appleWebClientId: string | null };
 }
 
 export type Category = "smoothie" | "merch" | "other";

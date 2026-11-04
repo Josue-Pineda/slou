@@ -5,7 +5,7 @@ import { now, randomToken, sha256 } from "./db";
 import { syncFituneBookings, type FituneBooking } from "./bookings";
 import { localToday, normalizeTime } from "./util";
 import { normalizeEmail, normalizePhone } from "./validate";
-import { apiEnabled, render, sendTemplate, waLink, type TemplateRow } from "./whatsapp";
+import { apiEnabled, render, sendTemplate, verifyWhatsAppSignature, waLink, type TemplateRow } from "./whatsapp";
 
 type Ctx = Context<AppEnv>;
 const bad = (c: Ctx, error: string, status: 400 | 404 | 409 = 400) => c.json({ error }, status);
@@ -513,12 +513,14 @@ export function registerMessageRoutes(app: Hono<AppEnv>) {
 
   // Cloud API delivery receipts (option B). Meta calls this once the webhook is set up.
   app.get("/webhooks/whatsapp", (c) => {
-    const ok = c.env.WHATSAPP_VERIFY_TOKEN && c.req.query("hub.verify_token") === c.env.WHATSAPP_VERIFY_TOKEN;
+    const ok = c.req.query("hub.mode") === "subscribe" && c.env.WHATSAPP_VERIFY_TOKEN && c.req.query("hub.verify_token") === c.env.WHATSAPP_VERIFY_TOKEN;
     return ok ? c.text(c.req.query("hub.challenge") ?? "") : c.text("forbidden", 403);
   });
   app.post("/webhooks/whatsapp", async (c) => {
-    if (!apiEnabled(c.env)) return c.text("ok");
-    const data = await c.req.json<{ entry?: { changes?: { value?: { statuses?: { id: string; status: string }[] } }[] }[] }>().catch(() => ({}));
+    const body = await c.req.text();
+    if (!await verifyWhatsAppSignature(c.env, body, c.req.header("X-Hub-Signature-256"))) return c.text("forbidden", 403);
+    let data: unknown;
+    try { data = JSON.parse(body); } catch { return c.text("invalid payload", 400); }
     const statuses = ((data as { entry?: { changes?: { value?: { statuses?: { id: string; status: string }[] } }[] }[] }).entry ?? [])
       .flatMap((e) => e.changes ?? []).flatMap((ch) => ch.value?.statuses ?? [])
       .filter((s) => ["delivered", "read", "failed"].includes(s.status));

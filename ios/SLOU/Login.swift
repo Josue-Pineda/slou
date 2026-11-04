@@ -125,7 +125,7 @@ struct EntrarView: View {
                 }
                 Button(busy ? "Enviando…" : "Enviarme un código") { Task { await send() } }.disabled(busy || to.count < 6)
             } footer: {
-                Text(channel == "phone" ? (doors?.phone == "sms" ? "Te llega por SMS." : doors?.phone == "whatsapp" ? "Te llega por WhatsApp." : "") : "Si es tu primera vez, con eso creas tu cuenta.")
+                Text(channel == "phone" ? (doors?.phone == "whatsapp" ? "Te llega por WhatsApp." : "") : "Si es tu primera vez, con eso creas tu cuenta.")
             }
         } else {
             Section {

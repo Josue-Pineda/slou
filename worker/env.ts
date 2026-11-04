@@ -42,13 +42,9 @@ export interface Env {
   // Sign-in codes through Cloudflare Email Sending; MAIL_FROM must use an onboarded domain.
   EMAIL?: SendEmail;
   MAIL_FROM?: string;
-  // Phone codes: "whatsapp" (Cloud API above plus an approved authentication
-  // template, WHATSAPP_OTP_TEMPLATE) or "sms" (Twilio Verify). Unset = off.
-  PHONE_CODE_CHANNEL?: string;
+  // Phone codes use an approved WhatsApp authentication template. Missing credentials = off.
   WHATSAPP_OTP_TEMPLATE?: string;
-  TWILIO_ACCOUNT_SID?: string;
-  TWILIO_AUTH_TOKEN?: string;
-  TWILIO_VERIFY_SID?: string;
+  WHATSAPP_APP_SECRET?: string;
   // Sign in with Apple: comma-separated audiences — the app's bundle id
   // (mx.com.sloustudio.app) and the web Services ID. APPLE_WEB_CLIENT_ID is
   // the Services ID the web button uses; its return URL is <site>/api/auth/apple/redirect.

@@ -9,7 +9,7 @@ CREATE UNIQUE INDEX idx_users_apple ON users (apple_sub) WHERE apple_sub IS NOT 
 UPDATE users SET email_verified_at = created_at WHERE google_sub IS NOT NULL AND email_verified_at IS NULL;
 
 -- One-time sign-in codes: 6 digits, 10 minutes, 5 tries, stored hashed.
--- With Twilio Verify the provider holds the code and code_hash stays NULL.
+-- Codes are hashed locally; phone delivery uses an approved WhatsApp template.
 CREATE TABLE login_codes (
   id          TEXT PRIMARY KEY,
   channel     TEXT NOT NULL CHECK (channel IN ('email', 'phone')),

@@ -193,7 +193,6 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
                         })
                         Text(
                             when {
-                                channel == "phone" && doors?.phone == "sms" -> "Te llega por SMS."
                                 channel == "phone" && doors?.phone == "whatsapp" -> "Te llega por WhatsApp."
                                 channel == "phone" -> ""
                                 else -> "Si es tu primera vez, con eso creas tu cuenta."

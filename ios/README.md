@@ -31,7 +31,7 @@ sign-in is optional, with password creation/reset through a verified email code.
 
 One screen, the same doors as the web, and only the ones `/api/config` →
 `login` says are on: a 6-digit code by **email** (Resend) or **phone**
-(WhatsApp Cloud API or Twilio Verify), **Google** (needs `GOOGLE_IOS_CLIENT_ID`)
+(WhatsApp Cloud API), **Google** (needs `GOOGLE_IOS_CLIENT_ID`)
 and **Sign in with Apple** (needs `APPLE_CLIENT_IDS`). Each door proves an email
 or a phone and opens the account it belongs to; someone new completes name,
 phone and privacy once (`/auth/complete`). Staff use the same screen: the server
