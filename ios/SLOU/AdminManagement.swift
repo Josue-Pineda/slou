@@ -160,7 +160,7 @@ struct AdminTeacherForm: View {
                     } else { Text("Usa la tabla general del estudio desde la fecha elegida.").font(.caption).foregroundStyle(Color.muted) }
                 }
                 if scheme != "per_class_tiered" { TextField(scheme == "weekly_fixed" ? "Sueldo por semana" : "Pago por clase", text: $rate).keyboardType(.decimalPad) }
-                Text("Un cambio de tarifa aplica a las clases que se registren de aquí en adelante; las ya registradas conservan su pago.").font(.caption).foregroundStyle(Color.muted)
+                Text("La tarifa por asistencia recalcula las clases desde la fecha indicada. Los pagos realizados y los importes manuales se conservan.").font(.caption).foregroundStyle(Color.muted)
                 if scheme == "per_class_flat" { Text("Una tarifa de $0 registra clases sin cobrar.").font(.caption).foregroundStyle(Color.muted) }
             }
             if teacher != nil { Section { Toggle("Activa", isOn: $active); Text("Desactivar conserva el historial y retira el acceso de maestra.").font(.caption).foregroundStyle(Color.muted) } }

@@ -631,7 +631,7 @@ export function TeacherForm({ teacher, tiers, today, onClose, onSaved }: { teach
           <>
             <label><span className="tag">Llevar su saldo desde <span className="muted">(opcional)</span></span><input type="date" value={f.balanceFrom} onChange={(e) => setF({ ...f, balanceFrom: e.target.value })} /><span className="muted hint">Las clases y pagos anteriores siguen en los reportes, pero no cuentan para lo que se le debe.</span></label>
             <label className="toggle"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> Activa</label>
-            <p className="muted hint">Un cambio de tarifa aplica a las clases que se registren de aquí en adelante; las ya registradas conservan su pago.</p>
+            <p className="muted hint">La tarifa por asistencia recalcula las clases desde la fecha indicada. Los pagos realizados y los importes manuales se conservan.</p>
           </>
         ) : null}
         <button type="submit" className="primary" disabled={busy}>{busy ? "Guardando…" : teacher ? "Guardar cambios" : "Agregar maestra"}</button>

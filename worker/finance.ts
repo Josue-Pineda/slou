@@ -117,15 +117,21 @@ function payRuleStatement(c: Ctx, id: string, b: TeacherChange) {
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(teacher_id, starts_on) DO UPDATE SET tiers_json = excluded.tiers_json, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
     .bind(id, b.tiersFrom, b.tiers === null ? null : JSON.stringify([...b.tiers!].sort((a, b) => a.minPeople - b.minPeople)), c.get("user").id, now());
 }
-// Resolve by the class date, including when an old class is entered later.
+// One resolver for recording, resetting, restoring and repricing automatic classes.
+const ATTENDANCE_PAY_SQL = (teacher: string, date: string, people: string) => `COALESCE(
+  (SELECT json_extract(tier.value, '$.rateCents') FROM json_each(
+    (SELECT tiers_json FROM teacher_pay_rules WHERE teacher_id = ${teacher} AND starts_on <= ${date} ORDER BY starts_on DESC LIMIT 1)
+  ) tier WHERE json_extract(tier.value, '$.minPeople') <= ${people}
+    ORDER BY json_extract(tier.value, '$.minPeople') DESC LIMIT 1),
+  (SELECT rate_cents FROM pay_tiers WHERE min_people <= ${people} ORDER BY min_people DESC LIMIT 1), 0)`;
 async function attendancePay(db: D1Database, teacherId: string, date: string, people: number) {
-  const rule = await db.prepare("SELECT tiers_json FROM teacher_pay_rules WHERE teacher_id = ? AND starts_on <= ? ORDER BY starts_on DESC LIMIT 1").bind(teacherId, date).first<{ tiers_json: string | null }>();
-  if (rule?.tiers_json) {
-    const tiers = JSON.parse(rule.tiers_json) as PayTier[];
-    return tiers.filter((t) => t.minPeople <= people).sort((a, b) => b.minPeople - a.minPeople)[0]?.rateCents ?? 0;
-  }
-  const tier = await db.prepare("SELECT rate_cents FROM pay_tiers WHERE min_people <= ? ORDER BY min_people DESC LIMIT 1").bind(people).first<{ rate_cents: number }>();
-  return tier?.rate_cents ?? 0;
+  const row = await db.prepare(`SELECT ${ATTENDANCE_PAY_SQL("?1", "?2", "?3")} AS cents`).bind(teacherId, date, people).first<{ cents: number }>();
+  return row?.cents ?? 0;
+}
+function repriceAttendanceStatement(db: D1Database, teacherId: string, startsOn: string) {
+  return db.prepare(`UPDATE teacher_classes SET pay_cents = ${ATTENDANCE_PAY_SQL("teacher_classes.teacher_id", "teacher_classes.class_date", "teacher_classes.people")}
+    WHERE teacher_id = ?1 AND class_date >= ?2 AND voided_at IS NULL AND cancelled = 0 AND pay_custom = 0 AND people IS NOT NULL`)
+    .bind(teacherId, startsOn);
 }
 
 interface TeacherRow { id: string; name: string; pay_scheme: (typeof SCHEMES)[number]; rate_cents: number | null; active: number; balance_from: string }
@@ -206,7 +212,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     return c.json({ id });
   });
 
-  // A new rate applies to classes recorded from now on; past classes keep what they paid.
+  // Dated attendance rules and automatic class amounts change atomically; payments and manual amounts stay intact.
   app.patch("/admin/finance/teachers/:id", admin, async (c) => {
     const cur = await c.env.DB.prepare("SELECT * FROM teachers WHERE id = ?").bind(c.req.param("id")).first<TeacherRow>();
     if (!cur) return bad(c, "teacher_not_found", 404);
@@ -224,6 +230,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
         c.env.DB.prepare("UPDATE teachers SET name = ?, pay_scheme = ?, rate_cents = ?, active = ?, balance_from = ? WHERE id = ?")
           .bind(name, scheme, rate, b.active === undefined ? cur.active : b.active ? 1 : 0, b.balanceFrom ?? cur.balance_from, cur.id),
         ...(b.tiers !== undefined ? [payRuleStatement(c, cur.id, b)] : []),
+        ...(scheme === "per_class_tiered" && b.tiers !== undefined ? [repriceAttendanceStatement(c.env.DB, cur.id, b.tiersFrom!)] : []),
       ]);
     } catch (e) {
       if (/UNIQUE/i.test(String(e))) return bad(c, "teacher_exists", 409);
@@ -1177,7 +1184,11 @@ export async function restoreClass(c: Ctx, id: string, isAdmin: boolean) {
   if (!k) return false;
   const [mon, sun] = weekOf(k.class_date);
   try {
-    const [res] = await db.batch([
+    const [, res] = await db.batch([
+      // A restored automatic class must use any dated rate changed while it was voided.
+      db.prepare(`UPDATE teacher_classes SET pay_cents = ${ATTENDANCE_PAY_SQL("teacher_classes.teacher_id", "teacher_classes.class_date", "teacher_classes.people")}
+        WHERE id = ? AND voided_at IS NOT NULL AND ${editableBy(isAdmin)} AND cancelled = 0 AND pay_custom = 0 AND people IS NOT NULL
+          AND (SELECT pay_scheme FROM teachers WHERE id = teacher_classes.teacher_id) = 'per_class_tiered'`).bind(id),
       db.prepare(`UPDATE teacher_classes SET voided_at = NULL WHERE id = ? AND voided_at IS NOT NULL AND ${editableBy(isAdmin)}`).bind(id),
       // If the week got paid through another class meanwhile, this one comes back at 0.
       db.prepare(
