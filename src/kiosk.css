@@ -1,8 +1,8 @@
 .kiosk { min-height: 100dvh; padding: clamp(20px,4vw,64px); display: flex; flex-direction: column; gap: 32px; }
 .kiosk header { display:flex; align-items:center; justify-content:space-between; gap:20px; }
-.kiosk-brand { font-size:32px; font-weight:800; letter-spacing:.12em; }
+.kiosk-brand { font-size:32px; font-weight:800; letter-spacing:0; }
 .kiosk-panel { width:min(100%,820px); margin:auto; padding:clamp(24px,5vw,64px); border-radius:28px; background:var(--card,#FFFDF9); display:grid; gap:20px; }
-.kiosk h1 { font-size:clamp(28px,4vw,44px); line-height:1.15; margin:0; overflow-wrap:anywhere; }
+.kiosk h1 { font-size:32px; line-height:1.15; margin:0; overflow-wrap:anywhere; }
 .kiosk p { margin:0; }
 .kiosk form { display:grid; gap:10px; }
 .kiosk-search { display:flex; gap:12px; }
