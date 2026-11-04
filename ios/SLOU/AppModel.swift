@@ -4,7 +4,7 @@ import SwiftUI
 // tabs stay in sync after a booking or a cancellation.
 @MainActor
 final class AppModel: ObservableObject {
-    enum Phase { case loading, signedOut, signedIn }
+    enum Phase { case loading, signedOut, signedIn, kiosk }
 
     @Published var phase: Phase = .loading
     @Published var me: Me?
@@ -35,6 +35,16 @@ final class AppModel: ObservableObject {
         }
         if let t = env["SLOU_TAB"] { tab = t }
         #endif
+        // A shared device must never fall back into a cached staff account.
+        if UserDefaults.standard.bool(forKey: "slouKioskActive") {
+            me = nil; schedule = nil; offerFaceID = false; phase = .kiosk
+            return
+        }
+        if (try? await API.shared.get("/kiosk", as: KioskInfo.self)) != nil {
+            UserDefaults.standard.set(true, forKey: "slouKioskActive")
+            me = nil; schedule = nil; offerFaceID = false; phase = .kiosk
+            return
+        }
         do {
             me = try await API.shared.get("/me", as: Me.self)
             phase = .signedIn

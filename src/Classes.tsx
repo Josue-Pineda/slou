@@ -143,6 +143,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
       <div className="page-head">
         <div>
           <h1>Clases y reservas</h1>
+          <a href="/staff/kiosco">Abrir kiosco de check-in</a>
           {view === "day" && day && total ? <p className="muted">{recorded} de {total} registradas</p> : null}
         </div>
         <div className="seg compact" role="radiogroup" aria-label="Vista">

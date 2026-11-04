@@ -12,6 +12,7 @@ struct SLOUApp: App {
             Group {
                 switch model.phase {
                 case .loading: SplashView()
+                case .kiosk: KioskView()
                 case .signedOut: WelcomeView()
                 case .signedIn: if model.isStaff { StaffTabs() } else { MainTabs() }
                 }

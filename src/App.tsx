@@ -1,5 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, setStudioBeds, type Card as CardData, type Config, type History, type User } from "./api";
+import KioskSetup from "./KioskSetup";
+import Kiosk from "./Kiosk";
 import Login from "./Login";
 import Register from "./Register";
 import CardPage, { CUSTOMER_HOME } from "./Card";
@@ -46,12 +48,19 @@ export default function App() {
     }
   }, []);
 
-  useEffect(() => { startNavigation(); startMotion(); }, []);
+  useEffect(() => {
+    startNavigation(); startMotion();
+    // A shared kiosk device must recheck auth when restoring a cached staff page.
+    const resume = (event: PageTransitionEvent) => { if (event.persisted) location.reload(); };
+    window.addEventListener("pageshow", resume);
+    return () => window.removeEventListener("pageshow", resume);
+  }, []);
   useEffect(() => {
     api<Config>("/config").then((cfg) => { setStudioBeds(cfg.beds); setConfig(cfg); });
     refresh();
   }, [refresh]);
 
+  if (path === "/kiosco") return <Kiosk />;
   if (path === "/privacidad") return <Privacy />;
   if (path === "/compra") return <PurchaseDone />;
   if (!config || me === undefined) return <main className="center muted">Cargando…</main>;
@@ -100,6 +109,7 @@ export default function App() {
     return work(<Teacher {...props} />);
   }
   if (role !== "customer") {
+    if (path === "/staff/kiosco") return work(<KioskSetup />);
     if (path === "/staff/hoy") return work(<Today {...props} />);
     if (path === "/staff/productos" || path === "/admin/productos") return work(<Products {...props} />);
     if (path.startsWith("/staff/productos/")) return work(<ProductDetail id={decodeURIComponent(path.split("/")[3])} {...props} />);

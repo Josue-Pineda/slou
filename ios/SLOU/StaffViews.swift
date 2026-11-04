@@ -65,6 +65,7 @@ struct StaffAccountMenu: ViewModifier {
                             Task { if FaceID.saved { try? await FaceID.forget() } else { try? await FaceID.enroll() } }
                         }
                     }
+                    NavigationLink("Kiosco de check-in") { KioskSetupView() }
                     Link("Abrir la administración web", destination: APIConfig.base.appending(path: model.me?.user.role == "admin" ? "admin" : "staff"))
                     Button("Cerrar sesión", role: .destructive) { Task { await model.signOut() } }
                 } label: { Image(systemName: "person.crop.circle") }

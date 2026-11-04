@@ -54,6 +54,8 @@ jobs:
         run: npm run test:teacher-pay -- http://localhost:5173
       - name: Admin catalog checks
         run: npm run test:admin -- http://localhost:5173
+      - name: Kiosk access and check-in checks
+        run: npm run test:kiosk -- http://localhost:5173
       - name: Password and session policy checks
         run: SLOU_STATE=.wrangler/state npm run test:password -- http://localhost:5173
       - name: Android token API checks

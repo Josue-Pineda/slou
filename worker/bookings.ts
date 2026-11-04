@@ -89,7 +89,7 @@ async function classAt(env: Env, date: string, time: string) {
   return (await classesBetween(env, date, date)).find((k) => k.time === time) ?? null;
 }
 
-interface BookingRow { id: string; user_id: string; class_date: string; class_time: string; bed: number | null; via: Via; package_id: string | null; status: string; created_at: string; source?: string; external_id?: string | null }
+export interface BookingRow { id: string; user_id: string; class_date: string; class_time: string; bed: number | null; via: Via; package_id: string | null; status: string; created_at: string; source?: string; external_id?: string | null }
 
 // The package a booking takes its credit from: valid on the class day, with a
 // class left, the one that expires first. "Morning" packages are for classes
@@ -270,10 +270,23 @@ function mirror(env: Env, b: BookingRow, status: "attended" | "no_show", classNa
   return env.DB.prepare(
     `INSERT INTO client_visits (id, user_id, package_id, source, external_id, class_date, class_time, class_name, status, platform, created_at)
      SELECT ?1, ?2, ?3, 'slou', ?4, ?5, ?6, ?7, ?8, ?9, ?10
-     WHERE NOT EXISTS (SELECT 1 FROM client_visits x WHERE x.source = 'fitune' AND x.external_id = ?11)
+     WHERE EXISTS (SELECT 1 FROM bookings b WHERE b.id = ?4 AND b.status = ?8)
+       AND NOT EXISTS (SELECT 1 FROM client_visits x WHERE x.source = 'fitune' AND x.external_id = ?11)
      ON CONFLICT (source, external_id) WHERE external_id IS NOT NULL DO UPDATE SET status = excluded.status, package_id = excluded.package_id`,
   ).bind(crypto.randomUUID(), b.user_id, b.package_id, b.id, b.class_date, b.class_time, className, status,
     b.via === "package" ? null : b.via, now(), b.external_id ?? "");
+}
+
+// A kiosk can only confirm a live reservation, including an idempotent retry.
+export async function kioskCheckIn(c: Ctx, b: BookingRow): Promise<boolean> {
+  const k = await classAt(c.env, b.class_date, b.class_time);
+  if (!k) return false;
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE bookings SET status = 'attended', updated_by = ?, updated_at = ? WHERE id = ? AND status = 'booked'")
+      .bind(c.get("user").id, now(), b.id),
+    mirror(c.env, b, "attended", k.name),
+  ]);
+  return (await c.env.DB.prepare("SELECT status FROM bookings WHERE id = ?").bind(b.id).first<{ status: string }>())?.status === "attended";
 }
 
 export async function setStatus(c: Ctx, b: BookingRow, status: "attended" | "no_show" | "cancelled" | "late_cancel") {

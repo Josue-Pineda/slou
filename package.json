@@ -21,6 +21,7 @@
     "test:admin": "node scripts/admin-management-test.mjs",
     "test:teachers": "node scripts/teacher-attendance-test.mjs",
     "test:teacher-pay": "node scripts/teacher-pay-test.mjs",
+    "test:kiosk": "node scripts/kiosk-test.mjs",
     "test:loyalty-pause": "node scripts/loyalty-pause-test.mjs"
   },
   "dependencies": {
