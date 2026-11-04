@@ -1,5 +1,4 @@
 import SwiftUI
-import CoreImage.CIFilterBuiltins
 
 // Mis clases: upcoming bookings, with cancel (the server decides if it is late).
 struct MyClassesView: View {
@@ -52,53 +51,6 @@ struct MyClassesView: View {
     }
 }
 
-// Mi código: the QR reception scans to find her and check her in.
-struct CardView: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var brightness: CGFloat?
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 20) {
-                if let me = model.me {
-                    VStack(spacing: 16) {
-                        Logo(height: 30)
-                        if let qr = QR.image("SLOU:\(me.user.publicId)") {
-                            Image(uiImage: qr).interpolation(.none).resizable().scaledToFit().frame(width: 220, height: 220)
-                                .accessibilityLabel("Tu código QR")
-                        }
-                        Text(me.user.name ?? "").font(.headline).foregroundStyle(Color.ink)
-                        Text("Muéstralo en recepción al llegar a tu clase.").font(.subheadline).foregroundStyle(Color.muted)
-                    }
-                    .padding(24)
-                    .frame(maxWidth: .infinity)
-                    .background(LinearGradient(colors: [Color(hex: 0xE8E0D5), Color.passMid, Color(hex: 0xE6DDD2)], startPoint: .top, endPoint: .bottom),
-                                in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                }
-                Spacer()
-            }
-            .padding(16)
-            .background(Color.page)
-            .navigationTitle("Mi código")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Cerrar") { dismiss() } } }
-            .onAppear { brightness = UIScreen.main.brightness; UIScreen.main.brightness = max(UIScreen.main.brightness, 0.8) }
-            .onDisappear { if let brightness { UIScreen.main.brightness = brightness } }
-        }
-    }
-}
-
-enum QR {
-    static func image(_ text: String) -> UIImage? {
-        let f = CIFilter.qrCodeGenerator()
-        f.message = Data(text.utf8)
-        f.correctionLevel = "M"
-        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 10, y: 10)),
-              let cg = CIContext().createCGImage(out, from: out.extent) else { return nil }
-        return UIImage(cgImage: cg)
-    }
-}
-
 // Cuenta: who she is, buying packages, and signing out.
 struct AccountView: View {
     @EnvironmentObject var model: AppModel
@@ -123,7 +75,6 @@ struct AccountView: View {
                     NavigationLink { ClientHistoryView(purchases: false) } label: { Label { Text("Historial de reservas") } icon: { Image(uiImage: PilatesSymbol.booking.image).renderingMode(.template) } }
                     NavigationLink { ClientHistoryView(purchases: true) } label: { Label("Historial de compras", systemImage: "bag") }
                     NavigationLink { ClientPackagesView() } label: { Label { Text("Membresías y créditos") } icon: { Image(uiImage: PilatesSymbol.packages.image).renderingMode(.template) } }
-                    Button { model.showCode = true } label: { Label("Mi código de acceso", systemImage: "qrcode") }
                 }
                 Section("Mi cuenta") {
                     NavigationLink {

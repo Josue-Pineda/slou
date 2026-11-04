@@ -1,6 +1,6 @@
-# Slou — tarjeta de lealtad
+# SLOU — operación del estudio
 
-Cada 8 smoothies, uno gratis. Las clientas se registran con nombre, apellido, teléfono y correo, y muestran su QR; recepción lo escanea con el iPad y suma sellos. Recepción y admin entran con Google. Recepción también da de alta y edita clientas en `/staff/clientas`; solo admin las borra o las importa desde un CSV (con vista previa antes de escribir). Cada cambio queda en `customer_changes`.
+Reservas, asistencia por nombre, paquetes y administración del estudio. Recepción registra la llegada desde la lista de la clase; las clientas no necesitan mostrar un QR. El programa de lealtad está pausado: se conservan el código y el historial, pero no se acumulan ni canjean sellos. Recepción también da de alta y edita clientas; cada cambio queda en `customer_changes`.
 
 - **App:** React (Vite), servida como Static Assets de Cloudflare.
 - **API:** Worker con Hono en `/api/*` (`worker/`).
@@ -18,7 +18,9 @@ npm run dev
 
 Abre http://localhost:5173 para registrarte como clienta. En `/staff` hay un login solo con correo (`DEV_LOGIN`) que sustituye al botón de Google: `admin@slou.test` entra como admin, y cualquier otro correo tiene que darse de alta antes en `/admin`. Ese login no existe fuera de localhost.
 
-Con el servidor corriendo, `npm run smoke` prueba todas las reglas de negocio. El smoke espera una base vacía: `npm run db:reset:local` la borra y aplica las migraciones (con el servidor apagado).
+La lealtad está apagada por defecto. Para probar esa pausa, ejecuta `npm run test:loyalty-pause -- http://localhost:5173`. Para la regresión del código de lealtad conservado, agrega `LOYALTY_ENABLED=1` solo a `.dev.vars` local antes de iniciar el servidor; no lo configures en producción mientras siga pausada.
+
+Con el servidor corriendo en ese modo de regresión, `npm run smoke` prueba todas las reglas de negocio. El smoke espera una base vacía: `npm run db:reset:local` la borra y aplica las migraciones (con el servidor apagado).
 
 En la Mac la base local vive en `~/Library/Caches/slou/state`, no en `.wrangler/state`: el repo está en `~/Documents`, que sincroniza iCloud, y iCloud tocando los archivos de SQLite mientras el emulador escribe hacía fallar peticiones al azar con `D1_ERROR: internal error` (2 de 8 corridas del smoke; 0 de 8 fuera de iCloud). `scripts/local-state.mjs` decide la ruta para `vite` y para las migraciones; `SLOU_STATE` la cambia. En CI (Linux) sigue en `.wrangler/state`.
 

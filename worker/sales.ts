@@ -4,7 +4,7 @@ import { requireRole } from "./auth";
 import { balanceOf, customerByPublicId, now } from "./db";
 import { memberView } from "./members";
 import { PRODUCT_SELECT, type ProductRow } from "./products";
-import { isEventId, STAMPS_PER_REWARD } from "./rules";
+import { isEventId, loyaltyEnabled, STAMPS_PER_REWARD } from "./rules";
 import { isDate, localToday, offsetHours, tz } from "./util";
 
 const MAX_LINES = 20;
@@ -68,6 +68,7 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
       rewardProductId?: string | null;
       paymentMethod?: string;
     }>();
+    if (b.rewardProductId && !loyaltyEnabled(c.env)) return c.json({ error: "loyalty_paused" }, 409);
     if (!isEventId(b.saleId)) return c.json({ error: "invalid_event_id" }, 400);
 
     // A retry after a dropped connection returns the sale already recorded.
@@ -102,7 +103,7 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
     const customer = b.customerPublicId ? await customerByPublicId(c.env, b.customerPublicId) : null;
     if (b.customerPublicId && !customer) return c.json({ error: "member_not_found" }, 404);
 
-    const stamps = customer
+    const stamps = customer && loyaltyEnabled(c.env)
       ? [...qtyById].reduce((n, [id, q]) => n + (byId.get(id)!.earns_stamp ? q : 0), 0)
       : 0;
     if (customer && customer.email === staff.email && (stamps > 0 || rewardId)) {

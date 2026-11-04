@@ -389,7 +389,7 @@ export function MemberSearch({ onPick, autoFocus = false }: { onPick: (m: Member
       {state.status === "error" ? <p className="error">{state.error}</p> : null}
       {state.status === "done" && state.results.length === 0 ? (
         <Empty title={`No encontramos a nadie con “${state.for}”`}>
-          Revisa cómo se escribe o prueba con su teléfono. Si no tiene tarjeta, puede crearla escaneando el QR del Front Desk.
+          Revisa cómo se escribe o prueba con su teléfono. Si no está registrada, agrégala como nueva clienta.
         </Empty>
       ) : null}
       {state.results.length > 0 ? (
@@ -402,10 +402,7 @@ export function MemberSearch({ onPick, autoFocus = false }: { onPick: (m: Member
                   <strong>{m.name ?? "Sin nombre"}</strong>
                   <span className="muted">{m.phoneLast4 ? `Tel. ···${m.phoneLast4}` : m.email}</span>
                 </span>
-                <span className="result-side">
-                  {m.card.rewardsAvailable > 0 ? <span className="chip reward">Premio</span> : null}
-                  <span className="muted">{m.card.progress}/{m.card.stampsPerReward}</span>
-                </span>
+
               </button>
             </li>
           ))}

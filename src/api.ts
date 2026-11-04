@@ -122,7 +122,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 }
 
 export const ERROR_TEXT: Record<string, string> = {
-  member_not_found: "No encontramos esa tarjeta.",
+  member_not_found: "No encontramos a esa clienta.",
+  loyalty_paused: "El programa de lealtad está pausado.",
   not_enough_stamps: "Todavía no completa sus sellos.",
   cannot_stamp_self: "No puedes sellar tu propia tarjeta. Pídele a otra compañera que registre la venta.",
   cannot_redeem_self: "No puedes canjear en tu propia tarjeta.",

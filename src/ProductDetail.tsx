@@ -17,7 +17,7 @@ interface Detail {
 }
 
 const MOVE: Record<Movement["kind"], string> = { restock: "Entrada", sale: "Venta", void: "Venta cancelada", adjust: "Ajuste de conteo" };
-const KIND_LABEL: Record<string, string> = { smoothie: "Smoothie", merch: "Producto de tienda", other: "Bebida sin sello" };
+const KIND_LABEL: Record<string, string> = { smoothie: "Smoothie", merch: "Producto de tienda", other: "Otro producto" };
 const FIELD: Record<string, string> = { created: "Alta", category: "Tipo", name: "Nombre", group: "Grupo", price: "Precio", cost: "Costo", active: "Visible en ventas",
   description: "Descripción en el sitio", site_section: "Sección del sitio", buy_url: "Liga de compra" };
 const SECTION: Record<string, string> = { "": "No se muestra", new: "Nuevo en SLOU", more: "Más de SLOU", club: "SLOU Club" };

@@ -38,6 +38,8 @@ jobs:
       - name: Start the app locally
         run: |
           cp .dev.vars.example .dev.vars
+          # Exercise the preserved loyalty implementation in legacy regression tests only.
+          echo "LOYALTY_ENABLED=1" >> .dev.vars
           node scripts/vapid.mjs --dev
           npx wrangler d1 migrations apply DB --local
           npx vite --port 5173 --strictPort > dev.log 2>&1 &

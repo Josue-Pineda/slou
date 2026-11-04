@@ -48,12 +48,11 @@ struct MainTabs: View {
             guard let open else { return }
             // "clases" (a class reminder) opens Mis clases inside Reservar.
             if open == "clases" { model.tab = "reservar"; model.showMine = true }
-            else if open == "tarjeta" { model.tab = "cuenta"; model.showCode = true }
+            else if open == "tarjeta" { model.tab = "reservar"; model.showMine = true }
             else { model.tab = open }
             reminders.openTab = nil
             Task { await model.refreshSchedule() }
         }
-        .sheet(isPresented: $model.showCode) { CardView() }
         .task { await reminders.refreshOnLaunch() }
     }
 }

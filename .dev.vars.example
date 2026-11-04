@@ -28,3 +28,6 @@ MAIL_FROM=
 # Production: configure a bare sender address on an onboarded Cloudflare domain.
 # MAIL_FROM=acceso@your-domain.example
 # Local bindings simulate delivery; do not set remote=true in automated tests.
+
+# Loyalty is paused by default. Use 1 only to test or explicitly reactivate it.
+# LOYALTY_ENABLED=1

@@ -2,7 +2,6 @@ package mx.com.sloustudio.app.ui.shell
 
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,14 +26,10 @@ import mx.com.sloustudio.app.platform.Reminders
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Banknote
@@ -46,13 +41,9 @@ import com.composables.icons.lucide.CircleUser
 import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MessagesSquare
-import com.composables.icons.lucide.QrCode
 import com.composables.icons.lucide.ShoppingCart
 import com.composables.icons.lucide.Users
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import mx.com.sloustudio.app.platform.BiometricToggle
-import mx.com.sloustudio.app.platform.QrImage
 import mx.com.sloustudio.app.session.AppViewModel
 import mx.com.sloustudio.app.ui.account.AccountScreen
 import mx.com.sloustudio.app.ui.book.BookScreen
@@ -81,7 +72,6 @@ private val clientTabs = listOf(
     TabSpec("inicio", "Inicio", PilatesIcons.Home),
     TabSpec("reservar", "Reservar", PilatesIcons.Booking),
     TabSpec("comunidad", "Comunidad", Lucide.MessagesSquare),
-    TabSpec("tarjeta", "Mi código", Lucide.QrCode),
     TabSpec("cuenta", "Cuenta", Lucide.CircleUser),
 )
 
@@ -141,7 +131,6 @@ fun SignedIn(model: AppViewModel) {
                 "inicio" -> HomeScreen(model, onBuy = buy)
                 "reservar" -> BookScreen(model, onBuy = buy)
                 "comunidad" -> CommunityScreen(model)
-                "tarjeta" -> Scrolling { MyCode(model) }
                 "cuenta" -> AccountScreen(model, onBuy = buy, extraSettings = { BiometricToggle() })
                 "resumen" -> SummaryScreen(model, onClients = { clients = true })
                 "venta" -> SaleScreen(model.sale)
@@ -170,28 +159,4 @@ private fun StaffPlaceholder(title: String, model: AppViewModel) {
     }
     Panel(Modifier.riseIn(1)) { BiometricToggle() }
     PrimaryButton("Salir", tint = Slou.brand, onClick = model::signOut, modifier = Modifier.riseIn(2))
-}
-
-/** Mi código: the QR reception scans to find her and check her in ("SLOU:<publicId>"). */
-@Composable
-private fun MyCode(model: AppViewModel) {
-    val publicId = model.me?.user?.publicId ?: return
-    // Drawn off the main thread: the first QR of a launch loads ZXing.
-    val qr by produceState<ImageBitmap?>(null, publicId) {
-        value = withContext(Dispatchers.Default) { QrImage.bitmap("SLOU:$publicId").asImageBitmap() }
-    }
-    SectionTitle("Mi código")
-    Panel(Modifier.riseIn(0)) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Logo(height = 24.dp)
-                val image = qr
-                if (image != null) Image(
-                    image, contentDescription = "Tu código QR", filterQuality = FilterQuality.None,
-                    modifier = Modifier.padding(top = 14.dp).size(220.dp).background(Slou.surface),
-                ) else Box(Modifier.padding(top = 14.dp).size(220.dp).background(Slou.passMid, Slou.fieldShape))
-                Tag("Muéstralo en recepción", modifier = Modifier.padding(top = 8.dp))
-            }
-        }
-    }
 }

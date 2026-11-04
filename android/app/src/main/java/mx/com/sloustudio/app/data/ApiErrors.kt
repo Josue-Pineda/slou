@@ -36,7 +36,7 @@ object ApiErrors {
         "attest_unsupported" to "Este dispositivo no puede verificar la app. Crea tu cuenta en recepción.",
         "attest_failed" to "No pudimos verificar la app con Apple. Intenta de nuevo en un momento.",
         "no_booking_now" to "No tiene una clase reservada en este momento.",
-        "member_not_found" to "No encontramos esa tarjeta.",
+        "member_not_found" to "No encontramos esa clienta.",
         "not_staff" to "Esa cuenta de Google no es del equipo SLOU.",
         "invalid_credential" to "Google no confirmó la cuenta. Intenta de nuevo.",
         "google_failed" to "No se pudo entrar con Google. Intenta de nuevo.",

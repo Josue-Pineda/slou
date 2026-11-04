@@ -9,10 +9,10 @@ every screen is native and talks to `/api` with the session cookie.
 | Reservar | Compact day calendar, classes, place reservation, waiver and waitlist | `/me/schedule`, `/me/waiver`, `/me/bookings` |
 | Paquetes | Active memberships, remaining classes and purchase flow | `/me/schedule`, `/me/packages/for-sale` |
 | Comunidad | Studio posts, likes and comments | `/community/posts` |
-| Perfil | Reservation/purchase history, personal data, notifications and QR | `/me`, `/auth/logout` |
+| Perfil | Reservation/purchase history, personal data and notifications | `/me`, `/auth/logout` |
 
-`Mis reservas` lives inside Reservar. `Mi código` opens from Perfil and from the
-next class on Inicio; arrival notifications still open the QR. The photo shown
+`Mis reservas` lives inside Reservar. Reception checks clients in by name from
+the class roster; arrival notifications open reservations. The photo shown
 is the account's existing Google photo. Editing profile photos and managing saved
 payment methods are not supported by the server yet; their profile screens say so.
 Reservation history returns the latest 100 bookings; purchases return the latest

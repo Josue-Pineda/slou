@@ -167,8 +167,8 @@ struct NextClassCard: View {
                 Text(Fmt.long(b.date)).font(.subheadline)
                 if let teacher = k?.teacher { Text("Con \(teacher)").font(.subheadline) }
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 20) { reservationButton; codeButton }
-                    VStack(alignment: .leading, spacing: 12) { reservationButton; codeButton }
+                    HStack(spacing: 20) { reservationButton }
+                    VStack(alignment: .leading, spacing: 12) { reservationButton }
                 }.padding(.top, 6)
             } else {
                 Text(model.schedule == nil ? "Consultando tus reservas…" : "Haz espacio para ti").font(.title2.weight(.semibold))
@@ -180,10 +180,6 @@ struct NextClassCard: View {
     }
     private var reservationButton: some View {
         Button("Ver mi reserva") { model.tab = "reservar"; model.showMine = true }
-            .font(.headline).foregroundStyle(Color.surface)
-    }
-    private var codeButton: some View {
-        Button { model.showCode = true } label: { Label("Mi código", systemImage: "qrcode") }
             .font(.headline).foregroundStyle(Color.surface)
     }
 }

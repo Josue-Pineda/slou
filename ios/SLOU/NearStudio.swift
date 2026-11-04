@@ -2,7 +2,7 @@ import CoreLocation
 import UserNotifications
 
 // "Llegaste a SLOU": a notification when she arrives at the studio, with her
-// class, so the card is ready at the counter. iOS watches the area
+// class, so reception can find her by name. iOS watches the area
 // itself (a location trigger); the app never tracks or sends her location, and
 // it only needs "while using the app" permission.
 @MainActor
@@ -53,12 +53,12 @@ final class NearStudio: NSObject, ObservableObject, CLLocationManagerDelegate {
         let content = UNMutableNotificationContent()
         content.title = "Llegaste a SLOU"
         if let next {
-            content.body = "Tu clase es a las \(Fmt.time(next.time)). Muestra tu código en recepción."
+            content.body = "Tu clase es a las \(Fmt.time(next.time)). Da tu nombre en recepción para registrar tu llegada."
         } else {
-            content.body = "Muestra tu código en recepción al llegar."
+            content.body = "Da tu nombre en recepción para registrar tu llegada."
         }
         content.sound = .default
-        content.userInfo = ["tab": "tarjeta"]
+        content.userInfo = ["tab": "clases"]
         let region = CLCircularRegion(center: Self.studio, radius: 150, identifier: Self.requestId)
         region.notifyOnEntry = true
         region.notifyOnExit = false

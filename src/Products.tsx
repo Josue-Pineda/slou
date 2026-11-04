@@ -150,7 +150,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
                 <span className="num">{mxn(p.priceCents)}{p.costCents != null ? <span className="muted block small">costo {mxn(p.costCents)}</span> : null}</span>
                 {p.trackStock ? (
                   <span className={`stock${(p.stock ?? 0) <= 0 ? " out" : (p.stock ?? 0) <= 3 ? " low" : ""}`}>{(p.stock ?? 0) < 0 ? "Revisar conteo" : (p.stock ?? 0) === 0 ? "Agotado" : `${p.stock} ${p.stock === 1 ? "pza" : "pzas"}`}</span>
-                ) : <span className="muted small">{p.package ? `${p.package.credits ?? "Ilimitadas"} ${p.package.credits === 1 ? "clase" : "clases"} · ${p.package.days} días` : p.earnsStamp ? "Da 1 sello" : "Sin inventario"}</span>}
+                ) : <span className="muted small">{p.package ? `${p.package.credits ?? "Ilimitadas"} ${p.package.credits === 1 ? "clase" : "clases"} · ${p.package.days} días` : "Sin inventario"}</span>}
                 <span className="product-actions">
                   {p.trackStock ? <button className="link" onClick={() => setRestockFor({ id: p.id, qty: "" })}>Entrada</button> : null}
                 </span>

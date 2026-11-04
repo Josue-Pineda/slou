@@ -135,7 +135,7 @@ export default function Register({ config, onRegistered, onSignIn }: { config: C
           {config.turnstileSiteKey ? <div ref={tsRef} className="turnstile" /> : null}
           {error ? <p className="error">{error}</p> : null}
           <button type="submit" className="primary" disabled={busy || (!!config.turnstileSiteKey && !token)}>
-            {busy ? "Creando…" : "Crear mi tarjeta"}
+            {busy ? "Creando…" : "Crear mi cuenta"}
           </button>
           {onSignIn ? <button type="button" className="link" onClick={onSignIn}>Ya tengo cuenta: entrar</button> : null}
           <p className="muted small-note">¿Ya tienes cuenta? Entra con un código por correo o recupera tu contraseña.</p>

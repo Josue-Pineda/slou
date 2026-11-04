@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Minus, Plus, ScanLine, Search } from "lucide-react";
-import { api, ApiError, errorText, mxn, PAYMENT_LABEL, type Member, type Product, type Sale, type User } from "./api";
-import Scanner from "./Scanner";
+import { Minus, Plus, Search } from "lucide-react";
+import { api, errorText, mxn, PAYMENT_LABEL, type Member, type Product, type Sale, type User } from "./api";
 import { Empty, Loading, MemberSearch, Modal, staffNav, useToast, WorkBar } from "./ui";
 import { CustomerForm } from "./CustomerAdmin";
 import { StaffAlerts } from "./Home";
-import { clock } from "./time";
 
 type Pay = "card" | "cash";
 
@@ -21,7 +19,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
   const [saleId, setSaleId] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ sale: Sale; member: Member | null } | null>(null);
-  const [picker, setPicker] = useState<"scan" | "search" | "create" | null>(null);
+  const [picker, setPicker] = useState<"search" | "create" | null>(null);
   const [find, setFind] = useState("");
 
   const loadProducts = useCallback(() => {
@@ -58,7 +56,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
       return next;
     });
 
-  const onScan = useCallback(
+  const selectCustomer = useCallback(
     async (publicId: string) => {
       setPicker(null);
       try {
@@ -81,14 +79,6 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
     setSaleId(crypto.randomUUID());
   };
 
-  // "/staff?canjear=<publicId>" (an older link from Clientas): load her straight away.
-  useEffect(() => {
-    const id = new URLSearchParams(location.search).get("canjear");
-    if (!id) return;
-    history.replaceState(history.state, "", "/staff");
-    onScan(id);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   const charge = async () => {
     setBusy(true);
     try {
@@ -110,16 +100,6 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
     }
   };
 
-  // Scanning her card also checks her in to the class she booked for now.
-  const checkIn = async () => {
-    if (!member) return;
-    try {
-      const r = await api<{ time: string; bed: number }>("/staff/bookings/checkin-card", { method: "POST", body: { publicId: member.publicId } });
-      toast(`Check-in listo: clase de las ${clock(r.time)}`);
-    } catch (e) {
-      toast(e instanceof ApiError && e.code === "no_booking_now" ? "No tiene reserva en la próxima hora. Agrégala en Clases y reservas." : errorText(e), "error");
-    }
-  };
   const bar = <WorkBar title={user.role === "admin" ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />;
 
   if (done) {
@@ -192,15 +172,11 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
               </div>
             ) : (
               <>
-                <div className="two">
-                  <button className="secondary" onClick={() => setPicker("scan")}><ScanLine className="btn-icon" aria-hidden />Escanear</button>
-                  <button className="secondary" onClick={() => setPicker("search")}><Search className="btn-icon" aria-hidden />Buscar</button>
-                </div>
+                <button className="secondary full" onClick={() => setPicker("search")}><Search className="btn-icon" aria-hidden />Buscar clienta</button>
                 <button className="secondary full" onClick={() => setPicker("create")}><Plus className="btn-icon" aria-hidden />Clienta nueva</button>
                 <p className="muted hint">Sin clienta, la venta se registra igual. Un paquete de clases sí necesita a la clienta.</p>
               </>
             )}
-            {member ? <button className="secondary small" onClick={checkIn}>Llegó a su clase (check-in)</button> : null}
           </div>
 
           <div className="ticket-block grow">
@@ -251,18 +227,12 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
         </aside>
       </div>
 
-      {picker === "scan" ? (
-        <Modal title="Escanear su código" onClose={() => setPicker(null)}>
-          <Scanner onCard={onScan} />
-          <button className="link" onClick={() => setPicker("search")}>No trae el celular: buscar por nombre</button>
-        </Modal>
-      ) : null}
       {picker === "create" ? (
         <CustomerForm
           onClose={() => setPicker(null)}
           onSaved={async (created) => {
             setPicker(null);
-            if (created) await onScan(created.publicId);
+            if (created) await selectCustomer(created.publicId);
           }}
         />
       ) : null}

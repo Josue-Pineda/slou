@@ -89,7 +89,6 @@ dependencies {
     implementation(libs.credentials)
     implementation(libs.credentials.play.services)
     implementation(libs.googleid)
-    implementation(libs.zxing.core)
     implementation(libs.lucide)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)

@@ -929,15 +929,15 @@ check("reception sees upcoming bookings in the client profile", (await staff("GE
 check("the client profile shows the health notes", (await staff("GET", `/staff/customers/${bkMe.id}/profile`)).body?.healthNotes === "Lesión leve de rodilla");
 const bkSet = await admin("GET", "/admin/booking-settings");
 check("booking rules are readable by admin", bkSet.body?.waiverText?.length > 20, bkSet.body);
-// A class this hour: scanning the card checks her in; recording the class marks the rest as no-show.
+// Select her by name and check in by booking id; recording marks the rest as no-show.
 const nowHour = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(11, 13) + ":00";
 const bkToday = fu_fd(0);
 const bkExtra = await staff("POST", "/staff/classes/extra", { date: bkToday, time: nowHour, teacherId: bkTeacher.id });
-await staff("POST", "/staff/bookings", { userId: bkUsers[2].id, date: bkToday, time: nowHour, via: "courtesy" });
+const bkArrival = await staff("POST", "/staff/bookings", { userId: bkUsers[2].id, date: bkToday, time: nowHour, via: "courtesy" });
 await staff("POST", "/staff/bookings", { userId: bkUsers[3].id, date: bkToday, time: nowHour, via: "courtesy" });
-const bkCard = await staff("POST", "/staff/bookings/checkin-card", { publicId: bkUsers[2].publicId });
-check("scanning her card checks her in to this hour's class", bkCard.status === 200 && bkCard.body.time === nowHour, bkCard.body);
-check("no class booked now: the scan says so", (await staff("POST", "/staff/bookings/checkin-card", { publicId: bkUsers[4].publicId })).body?.error === "no_booking_now");
+const bkCheckin = await staff("POST", `/staff/bookings/${bkArrival.body.booking.id}/checkin`);
+check("reception checks in a named client by booking id", bkCheckin.status === 200);
+check("retired QR check-in endpoint is unavailable", (await staff("POST", "/staff/bookings/checkin-card", { publicId: bkUsers[4].publicId })).status === 404);
 await staff("POST", "/staff/classes", { planId: bkExtra.body.id, teacherId: bkTeacher.id, date: bkToday, people: 1 });
 const bkSettled = (await staff("GET", `/staff/bookings/roster?date=${bkToday}&time=${nowHour}`)).body.bookings;
 check("recording the class marks who did not come as no-show", bkSettled.find((b) => b.userId === bkUsers[2].id)?.status === "attended" && bkSettled.find((b) => b.userId === bkUsers[3].id)?.status === "no_show", bkSettled);
@@ -1385,7 +1385,7 @@ const revoked = await sell(staff, { items: [{ productId: verde.id, qty: 1 }], pa
 check("removed staff loses access immediately", revoked.status === 403, revoked);
 
 const del = await newPhone("DELETE", "/me");
-check("deleted account: session gone, QR dead", del.status === 200 && (await newPhone("GET", "/me")).status === 401 && (await admin("GET", `/staff/member/${anaUser.publicId}`)).status === 404);
+check("deleted account: session and customer lookup unavailable", del.status === 200 && (await newPhone("GET", "/me")).status === 401 && (await admin("GET", `/staff/member/${anaUser.publicId}`)).status === 404);
 check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
 
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");

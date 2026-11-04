@@ -139,7 +139,7 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
       people: check.map((r) => ({
         id: r.id, name: [r.first, r.last].filter(Boolean).join(" ") || "Clienta", phone: r.phone, optIn: false, ask: "check" as const,
         note: `se registró el ${short(localDate(r.createdAt, offsetHours(env)))}`,
-        text: `¡Hola ${(r.first ?? "").trim().split(/\s+/)[0]}! 🤍 Bienvenida a SLOU. Este es el WhatsApp del estudio: por aquí te avisamos de tus clases y tus sellos.`,
+        text: `¡Hola ${(r.first ?? "").trim().split(/\s+/)[0]}! 🤍 Bienvenida a SLOU. Este es el WhatsApp del estudio: por aquí te avisamos de tus clases.`,
       })),
     });
   }

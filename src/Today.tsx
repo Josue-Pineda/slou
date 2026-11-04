@@ -37,7 +37,7 @@ export default function Today({ user, onLogout }: { user: User; onLogout: () => 
   const doVoid = async (id: string) => {
     try {
       await api(`/staff/sales/${id}/void`, { method: "POST", body: { reason } });
-      toast("Venta cancelada. Se revirtieron sellos e inventario.");
+      toast("Venta cancelada. Se revirtió el inventario.");
       setVoiding(null);
       setReason("");
       load();
@@ -90,7 +90,7 @@ export default function Today({ user, onLogout }: { user: User; onLogout: () => 
               <span className="sale-time">{timeOf(s.createdAt)}</span>
               <span className="sale-main">
                 <strong>{itemsSummary(s.items)}</strong>
-                <span className="muted">{s.customerName || "Sin tarjeta"} · {s.staffName}{s.voidedAt ? ` · Cancelada: ${s.voidReason}` : ""}</span>
+                <span className="muted">{s.customerName || "Sin clienta"} · {s.staffName}{s.voidedAt ? ` · Cancelada: ${s.voidReason}` : ""}</span>
               </span>
               <span className={`chip pay-${s.paymentMethod}`}>{PAYMENT_LABEL[s.paymentMethod]}</span>
               {s.edited ? <span className="chip edited" title="Corregida por administración">Editada</span> : null}
@@ -180,7 +180,7 @@ function EditSale({ sale, onClose, onSaved }: { sale: Sale; onClose: () => void;
   const show = (c: SaleChange, v: string) => (c.field === "payment_method" ? PAYMENT_LABEL[v as Sale["paymentMethod"]] ?? v : `${dateOf(v)} ${timeOf(v)}`);
   return (
     <Modal title="Editar venta" onClose={onClose}>
-      <p className="muted">{itemsSummary(sale.items)} · {mxn(sale.totalCents)} · {sale.customerName || "Sin tarjeta"}</p>
+      <p className="muted">{itemsSummary(sale.items)} · {mxn(sale.totalCents)} · {sale.customerName || "Sin clienta"}</p>
       <form className="product-form" onSubmit={save}>
         <div className="quick-dates">
           <button type="button" className={f.date === yesterday() ? "chip on" : "chip"} onClick={() => setF({ ...f, date: yesterday() })}>Fue ayer</button>
@@ -196,7 +196,7 @@ function EditSale({ sale, onClose, onSaved }: { sale: Sale; onClose: () => void;
             ))}
           </div>
         ) : null}
-        <p className="muted hint">Los sellos e inventario de esta venta se mueven a la nueva fecha. Para cambiar productos o clienta, cancela la venta y regístrala de nuevo.</p>
+        <p className="muted hint">La venta y sus movimientos se mueven a la nueva fecha. Para cambiar productos o clienta, cancela la venta y regístrala de nuevo.</p>
         <button type="submit" className="primary" disabled={f.date === start.date && f.time === start.time && f.payment === sale.paymentMethod}>Guardar cambios</button>
       </form>
       {changes.length ? (

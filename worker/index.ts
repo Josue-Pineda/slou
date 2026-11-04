@@ -26,7 +26,7 @@ import { registerMyStatsRoutes } from "./mystats";
 import { registerMessageRoutes } from "./messages";
 import { registerInsightRoutes } from "./insights";
 import { registerStripeRoutes, stripeOn } from "./stripe";
-import { cardState, isEventId, MAX_ADJUST, STAMPS_PER_REWARD, STUDIO_BEDS } from "./rules";
+import { cardState, isEventId, loyaltyEnabled, MAX_ADJUST, STAMPS_PER_REWARD, STUDIO_BEDS } from "./rules";
 
 const app = new Hono<AppEnv>().basePath("/api");
 
@@ -62,6 +62,7 @@ app.get("/config", (c) =>
     googleRedirect: c.env.GOOGLE_LOGIN_REDIRECT === "1",
     devLogin: devLoginEnabled(c),
     googleIosClientId: c.env.GOOGLE_IOS_CLIENT_ID || null,
+    loyaltyEnabled: loyaltyEnabled(c.env),
     stampsPerReward: STAMPS_PER_REWARD,
     beds: STUDIO_BEDS,
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET ? c.env.TURNSTILE_SITE_KEY : null,
@@ -275,6 +276,7 @@ app.get("/admin/members/:id/events", requireRole("admin"), async (c) => {
 });
 
 app.post("/admin/adjust", requireRole("admin"), async (c) => {
+  if (!loyaltyEnabled(c.env)) return c.json({ error: "loyalty_paused" }, 409);
   const admin = c.get("user");
   const { eventId, userId, qty, note } = await c.req.json<{ eventId?: string; userId?: string; qty?: number; note?: string }>();
   if (!isEventId(eventId)) return c.json({ error: "invalid_event_id" }, 400);

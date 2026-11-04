@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { now } from "./db";
-import { isEventId } from "./rules";
+import { isEventId, loyaltyEnabled } from "./rules";
 import { localToday, tz } from "./util";
 
 export interface ProductRow {
@@ -260,7 +260,7 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
       // Becoming a smoothie: give the stamps those purchases should have earned,
       // one adjustment per sale and tied to it, so voiding that sale later takes
       // them back like any other. Stamps already given are never taken away.
-      if (next.category === "smoothie" && b.grantStamps !== false) {
+      if (loyaltyEnabled(c.env) && next.category === "smoothie" && b.grantStamps !== false) {
         // Runs before the relabel in the same batch; MISSING_STAMPS counts this product either way.
         stmts.splice(stmts.length - 1, 0,
           db.prepare(

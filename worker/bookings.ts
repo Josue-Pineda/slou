@@ -462,21 +462,6 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
     return c.json({ ok: true });
   });
 
-  // Scanning her card at the counter checks her in to the class she is booked in
-  // now (from an hour before to an hour after it starts).
-  app.post("/staff/bookings/checkin-card", staff, async (c) => {
-    const { publicId } = await c.req.json<{ publicId?: string }>();
-    const m = publicId ? await customerByPublicId(c.env, publicId) : null;
-    if (!m) return c.json({ error: "member_not_found" }, 404);
-    const today = localToday(c.env);
-    const { results } = await c.env.DB.prepare("SELECT * FROM bookings WHERE user_id = ? AND class_date = ? AND status = 'booked' ORDER BY class_time")
-      .bind(m.id, today).all<BookingRow>();
-    const b = results.find((x) => Math.abs(hoursUntil(c.env, x.class_date, x.class_time)) <= 1);
-    if (!b) return c.json({ error: "no_booking_now" }, 404);
-    await setStatus(c, b, "attended");
-    return c.json({ ok: true, time: b.class_time, bed: b.bed });
-  });
-
   // ---------- admin: booking rules ----------
 
   app.get("/admin/booking-settings", requireRole("admin"), async (c) => c.json(await settings(c.env)));

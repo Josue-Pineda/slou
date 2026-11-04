@@ -53,7 +53,7 @@ struct APIError: LocalizedError {
         "attest_unsupported": "Este dispositivo no puede verificar la app. Crea tu cuenta en recepción.",
         "attest_failed": "No pudimos verificar la app con Apple. Intenta de nuevo en un momento.",
         "no_booking_now": "No tiene una clase reservada en este momento.",
-        "member_not_found": "No encontramos esa tarjeta.",
+        "member_not_found": "No encontramos esa clienta.",
         "not_staff": "Esa cuenta de Google no es del equipo SLOU.",
         "invalid_credential": "Google no confirmó la cuenta. Intenta de nuevo.",
         "google_failed": "No se pudo entrar con Google. Intenta de nuevo.",

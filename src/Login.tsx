@@ -150,7 +150,7 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
                   </form>
                 ) : null}
                 {!codeDoor && !doors?.google && !doors?.appleWebClientId && !config.devLogin ? <p className="error">Todavía no hay forma de entrar configurada.</p> : null}
-                {onRegister ? <button className="link" onClick={onRegister}>Crear mi tarjeta con el formulario</button> : null}
+                {onRegister ? <button className="link" onClick={onRegister}>Crear mi cuenta con el formulario</button> : null}
               </>
             ) : (
               <form className="code-form" onSubmit={(e) => { e.preventDefault(); verify(); }}>

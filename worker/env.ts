@@ -7,6 +7,7 @@ export interface Env {
   ADMIN_EMAILS: string;
   STUDIO_NAME: string;
   DEV_LOGIN?: string;
+  LOYALTY_ENABLED?: string;
   // Pause API requests and reminders while a database is being moved.
   MAINTENANCE_MODE?: string;
   // Web Push (class reminders): the VAPID private key as a JWK (secret), and who to contact.

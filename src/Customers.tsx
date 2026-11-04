@@ -97,7 +97,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
       {!rows && !error ? <Loading /> : null}
       {rows && rows.length === 0 ? (
         <Empty title={query ? `No encontramos a nadie con “${query}”` : "No hay clientas en este filtro"}>
-          {query ? "Prueba con el teléfono o el correo." : filter === "all" ? "Aparecen aquí cuando se registran con el QR del Front Desk o las das de alta con “Nueva clienta”." : "Prueba con otro filtro."}
+          {query ? "Prueba con el teléfono o el correo." : filter === "all" ? "Aparecen aquí cuando se registran en SLOU o las das de alta con “Nueva clienta”." : "Prueba con otro filtro."}
         </Empty>
       ) : null}
       {rows && rows.length > 0 ? (

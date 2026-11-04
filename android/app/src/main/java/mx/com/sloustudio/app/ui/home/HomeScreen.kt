@@ -54,7 +54,6 @@ import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Flame
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.PersonStanding
-import com.composables.icons.lucide.QrCode
 import com.composables.icons.lucide.ShoppingBag
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Trophy
@@ -145,7 +144,6 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit) {
 
             Row(Modifier.riseIn(2), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 QuickAction("Reservar", PilatesIcons.Booking, Modifier.weight(1f)) { model.tab = "reservar"; model.showMine = false }
-                QuickAction("Mi código", Lucide.QrCode, Modifier.weight(1f)) { model.tab = "tarjeta" }
                 QuickAction("Comprar", Lucide.ShoppingBag, Modifier.weight(1f), onBuy)
             }
 

@@ -54,7 +54,7 @@ export function CustomerForm({ id, initial, onClose, onSaved }: { id?: string; i
         <label className="check"><input type="checkbox" checked={form.marketingOptIn} onChange={set("marketingOptIn")} /> Acepta recibir promociones</label>
         {error ? <p className="error">{error}</p> : null}
         <button type="submit" className="primary" disabled={busy}>{busy ? "Guardando…" : id ? "Guardar cambios" : "Registrar clienta"}</button>
-        {!id ? <p className="muted hint">Su tarjeta empieza en 0 sellos. Para abrirla en su celular, búscala y genera el QR de recuperación.</p> : null}
+        {!id ? <p className="muted hint">Puede entrar a SLOU con su correo. Para registrar su llegada, basta con buscarla por nombre.</p> : null}
       </form>
     </Modal>
   );
@@ -64,8 +64,8 @@ const REASON: Record<string, string> = {
   invalid_name: "Falta nombre o apellido",
   invalid_phone: "Teléfono no válido (10 dígitos)",
   invalid_email: "Correo no válido",
-  phone_taken: "Ese teléfono ya tiene tarjeta",
-  email_taken: "Ese correo ya tiene tarjeta",
+  phone_taken: "Ese teléfono ya está registrado",
+  email_taken: "Ese correo ya está registrado",
   phone_repeated: "Teléfono repetido en el archivo",
   email_repeated: "Correo repetido en el archivo",
 };
@@ -124,7 +124,7 @@ export function ImportCustomers({ onClose, onDone }: { onClose: () => void; onDo
   return (
     <Modal title="Importar clientas" onClose={onClose}>
       <p className="muted hint">
-        Un CSV con columnas <strong>Nombre</strong>, <strong>Apellido</strong>, <strong>Teléfono</strong> y <strong>Correo</strong> (opcional: <strong>Acepta promociones</strong> con Sí/No). Sirve el mismo formato que “Exportar todas”. Todas empiezan en 0 sellos.
+        Un CSV con columnas <strong>Nombre</strong>, <strong>Apellido</strong>, <strong>Teléfono</strong> y <strong>Correo</strong> (opcional: <strong>Acepta promociones</strong> con Sí/No). Sirve el mismo formato que “Exportar todas”.
       </p>
       <input type="file" accept=".csv,text/csv" aria-label="Archivo CSV" onChange={pick} disabled={busy} />
       {error ? <p className="error">{error}</p> : null}

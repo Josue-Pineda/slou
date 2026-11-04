@@ -12,7 +12,6 @@ final class AppModel: ObservableObject {
     @Published var error: String?
     @Published var tab = "inicio"
     @Published var showMine = false
-    @Published var showCode = false
     /// Ask "¿Entrar con Face ID la próxima vez?" once she is in.
     @Published var offerFaceID = false
     #if DEBUG
