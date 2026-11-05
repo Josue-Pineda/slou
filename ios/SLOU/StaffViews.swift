@@ -257,6 +257,7 @@ struct NewSaleView: View {
                 if let error { Section { Text(error).foregroundStyle(Color.danger) } }
             }
             .scrollContentBackground(.hidden).background(Color.page)
+            .tabContentStart()
             .staffAccountMenu("Nueva venta")
             // Picking her in the search comes back to the sale.
             .navigationDestination(isPresented: $searching) {
@@ -359,6 +360,7 @@ struct ClientSearchList: View {
                         .foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(32)
                 }
             }
+            .tabContentStart()
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Nombre, correo o teléfono")
             .task(id: query) {
                 guard query.count >= 2 else { results = []; searched = false; return }
@@ -525,7 +527,7 @@ struct SummaryView: View {
                             Image(systemName: "sun.max").font(.title3).foregroundStyle(Color.ok)
                             Text(Fmt.long(AgendaView.iso(.now))).font(.subheadline.weight(.medium)).foregroundStyle(Color.muted)
                             Spacer(minLength: 0)
-                        }.padding(.top, 8)
+                        }
                         alerts(h)
                         SectionTitle("Hoy")
                         HStack(spacing: 12) {

@@ -76,7 +76,7 @@ struct CommunityView: View {
                 }
                 if let error { Text(error).foregroundStyle(Color.danger) }
             }
-            .padding(16)
+            .padding([.horizontal, .bottom], 16)
         }
         .background(Color.page)
         .screenHeading("Comunidad")

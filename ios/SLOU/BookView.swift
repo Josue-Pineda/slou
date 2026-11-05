@@ -90,7 +90,7 @@ struct BookView: View {
                             } else if model.schedule?.open == true {
                                 Panel { Text("Aún no hay clases publicadas. Vuelve pronto para ver los próximos horarios.") }
                             }
-                        }.padding(.horizontal, 20).padding(.vertical, 10)
+                        }.padding(.horizontal, 20).padding(.bottom, 10)
                     }.refreshable { await model.refreshSchedule() }
                 }
             }

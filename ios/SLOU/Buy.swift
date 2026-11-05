@@ -157,7 +157,7 @@ struct ClientPackagesView: View {
                 Text("La disponibilidad para cada fecha se confirma al reservar.")
                     .font(.footnote).foregroundStyle(Color.muted)
                 NavigationLink { ClientHistoryView(purchases: true) } label: { Label("Ver mis compras", systemImage: "bag") }.font(.headline)
-            }.padding(20)
+            }.padding([.horizontal, .bottom], 20)
         }
         .background(Color.page).screenHeading("Paquetes y membresías")
         .refreshable { await model.refresh() }

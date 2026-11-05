@@ -50,7 +50,7 @@ enum PayDate {
     static func shiftMonth(_ ym: String, by n: Int) -> String { String(iso(Calendar.current.date(byAdding: .month, value: n, to: Fmt.day("\(ym)-15")) ?? .now).prefix(7)) }
 }
 
-// Semana / Mes is the first row in both payroll lists.
+// Keep the mode selector aligned with the other tab controls, outside grouped list insets.
 private struct ModePicker: View {
     @Binding var mode: String
     var body: some View {
@@ -59,7 +59,6 @@ private struct ModePicker: View {
             Text("Mes").tag("mes")
         }
         .pickerStyle(.segmented)
-        .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
     }
 }
 
@@ -72,8 +71,9 @@ struct PayrollView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if mode == "semana" { PayrollWeekView(mode: $mode) } else { PayrollMonthView(mode: $mode) }
+            VStack(spacing: 8) {
+                ModePicker(mode: $mode).padding(.horizontal, 16)
+                if mode == "semana" { PayrollWeekView() } else { PayrollMonthView() }
             }
             .background(Color.page)
             .staffAccountMenu("Nómina")
@@ -84,7 +84,6 @@ struct PayrollView: View {
 // MARK: - Semana
 
 struct PayrollWeekView: View {
-    @Binding var mode: String
     @State private var week: String?
     @State private var board: PayrollWeek?
     @State private var error: String?
@@ -100,7 +99,6 @@ struct PayrollWeekView: View {
 
     var body: some View {
         List {
-            ModePicker(mode: $mode)
             if let b = board {
                 Section {
                     HStack {
@@ -157,7 +155,7 @@ struct PayrollWeekView: View {
             }
             if let error { Text(error).foregroundStyle(Color.danger) }
         }
-        .contentMargins(.top, 8, for: .scrollContent)
+        .tabContentStart()
         .listSectionSpacing(12)
         .scrollContentBackground(.hidden).background(Color.page)
         .refreshable { await load() }
@@ -518,14 +516,12 @@ private struct ExtraSheet: View {
 // MARK: - Mes
 
 private struct PayrollMonthView: View {
-    @Binding var mode: String
     @State private var month: String?
     @State private var data: PayrollMonth?
     @State private var error: String?
 
     var body: some View {
         List {
-            ModePicker(mode: $mode)
             if let d = data {
                 Section {
                     HStack {
@@ -560,7 +556,7 @@ private struct PayrollMonthView: View {
             }
             if let error { Text(error).foregroundStyle(Color.danger) }
         }
-        .contentMargins(.top, 8, for: .scrollContent)
+        .tabContentStart()
         .listSectionSpacing(12)
         .scrollContentBackground(.hidden).background(Color.page)
         .refreshable { await load() }

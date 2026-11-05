@@ -35,6 +35,7 @@ struct MyClassesView: View {
                 }
             }
             .scrollContentBackground(.hidden).background(Color.page)
+            .tabContentStart()
             .refreshable { await model.refreshSchedule() }
             .sheet(isPresented: $buying) { BuyPackagesView() }
             .sheet(item: $detail) { BookSheet(k: $0).environmentObject(model) }
@@ -121,6 +122,7 @@ struct AccountView: View {
                 }
             }
             .scrollContentBackground(.hidden).background(Color.page)
+            .tabContentStart()
             .screenHeading("Perfil")
             .task { await model.refresh() }
             .refreshable { await model.refresh() }

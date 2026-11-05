@@ -61,6 +61,11 @@ struct SectionTitle: View {
 }
 
 extension View {
+    /// Match the scroll start of Statistics without changing the safe area.
+    func tabContentStart() -> some View {
+        contentMargins(.top, 0, for: .scrollContent)
+    }
+
     /// Give main screens a stronger title without reserving a large-title row.
     func screenHeading(_ title: String) -> some View {
         navigationTitle(title)
