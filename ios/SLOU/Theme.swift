@@ -60,6 +60,24 @@ struct SectionTitle: View {
     }
 }
 
+extension View {
+    /// Give main screens a stronger title without reserving a large-title row.
+    func screenHeading(_ title: String) -> some View {
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+    }
+}
+
 /// Two or three choices as segments: ink for the chosen one, like the web's page tabs.
 /// Used in toolbars, where iOS 26 glass ignores the segmented control's tint.
 struct PillSwitch<Value: Hashable>: View {

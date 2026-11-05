@@ -159,7 +159,7 @@ struct ClientPackagesView: View {
                 NavigationLink { ClientHistoryView(purchases: true) } label: { Label("Ver mis compras", systemImage: "bag") }.font(.headline)
             }.padding(20)
         }
-        .background(Color.page).navigationTitle("Paquetes y membresías").navigationBarTitleDisplayMode(.inline)
+        .background(Color.page).screenHeading("Paquetes y membresías")
         .refreshable { await model.refresh() }
         .task { await model.refresh() }
         .sheet(isPresented: $buying) { BuyPackagesView() }

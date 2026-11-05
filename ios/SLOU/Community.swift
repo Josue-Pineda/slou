@@ -79,7 +79,7 @@ struct CommunityView: View {
             .padding(16)
         }
         .background(Color.page)
-        .navigationTitle("Comunidad").navigationBarTitleDisplayMode(.inline)
+        .screenHeading("Comunidad")
         .toolbar {
             if staff { ToolbarItem(placement: .topBarTrailing) { Button { composing = true } label: { Label("Publicar", systemImage: "square.and.pencil") } } }
         }

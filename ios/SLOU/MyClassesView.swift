@@ -121,7 +121,7 @@ struct AccountView: View {
                 }
             }
             .scrollContentBackground(.hidden).background(Color.page)
-            .navigationTitle("Perfil").navigationBarTitleDisplayMode(.inline)
+            .screenHeading("Perfil")
             .task { await model.refresh() }
             .refreshable { await model.refresh() }
             .sheet(isPresented: $buying) { BuyPackagesView() }

@@ -95,8 +95,7 @@ struct BookView: View {
                 }
             }
             .background(Color.page)
-            .navigationTitle(model.showMine ? "Mis reservas" : "Reservar")
-            .navigationBarTitleDisplayMode(.inline)
+            .screenHeading(model.showMine ? "Mis reservas" : "Reservar")
             .toolbar {
                 if model.showMine { ToolbarItem(placement: .topBarTrailing) { Button("Explorar") { model.showMine = false } } }
             }

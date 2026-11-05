@@ -50,7 +50,7 @@ enum PayDate {
     static func shiftMonth(_ ym: String, by n: Int) -> String { String(iso(Calendar.current.date(byAdding: .month, value: n, to: Fmt.day("\(ym)-15")) ?? .now).prefix(7)) }
 }
 
-// Semana / Mes, as the first row of either list so the large title stays.
+// Semana / Mes is the first row in both payroll lists.
 private struct ModePicker: View {
     @Binding var mode: String
     var body: some View {
@@ -76,8 +76,7 @@ struct PayrollView: View {
                 if mode == "semana" { PayrollWeekView(mode: $mode) } else { PayrollMonthView(mode: $mode) }
             }
             .background(Color.page)
-            .navigationTitle("Nómina")
-            .staffAccountMenu()
+            .staffAccountMenu("Nómina")
         }
     }
 }
@@ -120,11 +119,11 @@ struct PayrollWeekView: View {
                             MetricTile(label: "Generado", value: Money.mxn(totals.week), note: totals.classes == 1 ? "1 clase" : "\(totals.classes) clases")
                             MetricTile(label: "Pagado", value: Money.mxn(totals.paid))
                         }
-                        if !chartRows.isEmpty { teacherChart }
                         if payable.count > 1 {
                             Button("Pagar a todas · \(Money.mxn(totals.pending))") { confirmAll = true }
                                 .buttonStyle(PrimaryButtonStyle()).disabled(busy)
                         }
+                        if !chartRows.isEmpty { teacherChart }
                     }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 } footer: {
@@ -158,6 +157,8 @@ struct PayrollWeekView: View {
             }
             if let error { Text(error).foregroundStyle(Color.danger) }
         }
+        .contentMargins(.top, 8, for: .scrollContent)
+        .listSectionSpacing(12)
         .scrollContentBackground(.hidden).background(Color.page)
         .refreshable { await load() }
         .task(id: week) { await load() }
@@ -559,6 +560,8 @@ private struct PayrollMonthView: View {
             }
             if let error { Text(error).foregroundStyle(Color.danger) }
         }
+        .contentMargins(.top, 8, for: .scrollContent)
+        .listSectionSpacing(12)
         .scrollContentBackground(.hidden).background(Color.page)
         .refreshable { await load() }
         .task(id: month) { await load() }

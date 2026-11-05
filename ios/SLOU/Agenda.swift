@@ -10,8 +10,7 @@ struct AgendaView: View {
                 if view == "record" { AttendanceView() } else { BookingsAgendaView() }
             }
             .background(Color.page)
-            .navigationTitle("Clases")
-            .staffAccountMenu()
+            .staffAccountMenu("Clases")
         }
     }
     static func iso(_ d: Date) -> String { BookingsAgendaView.iso(d) }

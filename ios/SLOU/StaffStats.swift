@@ -231,8 +231,7 @@ struct StatsView: View {
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }
             .background(Color.page)
-            .navigationTitle("Estadísticas")
-            .staffAccountMenu()
+            .staffAccountMenu("Estadísticas")
             .refreshable { await load() }
             .task(id: month) { await load() }
             .sheet(item: $sheet) { s in

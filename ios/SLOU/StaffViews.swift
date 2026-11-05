@@ -54,9 +54,10 @@ struct StaffTabs: View {
 
 // The account menu every staff screen carries: the web admin and signing out.
 struct StaffAccountMenu: ViewModifier {
+    let title: String
     @EnvironmentObject var model: AppModel
     func body(content: Content) -> some View {
-        content.navigationBarTitleDisplayMode(.inline).toolbar {
+        content.screenHeading(title).toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Text(model.me?.user.name ?? model.me?.user.email ?? "")
@@ -73,7 +74,7 @@ struct StaffAccountMenu: ViewModifier {
         }
     }
 }
-extension View { func staffAccountMenu() -> some View { modifier(StaffAccountMenu()) } }
+extension View { func staffAccountMenu(_ title: String) -> some View { modifier(StaffAccountMenu(title: title)) } }
 
 // MARK: - Una clase
 
@@ -256,8 +257,7 @@ struct NewSaleView: View {
                 if let error { Section { Text(error).foregroundStyle(Color.danger) } }
             }
             .scrollContentBackground(.hidden).background(Color.page)
-            .navigationTitle("Nueva venta")
-            .staffAccountMenu()
+            .staffAccountMenu("Nueva venta")
             // Picking her in the search comes back to the sale.
             .navigationDestination(isPresented: $searching) {
                 ClientSearchList { m in staff.saleMember = m; searching = false }
@@ -328,8 +328,7 @@ struct ClientsView: View {
     var body: some View {
         NavigationStack {
             ClientSearchList()
-                .navigationTitle("Clientas")
-                .staffAccountMenu()
+                .staffAccountMenu("Clientas")
         }
     }
 }
@@ -575,8 +574,7 @@ struct SummaryView: View {
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }
             .background(Color.page)
-            .navigationTitle("Resumen")
-            .staffAccountMenu()
+            .staffAccountMenu("Resumen")
             .navigationDestination(isPresented: $clients) { ClientSearchList().navigationTitle("Clientas") }
             .refreshable { await load() }
             .task { await load() }
