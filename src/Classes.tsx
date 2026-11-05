@@ -194,7 +194,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
             );
             if (s.classId) {
               return (
-                <article key={key} id={`attendance-${key}`} data-attendance-time={s.time ?? undefined} tabIndex={-1} className="panel slot is-done">
+                <article key={key} id={`attendance-${key}`} data-attendance-time={s.time ?? undefined} tabIndex={-1} className="slot is-done">
                   {head}
                   <p className="slot-who"><strong>{s.taughtBy}</strong>{s.taughtById !== s.regularTeacherId ? <span className="muted"> · suplió a {s.regularTeacher}</span> : null}</p>
                   <p className="slot-count">{s.cancelled ? "Cancelada" : `${s.people} ${s.people === 1 ? "persona" : "personas"}`}</p>
@@ -205,7 +205,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
             const chosen = (s.slotId && sub[s.slotId]) || s.teacherId;
             const unsaved = !!s.slotId && chosen !== s.teacherId;
             return (
-              <article key={key} id={`attendance-${key}`} data-attendance-time={s.time ?? undefined} tabIndex={-1} className={overdue(s) ? "panel slot due" : unsaved ? "panel slot unsaved" : "panel slot"}>
+              <article key={key} id={`attendance-${key}`} data-attendance-time={s.time ?? undefined} tabIndex={-1} className={overdue(s) ? "slot due" : unsaved ? "slot unsaved" : "slot"}>
                 {head}
                 {s.slotId ? (
                   <label className="slot-who">
@@ -238,7 +238,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
             );
           })}
           {day.extras.map((x) => (
-            <article key={x.classId} className="panel slot is-done">
+            <article key={x.classId} className="slot is-done">
               <div className="slot-head">
                 <span className="slot-time">{hhmm(x.time)}<span className="client-tag">Extra</span></span>
                 <span className="slot-check" aria-hidden><Check /></span>

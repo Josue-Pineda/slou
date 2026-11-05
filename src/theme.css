@@ -131,7 +131,7 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 .work .kpi.feature strong { color: var(--card); }
 .work .kpi.feature .muted { color: rgb(255 253 249 / 70%); }
 .work .kpi.warn { background: #f7e7d3; }
-.work .kpi.due, .work .slot.due { box-shadow: inset 0 0 0 2px var(--brand-primary); }
+.work .kpi.due { box-shadow: inset 0 0 0 2px var(--brand-primary); }
 .work a.kpi.link-card:hover { box-shadow: inset 0 0 0 2px var(--ink); }
 .work .kpis { gap: 14px; }
 
@@ -647,3 +647,20 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
   .work .sale-main { grid-column: 1 / -1; grid-row: 2; }
   .work .sale-total { grid-column: 2; grid-row: 1; }
 }
+
+/* Repeated classes keep a shared surface independently of unframed page sections. */
+.work .slot-grid { gap: 16px; align-items: start; }
+.work .slot {
+  display: flex; flex-direction: column; gap: 14px; min-width: 0;
+  padding: 20px; background: var(--card); border: 1px solid var(--edge);
+  border-radius: var(--r-lg); box-shadow: none;
+}
+.work .slot.due, .work .slot.unsaved { border-color: var(--edge); box-shadow: none; outline: none; }
+.work .slot.unsaved { border-color: var(--brand-primary); }
+.work .slot-time { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.work .slot .slot-who select, .work .slot .count-pad button { background-color: var(--card-2); }
+.work .slot > .link { align-self: flex-start; }
+.work .slot .book-chip { background: var(--card-2); }
+.work .board-tools { background: var(--canvas); padding-block: 12px; gap: 12px; }
+.work .board-bin { border-style: solid; border-color: var(--edge); border-radius: var(--r-md); min-height: 44px; }
+.work .slot:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
