@@ -255,7 +255,7 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
   .page-tabs-spacer { display: none; }
   .bottom-nav { display: flex; position: fixed; z-index: 30; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     padding: 6px; gap: 2px; border-radius: 999px; background: var(--ink); box-shadow: 0 12px 32px rgb(40 35 19 / 28%); }
-  .bottom-link { flex: 1; min-width: 0; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  .bottom-link { flex: 1 0 auto; min-width: 0; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     padding: 4px 0; border: 0; border-radius: 999px; background: transparent; color: rgb(255 253 249 / 72%); font: inherit; font-size: 0.6875rem; font-weight: 600; text-decoration: none; }
   .bottom-link .nav-icon { width: 46px; height: 28px; background: transparent; color: inherit; }
   .bottom-link .nav-icon svg { width: 20px; height: 20px; }
