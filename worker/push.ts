@@ -46,6 +46,19 @@ export async function pushTo(env: Env, userId: string, bookingId?: string) {
     androidSent: android.sent, androidFailed: android.failed };
 }
 
+// Only called after the conditional promotion has assigned a real reservation.
+export async function pushPromotion(env: Env, userId: string, bookingId: string) {
+  const notice = await promotionFor(env, userId, bookingId);
+  if (!notice) return;
+  const results = await Promise.all([webPushTo(env, userId), apnsTo(env, userId, notice), fcmTo(env, userId, notice)]);
+  if (results.some((r) => r.sent > 0)) await env.DB.prepare("UPDATE bookings SET promotion_notified_at = ? WHERE id = ?").bind(now(), bookingId).run();
+}
+async function promotionFor(env: Env, userId: string, bookingId?: string) {
+  const b = await env.DB.prepare(`SELECT id, class_date AS date, class_time AS time FROM bookings WHERE user_id = ?1 AND status = 'booked' AND promoted_at IS NOT NULL AND (?2 IS NULL OR id = ?2) AND (?2 IS NOT NULL OR promotion_notified_at IS NULL OR julianday(promotion_notified_at) > julianday('now', '-5 minutes')) AND class_date || ' ' || class_time > ?3 ORDER BY promoted_at DESC LIMIT 1`)
+    .bind(userId, bookingId ?? null, localStamp(env)).first<{id: string; date: string; time: string}>();
+  return b ? { title: "Ya tienes lugar", body: `Tu reserva del ${b.date} a las ${b.time} está confirmada.`, bookingId: b.id, url: "/cuenta?tab=clases", tab: "clases" } : null;
+}
+
 // Sends an empty push to each of her browsers; dead subscriptions are removed.
 async function webPushTo(env: Env, userId: string) {
   if (!jwkOf(env)) return { sent: 0, failed: 0, configured: false };
@@ -97,6 +110,7 @@ export async function sendReminders(env: Env) {
 
 // Public preview keeps its 3-hour window; cron targets a specific booking in the configured window.
 async function reminderFor(env: Env, userId: string, bookingId?: string) {
+  if (!bookingId) { const promoted = await promotionFor(env, userId); if (promoted) return promoted; }
   const b = await env.DB.prepare(
     `SELECT b.id, b.class_date AS date, b.class_time AS time, COALESCE(s.class_name, p.class_name, (SELECT name FROM class_types WHERE id = 'class-default')) AS name
      FROM bookings b LEFT JOIN class_schedule s ON s.id = b.schedule_id LEFT JOIN class_day_plan p ON p.id = b.day_plan_id

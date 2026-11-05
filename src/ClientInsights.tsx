@@ -95,7 +95,7 @@ export default function ClientInsights() {
                       </span>
                     ) : p.text ? (
                       <span className="insight-actions">
-                        {p.phone ? <button className="small wa-btn" onClick={() => send(p)}>WhatsApp</button> : <span className="muted small-note">sin teléfono</span>}
+                        {p.phone ? <button className="small wa-btn" disabled={PROMO.includes(c.kind) && !p.optIn} onClick={() => send(p)}>WhatsApp</button> : <span className="muted small-note">sin teléfono</span>}
                         <button className="link small" aria-label={`Omitir a ${p.name}`} onClick={() => log(p, "skipped")}>Omitir</button>
                       </span>
                     ) : null}

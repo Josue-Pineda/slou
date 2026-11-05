@@ -7,7 +7,7 @@ import { isDate, localToday } from "./util";
 // A class's group determines booking eligibility; the studio keeps its NULL source.
 export async function classCatalogs(env: Env) {
   const [types, groups, studio, rates] = await env.DB.batch([
-    env.DB.prepare("SELECT id, name, active FROM class_types ORDER BY name"),
+    env.DB.prepare("SELECT id, name, active, description, duration_minutes AS durationMinutes, level, image_url AS imageUrl FROM class_types ORDER BY name"),
     env.DB.prepare("SELECT id, name, active FROM income_sources WHERE class_rate_cents IS NOT NULL ORDER BY name"),
     env.DB.prepare("SELECT value AS name FROM studio_settings WHERE key = 'studio_class_group_name'"),
     env.DB.prepare("SELECT source_id AS sourceId, starts_on AS startsOn, rate_cents AS rateCents FROM class_group_rates ORDER BY starts_on DESC"),
@@ -42,7 +42,7 @@ export function registerClassCatalogRoutes(app: Hono<AppEnv>) {
   });
   for (const kind of ["types", "groups"] as const) {
     const save = async (c: import("hono").Context<AppEnv>, creating: boolean) => {
-      const b = await c.req.json<{ name?: unknown; active?: unknown; rateCents?: unknown; startsOn?: unknown }>();
+      const b = await c.req.json<{ name?: unknown; active?: unknown; rateCents?: unknown; startsOn?: unknown; description?: unknown; durationMinutes?: unknown; level?: unknown; imageUrl?: unknown }>();
       const id = creating ? crypto.randomUUID() : c.req.param("id");
       const studio = kind === "groups" && id === "studio";
       const table = kind === "types" ? "class_types" : "income_sources";
@@ -62,9 +62,17 @@ export function registerClassCatalogRoutes(app: Hono<AppEnv>) {
         if (b.rateCents !== undefined) return c.json({ error: "invalid_rate" }, 400);
         stmts.push(c.env.DB.prepare("UPDATE studio_settings SET value = ? WHERE key = 'studio_class_group_name'").bind(name));
       } else if (kind === "types") {
+        for (const [key, max] of [["description", 2000], ["level", 60], ["imageUrl", 500]] as const) {
+          if (b[key] !== undefined && b[key] !== null && (typeof b[key] !== "string" || (b[key] as string).length > max)) return c.json({ error: "invalid_setting" }, 400);
+        }
+        if (b.durationMinutes != null && (!Number.isInteger(b.durationMinutes) || Number(b.durationMinutes) < 5 || Number(b.durationMinutes) > 240)) return c.json({ error: "invalid_setting" }, 400);
+        if (b.imageUrl && !/^https:\/\/[^\s]+$/.test(String(b.imageUrl))) return c.json({ error: "invalid_setting" }, 400);
         stmts.push(creating
           ? c.env.DB.prepare("INSERT INTO class_types (id, name, active) VALUES (?, ?, ?)").bind(id, name, b.active === false ? 0 : 1)
           : c.env.DB.prepare("UPDATE class_types SET name = ?, active = COALESCE(?, active) WHERE id = ?").bind(name, b.active === undefined ? null : b.active ? 1 : 0, id));
+        for (const [key, column] of [["description", "description"], ["durationMinutes", "duration_minutes"], ["level", "level"], ["imageUrl", "image_url"]] as const) {
+          if (b[key] !== undefined) stmts.push(c.env.DB.prepare(`UPDATE class_types SET ${column} = ? WHERE id = ?`).bind(b[key] === "" ? null : b[key], id));
+        }
       } else {
         if (creating || b.rateCents !== undefined) {
           if (!Number.isInteger(b.rateCents) || (b.rateCents as number) < 0 || (b.rateCents as number) > 100_000_000 || !isDate(b.startsOn)) return c.json({ error: "invalid_rate" }, 400);

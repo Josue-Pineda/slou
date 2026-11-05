@@ -114,6 +114,11 @@ actor API {
     }
 
     @discardableResult
+    func put<B: Encodable>(_ path: String, body: B) async throws -> Empty {
+        try await send(path, method: "PUT", body: body)
+    }
+
+    @discardableResult
     func patch<B: Encodable>(_ path: String, body: B) async throws -> Empty {
         try await send(path, method: "PATCH", body: body)
     }

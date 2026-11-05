@@ -50,6 +50,7 @@ struct BuyPackagesView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(p.name).font(.headline).foregroundStyle(Color.ink)
                                 Text(p.terms).font(.subheadline).foregroundStyle(Color.bodyText)
+                                if let description = p.description, !description.isEmpty { Text(description).font(.subheadline).foregroundStyle(Color.bodyText) }
                                 HStack {
                                     Text(Money.mxn(p.priceCents)).font(.title3.weight(.semibold)).foregroundStyle(Color.ink)
                                     Spacer()

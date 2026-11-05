@@ -4,7 +4,7 @@ import { api, errorText, mxn, pesos } from "./api";
 import { useLoad } from "./Finance";
 import { Loading, Modal, useToast } from "./ui";
 
-export type ClassOption = { id: string; name: string; active: number; classRateCents?: number | null };
+export type ClassOption = { id: string; name: string; active: number; classRateCents?: number | null; description?: string | null; durationMinutes?: number | null; level?: string | null; imageUrl?: string | null };
 export type ClassCatalog = { today: string; types: ClassOption[]; groups: ClassOption[]; rates: { sourceId: string; startsOn: string; rateCents: number }[] };
 export function ClassCatalogSections({ query }: { query: string }) {
   const data = useLoad<ClassCatalog>("/staff/classes/catalogs");
@@ -27,17 +27,24 @@ function ClassCatalogForm({ kind, row, catalog, onClose, onSaved }: { kind: "typ
   const [name, setName] = useState(row?.name ?? ""), [active, setActive] = useState(row?.active !== 0);
   const [amount, setAmount] = useState(current ? String(current.rateCents / 100) : ""), [startsOn, setStartsOn] = useState(catalog.today);
   const [changeRate, setChangeRate] = useState(!row), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const [description, setDescription] = useState(row?.description ?? ""), [duration, setDuration] = useState(row?.durationMinutes?.toString() ?? ""), [level, setLevel] = useState(row?.level ?? ""), [imageUrl, setImageUrl] = useState(row?.imageUrl ?? "");
   const hasRate = kind === "groups" && row?.id !== "studio";
   return <Modal title={`${row ? "Editar" : "Agregar"} ${kind === "groups" ? "grupo o convenio" : "tipo de clase"}`} onClose={() => { if (!busy) onClose(); }}>
     <form className="product-form" onSubmit={async (e) => {
       e.preventDefault(); if (busy) return; setBusy(true); setError(null);
       try {
-        await api(`/admin/classes/${kind}${row ? `/${row.id}` : ""}`, { method: row ? "PATCH" : "POST", body: { name, active, ...(hasRate && changeRate ? { rateCents: pesos(amount), startsOn } : {}) } });
+        await api(`/admin/classes/${kind}${row ? `/${row.id}` : ""}`, { method: row ? "PATCH" : "POST", body: { name, active, ...(kind === "types" ? { description, durationMinutes: duration ? Number(duration) : null, level, imageUrl } : {}), ...(hasRate && changeRate ? { rateCents: pesos(amount), startsOn } : {}) } });
         toast("Cambios guardados"); onSaved();
       } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
     }}>
       <label htmlFor="class-catalog-name">Nombre</label><input id="class-catalog-name" name="name" required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
       {row?.id !== "studio" && row?.id !== "class-default" && <label className="toggle"><input name="active" type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />Activo</label>}
+      {kind === "types" && <>
+        <label htmlFor="type-description">Descripción</label><textarea id="type-description" name="description" rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
+        <label htmlFor="type-duration">Duración (minutos)</label><input id="type-duration" name="duration" type="number" min={5} max={240} value={duration} onChange={(e) => setDuration(e.target.value)} />
+        <label htmlFor="type-level">Nivel</label><input id="type-level" name="level" maxLength={60} value={level} onChange={(e) => setLevel(e.target.value)} />
+        <label htmlFor="type-image">Imagen (URL HTTPS)</label><input id="type-image" name="imageUrl" type="url" pattern="https://.*" maxLength={500} value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} />
+      </>}
       {hasRate && <>
         {row && <label className="toggle"><input name="changeRate" type="checkbox" checked={changeRate} onChange={(e) => setChangeRate(e.target.checked)} />Establecer tarifa por clase</label>}
         {changeRate && <><label htmlFor="class-group-rate">Tarifa del convenio por clase (MXN)</label><input id="class-group-rate" name="rate" type="number" min="0" max="1000000" step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} />

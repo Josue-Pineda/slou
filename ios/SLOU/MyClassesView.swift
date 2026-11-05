@@ -3,6 +3,7 @@ import SwiftUI
 // Mis clases: upcoming bookings, with cancel (the server decides if it is late).
 struct MyClassesView: View {
     @EnvironmentObject var model: AppModel
+    @State private var detail: Schedule.Klass?
     @State private var confirm: Schedule.Booking?
     @State private var message: String?
     @State private var buying = false
@@ -21,7 +22,8 @@ struct MyClassesView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(model.schedule?.classes.first { $0.date == b.date && $0.time == b.time }?.name ?? "Clase").font(.headline).foregroundStyle(Color.ink)
                         Text("\(Fmt.long(b.date)) · \(Fmt.time(b.time))").foregroundStyle(Color.bodyText)
-                        Text(b.status == "waitlist" ? "Lista de espera" : "Lugar reservado").font(.subheadline).foregroundStyle(Color.muted)
+                        if let klass = model.schedule?.classes.first(where: { $0.date == b.date && $0.time == b.time }) { Button("Ver clase") { detail = klass } }
+                        Text(b.status == "waitlist" ? "Lista de espera\(b.position.map { " · posición \($0)" } ?? "")" : "Lugar reservado").font(.subheadline).foregroundStyle(Color.muted)
                     }
                     .swipeActions { Button("Cancelar", role: .destructive) { confirm = b }.tint(Color.danger) }
                     .listRowBackground(Color.surface)
@@ -35,10 +37,11 @@ struct MyClassesView: View {
             .scrollContentBackground(.hidden).background(Color.page)
             .refreshable { await model.refreshSchedule() }
             .sheet(isPresented: $buying) { BuyPackagesView() }
+            .sheet(item: $detail) { BookSheet(k: $0).environmentObject(model) }
             .confirmationDialog("¿Cancelar esta clase?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
                 Button("Cancelar clase", role: .destructive) { if let b = confirm { Task { await cancel(b) } } }
             } message: {
-                Text("Si faltan menos de \(model.schedule?.cancelHours ?? 12) horas, la clase se descuenta de tu paquete.")
+                Text(confirm?.status == "waitlist" ? "Salir de la lista de espera no consume una clase." : (model.schedule?.cancellationPolicy ?? "Si cancelas fuera de tiempo, se descuenta la clase del paquete."))
             }
     }
 

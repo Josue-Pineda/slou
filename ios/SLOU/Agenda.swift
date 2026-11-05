@@ -19,6 +19,7 @@ struct AgendaView: View {
 
 // The reservation calendar shows capacity and payment platforms for each class.
 struct BookingsAgendaView: View {
+    @State private var sync: FituneSync?
     @State private var agenda: Agenda?
     @State private var weekStart: String?
     @State private var day: String?
@@ -45,6 +46,12 @@ struct BookingsAgendaView: View {
                             Spacer()
                             let n = classes.reduce(0) { $0 + $1.inBeds.count }
                             Text("\(n) reservas").font(.subheadline).foregroundStyle(Color.muted)
+                        }
+                    }
+                    if let sync, let at = sync.at {
+                        DisclosureGroup("Última importación de Fitune: \(at)") {
+                            Text("\(sync.rows ?? 0) reservas leídas · \(sync.cancelled ?? 0) cancelaciones importadas").font(.caption)
+                            ForEach(Array((sync.result?.issues ?? []).enumerated()), id: \.offset) { _, issue in Text(issue).font(.caption).foregroundStyle(Color.danger) }
                         }
                     }
                     PlatformLegend()
@@ -91,7 +98,7 @@ struct BookingsAgendaView: View {
     private func load() async {
         let from = weekStart ?? ""
         let path = from.isEmpty ? "/staff/bookings/agenda?to=" + Self.iso(Date.now.addingTimeInterval(6 * 86_400)) : "/staff/bookings/agenda?from=\(from)&to=\(Self.iso(Fmt.day(from).addingTimeInterval(6 * 86_400)))"
-        do { agenda = try await API.shared.get(path, as: Agenda.self); error = nil }
+        do { agenda = try await API.shared.get(path, as: Agenda.self); sync = try? await API.shared.get("/staff/fitune/live", as: FituneSync.self); error = nil }
         catch { self.error = error.localizedDescription }
     }
 
@@ -252,3 +259,5 @@ struct AddBookingSheet: View {
         busy = false
     }
 }
+
+private struct FituneSync: Decodable { struct Result: Decodable { let issues: [String]? }; let at: String?; let rows: Int?; let cancelled: Int?; let result: Result? }

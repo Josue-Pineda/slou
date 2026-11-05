@@ -93,7 +93,7 @@ export function BuyPanel({ onBought }: { onBought: () => void }) {
         <ul className="buy-list">
           {data.packages.map((p) => (
             <li key={p.id} className="buy-row">
-              <div><strong>{p.name}</strong><span className="muted block">{packLine(p)}</span></div>
+              <div><strong>{p.name}</strong><span className="muted block">{packLine(p)}</span>{p.description && <span className="muted block">{p.description}</span>}</div>
               <strong className="buy-price">{mxn(p.priceCents)}</strong>
               <button className="primary" disabled={busy !== null} onClick={() => buy(p.id)}>{busy === p.id ? "Abriendo…" : "Comprar"}</button>
             </li>

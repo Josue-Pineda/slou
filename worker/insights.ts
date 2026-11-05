@@ -20,13 +20,12 @@ export interface Insight { key: string; kind: InsightKind; icon: string; title: 
 const DAY = 86_400_000;
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const short = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("es-MX", { day: "numeric", month: "short", timeZone: "UTC" });
-const FIRST_TIME_CREDITS = 2;
 // The studio's goal: a third of First Time clients buy again (26-oct-2026; it was 21 %).
 export const FIRST_TIME_GOAL = 0.33;
 
 interface FirstTime {
   userId: string; first: string | null; last: string | null; phone: string | null; optIn: number;
-  packageId: string; purchasedOn: string | null; expiresOn: string | null; used: number; firstClass: string | null; lastClass: string | null; returned: number;
+  credits: number | null; packageId: string; purchasedOn: string | null; expiresOn: string | null; used: number; firstClass: string | null; lastClass: string | null; returned: number;
 }
 
 export interface Goal { rate: number; target: number; converted: number; total: number; monthRate: number | null }
@@ -38,13 +37,13 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
   const soon = addDays(today, 2), recentFrom = addDays(today, -21);
   const [packs, contacted, recent, noPhone, toCheck, renew] = await db.batch([
     db.prepare(`SELECT u.id AS userId, u.first_name AS first, u.last_name AS last, u.phone, u.marketing_opt_in AS optIn,
-                       p.id AS packageId, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn,
+                       p.id AS packageId, p.credits_total AS credits, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn,
                        ${USED_SQL()} AS used,
                        (SELECT MIN(v.class_date) FROM client_visits v WHERE v.package_id = p.id AND v.status = 'attended') AS firstClass,
                        (SELECT MAX(v.class_date) FROM client_visits v WHERE v.package_id = p.id AND v.status = 'attended') AS lastClass,
                        ${RETURNED_SQL} AS returned
                 FROM client_packages p JOIN users u ON u.id = p.user_id AND u.deleted_at IS NULL
-                WHERE LOWER(p.name) LIKE '%first time%'`),
+                WHERE json_extract(p.booking_rules, '$.firstPurchaseOnly') = 1`),
     db.prepare("SELECT user_id AS userId, trigger_key AS triggerKey FROM message_log WHERE voided_at IS NULL AND trigger_key LIKE 'promo:%'"),
     db.prepare("SELECT COUNT(*) AS n FROM client_visits WHERE class_date >= ?").bind(addDays(today, -30)),
     // Coming soon or came lately, and no phone (or a phone WhatsApp said does not exist).
@@ -62,7 +61,7 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
                        p.credits_total AS credits, p.expires_on AS expiresOn,
                        (SELECT COUNT(*) FROM client_visits v WHERE v.package_id = p.id AND v.status = 'attended') AS used
                 FROM client_packages p JOIN users u ON u.id = p.user_id AND u.deleted_at IS NULL
-                WHERE LOWER(p.name) NOT LIKE '%first time%' AND p.expires_on >= ?1
+                WHERE COALESCE(json_extract(p.booking_rules, '$.firstPurchaseOnly'),0) <> 1 AND p.expires_on >= ?1
                   AND NOT EXISTS (SELECT 1 FROM client_packages q WHERE q.user_id = p.user_id AND q.id <> p.id AND COALESCE(q.purchased_on, '') > COALESCE(p.purchased_on, ''))`).bind(today),
   ]);
   const done = new Set((contacted.results as { userId: string; triggerKey: string }[]).map((r) => `${r.userId}|${r.triggerKey}`));
@@ -86,10 +85,10 @@ export async function insights(env: Env): Promise<{ cards: Insight[]; visits: nu
     cards.push({
       key: "ft_month", kind: "welcome", icon: "✨", more: 0,
       title: `${thisMonth.length} ${thisMonth.length === 1 ? "compró" : "compraron"} SLOU First Time este mes`,
-      subtitle: `${back} ya ${back === 1 ? "volvió" : "volvieron"} a comprar · ${thisMonth.filter((r) => !r.returned && r.used < FIRST_TIME_CREDITS).length} con clases por usar.`,
+      subtitle: `${back} ya ${back === 1 ? "volvió" : "volvieron"} a comprar · ${thisMonth.filter((r) => !r.returned && (r.credits == null || r.used < r.credits)).length} con clases por usar.`,
       people: thisMonth.map((r) => ({
         id: r.userId, name: name(r), phone: r.phone, optIn: !!r.optIn,
-        note: [`compró ${short(boughtOn(r)!)}`, `${Math.min(r.used, FIRST_TIME_CREDITS)} de ${FIRST_TIME_CREDITS} clases`, r.returned ? "✓ volvió a comprar" : ""].filter(Boolean).join(" · "),
+        note: [`compró ${short(boughtOn(r)!)}`, `${r.used} de ${r.credits ?? "∞"} clases`, r.returned ? "✓ volvió a comprar" : ""].filter(Boolean).join(" · "),
       })),
     });
   }

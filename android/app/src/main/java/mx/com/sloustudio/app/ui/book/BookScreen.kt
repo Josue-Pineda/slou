@@ -25,6 +25,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Switch
+import coil3.compose.AsyncImage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -136,6 +140,10 @@ private fun Classes(model: AppViewModel) {
         if (dates.isEmpty()) emptyList() else generateSequence(LocalDate.parse(dates.first())) { it.plusDays(1) }
             .takeWhile { it <= LocalDate.parse(dates.last()) }.map { it.toString() }.toList()
     }
+    var teacher by rememberSaveable { mutableStateOf("") }
+    var classType by rememberSaveable { mutableStateOf("") }
+    var period by rememberSaveable { mutableStateOf("") }
+    var available by rememberSaveable { mutableStateOf(false) }
     var day by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = day?.takeIf { it in days } ?: days.firstOrNull()
     var picked by remember { mutableStateOf<Schedule.Klass?>(null) }
@@ -154,7 +162,16 @@ private fun Classes(model: AppViewModel) {
                 items(days, key = { it }) { d -> DayChip(d, on = d == selected) { day = d } }
             }
         }
-        val classes = s.classes.filter { it.date == selected && (!it.started || it.mine != null) }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterMenu("Maestra", teacher, s.classes.distinctBy { it.teacherId ?: it.teacher }.map { (it.teacherId ?: it.teacher) to it.teacher }) { teacher = it }
+                FilterMenu("Tipo de clase", classType, s.classes.distinctBy { it.classTypeId ?: it.name }.map { (it.classTypeId ?: it.name) to it.name }) { classType = it }
+                FilterMenu("Horario", period, listOf("morning" to "Mañana", "afternoon" to "Tarde")) { period = it }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("Con lugares", Modifier.weight(1f)); Switch(checked = available, onCheckedChange = { available = it }) }
+                if (teacher.isNotEmpty() || classType.isNotEmpty() || period.isNotEmpty() || available) TextButton(onClick = { teacher = ""; classType = ""; period = ""; available = false }) { Text("Limpiar filtros") }
+            }
+        }
+        val classes = s.classes.filter { it.date == selected && (!it.started || it.mine != null) && (teacher.isEmpty() || (it.teacherId ?: it.teacher) == teacher) && (classType.isEmpty() || (it.classTypeId ?: it.name) == classType) && (period.isEmpty() || if (period == "morning") it.time < "12:00" else it.time >= "12:00") && (!available || (!it.started && it.free > 0)) }
         if (s.open && classes.isEmpty()) item {
             Text(if (days.isEmpty()) "No hay clases publicadas por ahora." else "No hay clases disponibles para este día.", style = MaterialTheme.typography.bodyMedium, color = Slou.muted, modifier = Modifier.padding(16.dp))
         }
@@ -169,6 +186,18 @@ private fun Classes(model: AppViewModel) {
     }
 
     picked?.let { k -> BookSheet(model, k, onClose = { picked = null }) }
+}
+
+@Composable
+private fun FilterMenu(label: String, selected: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { expanded = true }) { Text("$label: ${options.find { it.first == selected }?.second ?: "Todos"}") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("Todos") }, onClick = { onSelect(""); expanded = false })
+            options.forEach { (id, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { onSelect(id); expanded = false }) }
+        }
+    }
 }
 
 @Composable
@@ -287,6 +316,11 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
                     Text(k.name, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Slou.ink)
                     Text("${Fmt.long(k.date)} · ${Fmt.time(k.time)} · con ${k.teacher}", style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText)
                 }
+                k.details?.imageUrl?.let { AsyncImage(model = it, contentDescription = k.name, modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) }
+                k.details?.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = Slou.bodyText) }
+                k.details?.durationMinutes?.let { Text("$it min", color = Slou.muted) }
+                k.details?.level?.takeIf { it.isNotBlank() }?.let { Text(it, color = Slou.muted) }
+                k.mine?.position?.let { Text("Posición $it en espera", fontWeight = FontWeight.SemiBold) }
                 val mine = k.mine
                 if (mine != null) {
                     Text(
@@ -321,9 +355,12 @@ private fun MyClasses(model: AppViewModel, onBuy: () -> Unit) {
     val s = model.schedule ?: return
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf<Schedule.Booking?>(null) }
+    var detail by remember { mutableStateOf<Schedule.Klass?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     val upcoming = s.bookings.filter { it.status == "booked" || it.status == "waitlist" }.sortedWith(compareBy({ it.date }, { it.time }))
+
+    detail?.let { k -> BookSheet(model, k, onClose = { detail = null }) }
 
     suspend fun cancel(b: Schedule.Booking) {
         try {
@@ -361,9 +398,10 @@ private fun MyClasses(model: AppViewModel, onBuy: () -> Unit) {
                         s.classes.firstOrNull { it.date == b.date && it.time == b.time }?.name ?: "Clase",
                         style = MaterialTheme.typography.titleMedium, color = Slou.ink,
                     )
+                    s.classes.firstOrNull { it.date == b.date && it.time == b.time }?.let { klass -> TextButton(onClick = { detail = klass }) { Text("Ver clase") } }
                     Text("${Fmt.long(b.date)} · ${Fmt.time(b.time)}", style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText)
                     Text(
-                        if (b.status == "waitlist") "Lista de espera" else "Lugar reservado",
+                        if (b.status == "waitlist") "Lista de espera${b.position?.let { " · posición $it" } ?: ""}" else "Lugar reservado",
                         style = MaterialTheme.typography.bodyMedium, color = Slou.muted,
                     )
                 }
@@ -388,7 +426,7 @@ private fun MyClasses(model: AppViewModel, onBuy: () -> Unit) {
             title = { Text("¿Cancelar esta clase?", style = MaterialTheme.typography.titleLarge, color = Slou.ink) },
             text = {
                 Text(
-                    "Si faltan menos de ${s.cancelHours} horas, la clase se descuenta de tu paquete.",
+                    if (b.status == "waitlist") "Salir de la lista de espera no consume una clase." else (s.cancellationPolicy ?: "Si cancelas fuera de tiempo, se descuenta la clase del paquete."),
                     style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText,
                 )
             },

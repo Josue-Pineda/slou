@@ -665,6 +665,10 @@ check("a new phone signs into the existing customer by verified email", signedIn
 check("email sign-in keeps the other phone session", (await ana("GET", "/me")).status === 200);
 
 // ---------- WhatsApp follow-ups from Fitune (First Time) ----------
+const initialCatalog = (await admin("GET", "/staff/catalog")).body.products;
+let initialPack = initialCatalog.find(p => p.name === "SLOU First Time");
+if (!initialPack) initialPack = (await admin("POST", "/staff/catalog", { name: "SLOU First Time", category: "other", priceCents: 50000, package: { days: 14, credits: 2 } })).body.product;
+await admin("PATCH", `/admin/packages/rules/${initialPack.id}`, { rules: { firstPurchaseOnly: true } });
 const fu_fd = (n) => new Date(Date.now() - 6 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10); // studio day, n days ago
 const fu_ftA = `ft-a-${run}@slou.test`, fu_ftB = `ft-b-${run}@slou.test`;
 const fu_packsRows = [{ email: fu_ftA, name: `Lucía F${run}`, membership: "SLOU First Time", purchasedOn: fu_fd(3), frequency: "2 semanas" }];
@@ -698,6 +702,7 @@ check("without a staff session the profile is closed", [401, 403].includes((awai
 check("the same follow-up cannot be logged twice", (await staff("POST", "/staff/messages/log", { userId: fu_lucia.userId, triggerKey: fu_lucia.triggerKey, text: "x", status: "sent" })).status === 409);
 await staff("POST", `/staff/messages/${fu_sentLog.body.id}/void`);
 check("'Deshacer' puts it back in the queue", (await staff("GET", "/staff/messages/queue")).body.items.some((i) => i.triggerKey === fu_lucia.triggerKey));
+await staff("PATCH", `/staff/customers/${fu_lucia.userId}`, { firstName: "Lucía", lastName: `F${run}`, phone: phone(8), email: fu_ftA, marketingOptIn: true });
 const fu_reImp = await admin("POST", "/admin/fitune/import", { kind: "attendance", rows: [...fu_visitRows, { ...fu_visitRows[0], classDate: fu_fd(0), classTime: "08:00", className: "Strength" }], commit: true });
 const fu_q2 = (await staff("GET", "/staff/messages/queue")).body?.items ?? [];
 const fu_lucia2 = fu_q2.find((i) => i.userId === fu_lucia.userId);
@@ -1286,6 +1291,7 @@ check("stripe: only packages can be sold online", (await admin("PATCH", `/staff/
 const stMark = await admin("PATCH", `/staff/catalog/${stPack.id}`, { sellOnline: true, siteSection: "more" });
 await admin("PATCH", `/staff/catalog/${stFt.id}`, { sellOnline: true });
 check("stripe: the admin marks a package \"Se vende en línea\"", stMark.body?.product?.sellOnline === true, stMark.body);
+await admin("PATCH", `/admin/packages/rules/${stFt.id}`, { rules: { firstPurchaseOnly: true } });
 const stFor = await stBuyer("GET", "/me/packages/for-sale");
 check("stripe: she sees both packages for sale, with their terms", stFor.body?.enabled === true && stFor.body.packages.some((p) => p.id === stPack.id && p.priceCents === 150000 && p.credits === 5 && p.days === 30) && stFor.body.packages.some((p) => p.id === stFt.id && p.firstTime), stFor.body);
 check("stripe: the website pays it here instead of Fitune", (await anon("GET", "/site")).body?.packages?.find((p) => p.id === stPack.id)?.checkout === true);

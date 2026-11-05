@@ -1,4 +1,6 @@
+import { CommerceDraftSection } from "./CommerceDrafts";
 import { Plus, Pencil } from "lucide-react";
+import { PackageRuleSection } from "./PackageRules";
 import { ClassCatalogSections } from "./ClassCatalogs";
 import { useState } from "react";
 import { api, errorText, mxn, type User } from "./api";
@@ -30,7 +32,7 @@ export default function AdminManagement({ user, onLogout }: { user: User; onLogo
       <div className="page-head"><h2>{kind === "categories" ? "Categorías de gastos" : "Cuentas de dinero"}</h2><button className="primary" onClick={() => setEntry({ kind })}><Plus className="btn-icon" aria-hidden />Agregar {kind === "categories" ? "categoría" : "cuenta"}</button></div>
       {catalogs.error ? <p role="alert">{catalogs.error} <button onClick={catalogs.reload}>Reintentar</button></p> : !catalogs.data ? <Loading /> : <ul className="list">{catalogs.data[kind].filter((x) => x.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((x) => <li className="list-row" key={x.id}><span><strong>{x.name}</strong><br /><span className="muted">{x.uses} movimientos · {mxn(x.cents)}</span></span><button className="icon-btn" onClick={() => setEntry({ kind, item: x })} title={`Editar ${x.name}`} aria-label={`Editar ${x.name}`}><Pencil aria-hidden /></button></li>)}</ul>}
     </section>)}
-    <ClassCatalogSections query={query} />
+    <ClassCatalogSections query={query} /><PackageRuleSection query={query} /><CommerceDraftSection />
     {teacher && teachers.data && <TeacherForm teacher={teacher === "new" ? undefined : teacher} tiers={teachers.data.tiers} today={teachers.data.today} onClose={() => setTeacher(null)} onSaved={() => { setTeacher(null); reload(); }} />}
     {entry && <CatalogForm kind={entry.kind} item={entry.item} onClose={() => setEntry(null)} onSaved={() => { setEntry(null); reload(); }} />}
   </main>;

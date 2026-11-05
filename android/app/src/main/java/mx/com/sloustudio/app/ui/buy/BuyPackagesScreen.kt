@@ -107,6 +107,7 @@ fun BuyPackagesScreen(model: AppViewModel, onClose: () -> Unit) {
                     Panel(Modifier.riseIn(i)) {
                         Text(p.name, style = MaterialTheme.typography.titleMedium, color = Slou.ink)
                         Text(p.terms, style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText)
+                        p.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText) }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(Money.mxn(p.priceCents), style = MaterialTheme.typography.titleLarge, color = Slou.ink)
                             Spacer(Modifier.weight(1f))

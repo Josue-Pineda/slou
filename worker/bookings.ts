@@ -1,3 +1,5 @@
+import { pushPromotion } from "./push";
+import { parseRules, permitsTime, rulesLabel } from "./package-rules";
 import { resolveClassType, validClassGroup } from "./class-catalogs";
 import type { Context, Hono } from "hono";
 import type { AppEnv, Env } from "./env";
@@ -51,7 +53,7 @@ const hoursUntil = (env: Env, date: string, time: string) =>
   (Date.parse(`${date}T${time}:00Z`) - Date.parse(`${localNow(env).replace(" ", "T")}:00Z`)) / 3_600_000;
 const weekRange = (d: string) => { const mon = addDays(d, 1 - weekdayOf(d)); return [mon, addDays(mon, 6)] as const; };
 
-export interface ClassRow { date: string; time: string; name: string; teacher: string; teacherId: string; scheduleId: string | null; planId: string | null; caps: Partial<Record<Via, number>> | null; client: string | null }
+export interface ClassRow { date: string; time: string; name: string; teacher: string; teacherId: string; classTypeId: string | null; scheduleId: string | null; planId: string | null; caps: Partial<Record<Via, number>> | null; client: string | null }
 
 // The classes given on each date: the timetable (with that day's teacher), plus
 // extras, minus classes recorded as cancelled. Client-only classes (Koltin) are
@@ -63,7 +65,7 @@ export async function classesBetween(env: Env, from: string, to: string): Promis
   const res = await db.batch(dates.flatMap((d) => [
     db.prepare(
       `SELECT ?1 AS date, s.class_time AS time, COALESCE(s.class_name, (SELECT name FROM class_types WHERE id = 'class-default')) AS name, COALESCE(ot.name, t.name) AS teacher, COALESCE(o.teacher_id, s.teacher_id) AS teacherId,
-              s.id AS scheduleId, NULL AS planId, s.platform_caps AS caps, src.name AS client
+              s.class_type_id AS classTypeId, s.id AS scheduleId, NULL AS planId, s.platform_caps AS caps, src.name AS client
        FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id AND t.active = 1
        LEFT JOIN class_day_plan o ON o.schedule_id = s.id AND o.class_date = ?1 AND o.kind = 'override' AND o.voided_at IS NULL
        LEFT JOIN teachers ot ON ot.id = o.teacher_id
@@ -73,7 +75,7 @@ export async function classesBetween(env: Env, from: string, to: string): Promis
     ).bind(d, weekdayOf(d)),
     db.prepare(
       `SELECT p.class_date AS date, p.class_time AS time, COALESCE(p.class_name, (SELECT name FROM class_types WHERE id = 'class-default')) AS name, t.name AS teacher, t.id AS teacherId,
-              NULL AS scheduleId, p.id AS planId, NULL AS caps, src.name AS client
+              p.class_type_id AS classTypeId, NULL AS scheduleId, p.id AS planId, NULL AS caps, src.name AS client
        FROM class_day_plan p JOIN teachers t ON t.id = p.teacher_id
        LEFT JOIN income_sources src ON src.id = p.source_id
        WHERE p.class_date = ?1 AND p.kind = 'extra' AND p.voided_at IS NULL AND p.class_time IS NOT NULL
@@ -93,17 +95,22 @@ async function classAt(env: Env, date: string, time: string) {
 export interface BookingRow { id: string; user_id: string; class_date: string; class_time: string; bed: number | null; via: Via; package_id: string | null; status: string; created_at: string; source?: string; external_id?: string | null }
 
 // The package a booking takes its credit from: valid on the class day, with a
-// class left, the one that expires first. "Morning" packages are for classes
-// before noon, like in Fitune. Imported packages without an expiry count for 62 days.
+// class left, the one that expires first. Terms are snapshots of editable rules.
+// Imported packages without an expiry count for 62 days.
 async function pickPackage(env: Env, userId: string, date: string, time: string) {
   const { results } = await env.DB.prepare(
-    `SELECT p.id, p.name, p.credits_total AS credits, p.expires_on AS expiresOn, ${USED_SQL()} AS used
+    `SELECT p.id, p.name, p.credits_total AS credits, p.expires_on AS expiresOn, p.booking_rules AS rules, ${USED_SQL()} AS used,
+       ((SELECT COUNT(*) FROM bookings b WHERE b.package_id = p.id AND b.class_date = ?2 AND b.status IN ${TAKES_CREDIT}) +
+        (SELECT COUNT(*) FROM client_visits v WHERE v.package_id = p.id AND v.class_date = ?2 AND v.status = 'attended' AND v.source <> 'slou' AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.external_id = v.external_id))) AS usedDay
      FROM client_packages p
      WHERE p.user_id = ?1 AND COALESCE(p.purchased_on, '0000') <= ?2
        AND (p.expires_on >= ?2 OR (p.expires_on IS NULL AND p.purchased_on >= ?3))
      ORDER BY COALESCE(p.expires_on, '9999'), p.purchased_on`,
-  ).bind(userId, date, addDays(date, -62)).all<{ id: string; name: string; credits: number | null; expiresOn: string | null; used: number }>();
-  return results.find((p) => (p.credits == null || p.used < p.credits) && (!/morning/i.test(p.name) || time < "12:00")) ?? null;
+  ).bind(userId, date, addDays(date, -62)).all<{ id: string; name: string; credits: number | null; expiresOn: string | null; rules: string; used: number; usedDay: number }>();
+  return results.find((p) => {
+    const rules = parseRules(p.rules);
+    return (p.credits == null || p.used < p.credits) && permitsTime(rules, date, time) && (!rules.dailyLimit || p.usedDay < rules.dailyLimit);
+  }) ?? null;
 }
 
 type BookError = { error: string; status: 400 | 403 | 404 | 409 };
@@ -112,7 +119,7 @@ type BookError = { error: string; status: 400 | 403 | 404 | 409 };
 // While Fitune still takes bookings, its upcoming classes are copied here so
 // reception sees them in the class list and the app does not sell those beds.
 // Fitune has no beds on this plan: each one gets the first free bed.
-export interface FituneBooking { ext: string; userId: string; date: string; time: string; status: string; platform: string | null; packageId: string | null; past?: boolean }
+export interface FituneBooking { className?: string | null; ext: string; userId: string; date: string; time: string; status: string; platform: string | null; packageId: string | null; past?: boolean }
 
 const viaOf = (platform: string | null): Via =>
   platform === "fitpass" || platform === "totalpass" || platform === "wellhub" ? platform : platform ? "courtesy" : "package";
@@ -126,6 +133,15 @@ export async function syncFituneBookings(c: Ctx, items: FituneBooking[], staffId
     .bind(JSON.stringify(items.map((i) => i.ext))).all<BookingRow>();
   const byExt = new Map(known.map((b) => [b.external_id!, b]));
   const stmts: D1PreparedStatement[] = [];
+  const upcoming = items.filter((i) => !i.past && i.status === "booked").sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const importedClasses = upcoming.length ? await classesBetween(c.env, upcoming[0].date, upcoming[upcoming.length - 1].date) : [];
+  for (const i of upcoming) {
+    const cls = importedClasses.find((x) => x.date === i.date && x.time === i.time);
+    if (!cls) issues.push(`${i.date} ${i.time}: la clase de Fitune no está en el horario de SLOU`);
+    else if (i.className?.trim() && i.className.trim().toLocaleLowerCase() !== cls.name.trim().toLocaleLowerCase()) issues.push(`${i.date} ${i.time}: Fitune indica «${i.className}» y SLOU «${cls.name}»; revisar horario`);
+    const previous = byExt.get(i.ext);
+    if (previous && (previous.class_date !== i.date || previous.class_time !== i.time)) issues.push(`${i.date} ${i.time}: Fitune cambió el horario de una reserva importada; revisar en recepción`);
+  }
 
   // What Fitune says now about classes already copied: cancelled, or how it went.
   for (const i of items) {
@@ -148,7 +164,7 @@ export async function syncFituneBookings(c: Ctx, items: FituneBooking[], staffId
   const fresh = items.filter((i) => !i.past && i.status === "booked" && !byExt.has(i.ext)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   if (fresh.length) {
     const from = fresh[0].date, to = fresh[fresh.length - 1].date;
-    const classes = await classesBetween(c.env, from, to);
+    const classes = importedClasses;
     const { results: live } = await db.prepare(`SELECT user_id, class_date, class_time, bed FROM bookings WHERE class_date BETWEEN ? AND ? AND status IN ${LIVE}`)
       .bind(from, to).all<{ user_id: string; class_date: string; class_time: string; bed: number | null }>();
     const beds = new Map<string, Set<number>>();
@@ -162,7 +178,7 @@ export async function syncFituneBookings(c: Ctx, items: FituneBooking[], staffId
     for (const i of fresh) {
       const k = `${i.date} ${i.time}`;
       const cls = classes.find((x) => x.date === i.date && x.time === i.time);
-      if (!cls) { issues.push(`${i.date} ${i.time}: la clase de Fitune no está en el horario de SLOU`); continue; }
+      if (!cls) continue;
       if (people.has(`${i.userId} ${k}`)) continue; // already booked here by reception
       const taken = beds.get(k) ?? new Set<number>();
       const bed = Array.from({ length: STUDIO_BEDS }, (_, n) => n + 1).find((n) => !taken.has(n)) ?? null;
@@ -238,6 +254,7 @@ async function book(c: Ctx, o: { userId: string; date: string; time: string; via
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, o.userId, o.date, o.time, k.scheduleId, k.planId, bed, o.via, packageId, full ? "waitlist" : "booked", c.get("user").id, now()).run();
   } catch (e) {
+    if (String(e).includes("package_daily_limit")) return { error: "no_credits", status: 409 };
     if (/UNIQUE/i.test(String(e))) return { error: "bed_taken", status: 409 }; // two people tapped the same bed
     throw e;
   }
@@ -247,21 +264,35 @@ async function book(c: Ctx, o: { userId: string; date: string; time: string; via
 // When a bed frees up, the first on the waitlist who still has a class left gets it.
 async function promoteWaitlist(c: Ctx, date: string, time: string) {
   const db = c.env.DB;
-  const { results: wait } = await db.prepare("SELECT * FROM bookings WHERE class_date = ? AND class_time = ? AND status = 'waitlist' ORDER BY created_at")
+  const cfg = await settings(c.env), klass = await classAt(c.env, date, time);
+  if (!klass) return;
+  const { results: wait } = await db.prepare("SELECT * FROM bookings WHERE class_date = ? AND class_time = ? AND status = 'waitlist' ORDER BY created_at, id")
     .bind(date, time).all<BookingRow>();
   for (const w of wait) {
-    const { results: inClass } = await db.prepare(`SELECT bed FROM bookings WHERE class_date = ? AND class_time = ? AND status IN ${LIVE}`).bind(date, time).all<{ bed: number }>();
+    const { results: inClass } = await db.prepare(`SELECT bed, via FROM bookings WHERE class_date = ? AND class_time = ? AND status IN ${LIVE}`).bind(date, time).all<{ bed: number; via: Via }>();
     const taken = new Set(inClass.map((b) => b.bed));
     const bed = Array.from({ length: STUDIO_BEDS }, (_, i) => i + 1).find((n) => !taken.has(n));
     if (!bed) return;
+    if (PLATFORMS.includes(w.via) && klass.caps?.[w.via] != null && inClass.filter((b) => b.via === w.via).length >= klass.caps[w.via]!) continue;
+    if (w.via === "package" && cfg.weeklyLimit > 0) {
+      const [from, to] = weekRange(date);
+      const used = await db.prepare(`SELECT COUNT(*) AS n FROM bookings WHERE user_id = ? AND class_date BETWEEN ? AND ? AND status IN ${TAKES_CREDIT}`).bind(w.user_id, from, to).first<{n:number}>();
+      if ((used?.n ?? 0) >= cfg.weeklyLimit) continue;
+    }
     let packageId: string | null = null;
     if (w.via === "package") {
       const p = await pickPackage(c.env, w.user_id, date, time);
       if (!p) continue;
       packageId = p.id;
     }
-    await db.prepare("UPDATE bookings SET status = 'booked', bed = ?, package_id = ?, updated_at = ? WHERE id = ? AND status = 'waitlist'")
-      .bind(bed, packageId, now(), w.id).run();
+    try {
+      const promoted = await db.prepare("UPDATE bookings SET status = 'booked', bed = ?, package_id = ?, updated_at = ?, promoted_at = ? WHERE id = ? AND status = 'waitlist'")
+        .bind(bed, packageId, now(), now(), w.id).run();
+      if (promoted.meta.changes) c.executionCtx.waitUntil(pushPromotion(c.env, w.user_id, w.id));
+    } catch (e) {
+      if (/UNIQUE|package_daily_limit/.test(String(e))) continue;
+      throw e;
+    }
   }
 }
 
@@ -322,19 +353,21 @@ async function calendar(env: Env, from: string, to: string, userId: string | nul
   const classes = (await classesBetween(env, from, to)).filter((k) => !publicOnly || !k.client);
   const { results } = await env.DB.prepare(
     `SELECT id, user_id AS userId, class_date AS date, class_time AS time, bed, status FROM bookings
-     WHERE class_date BETWEEN ? AND ? AND status IN ('booked', 'waitlist', 'attended', 'no_show')`,
+     WHERE class_date BETWEEN ? AND ? AND status IN ('booked', 'waitlist', 'attended', 'no_show') ORDER BY created_at, id`,
   ).bind(from, to).all<{ id: string; userId: string; date: string; time: string; bed: number | null; status: string }>();
+  const { results: details } = await env.DB.prepare("SELECT id, description, duration_minutes AS durationMinutes, level, image_url AS imageUrl FROM class_types").all<{ id: string; description: string | null; durationMinutes: number | null; level: string | null; imageUrl: string | null }>();
+  const types = new Map(details.map((t) => [t.id, t]));
   const nowStamp = localNow(env);
   return classes.map((k) => {
     const here = results.filter((b) => b.date === k.date && b.time === k.time);
     const taken = here.filter((b) => b.bed != null && b.status !== "waitlist").map((b) => b.bed!);
     const mine = userId ? here.find((b) => b.userId === userId) : undefined;
     return {
-      date: k.date, time: k.time, name: k.name, teacher: k.teacher.split(" ")[0], client: publicOnly ? undefined : k.client,
+      date: k.date, time: k.time, name: k.name, teacher: k.teacher, teacherId: k.teacherId, classTypeId: k.classTypeId, details: types.get(k.classTypeId ?? "class-default") ?? null, client: publicOnly ? undefined : k.client,
       takenBeds: taken, free: STUDIO_BEDS - taken.length, waitlist: here.filter((b) => b.status === "waitlist").length,
       checkedIn: here.filter((b) => b.status === "attended").length,
       started: `${k.date} ${k.time}` <= nowStamp,
-      mine: mine ? { id: mine.id, bed: mine.bed, status: mine.status } : null,
+      mine: mine ? { id: mine.id, bed: mine.bed, status: mine.status, position: mine.status === "waitlist" ? here.filter((b) => b.status === "waitlist").findIndex((b) => b.id === mine.id) + 1 : null } : null,
     };
   });
 }
@@ -351,17 +384,18 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
     const today = localToday(c.env);
     const u = await c.env.DB.prepare("SELECT waiver_accepted_at FROM users WHERE id = ?").bind(user.id).first<{ waiver_accepted_at: string | null }>();
     const { results: packs } = await c.env.DB.prepare(
-      `SELECT p.id, p.name, p.credits_total AS credits, p.expires_on AS expiresOn, ${USED_SQL()} AS used FROM client_packages p
+      `SELECT p.id, p.name, p.credits_total AS credits, p.expires_on AS expiresOn, p.booking_rules AS rules, ${USED_SQL()} AS used FROM client_packages p
        WHERE p.user_id = ?1 AND (p.expires_on >= ?2 OR (p.expires_on IS NULL AND p.purchased_on >= ?3)) ORDER BY COALESCE(p.expires_on, '9999')`,
-    ).bind(user.id, today, addDays(today, -62)).all<{ id: string; name: string; credits: number | null; expiresOn: string | null; used: number }>();
+    ).bind(user.id, today, addDays(today, -62)).all<{ id: string; name: string; credits: number | null; expiresOn: string | null; rules: string; used: number; usedDay: number }>();
     const { results: mine } = await c.env.DB.prepare(
-      `SELECT id, class_date AS date, class_time AS time, bed, status, via FROM bookings
+      `SELECT id, class_date AS date, class_time AS time, bed, status, via,
+       CASE WHEN status = 'waitlist' THEN (SELECT COUNT(*) FROM bookings w WHERE w.class_date = bookings.class_date AND w.class_time = bookings.class_time AND w.status = 'waitlist' AND (w.created_at < bookings.created_at OR (w.created_at = bookings.created_at AND w.id <= bookings.id))) ELSE NULL END AS position FROM bookings
        WHERE user_id = ? AND class_date >= ? AND status IN ('booked', 'waitlist') ORDER BY class_date, class_time`,
     ).bind(user.id, today).all();
     return c.json({
-      open: cfg.clientBooking, cancelHours: cfg.cancelHours, reminderHours: cfg.reminderHours, weeklyLimit: cfg.weeklyLimit, beds: STUDIO_BEDS,
+      open: cfg.clientBooking, cancellationPolicy: `Puedes cancelar hasta ${cfg.cancelHours} horas antes sin consumir la clase. Si cancelas después o no asistes, se descuenta del paquete. No hay cargos monetarios adicionales.`, cancelHours: cfg.cancelHours, reminderHours: cfg.reminderHours, weeklyLimit: cfg.weeklyLimit, beds: STUDIO_BEDS,
       waiver: { accepted: !!u?.waiver_accepted_at, text: cfg.waiverText },
-      packages: packs.map((p) => ({ ...p, left: p.credits == null ? null : Math.max(p.credits - p.used, 0) })).filter((p) => p.left !== 0),
+      packages: packs.map(({ rules, ...p }) => ({ ...p, terms: rulesLabel(parseRules(rules)), left: p.credits == null ? null : Math.max(p.credits - p.used, 0) })).filter((p) => p.left !== 0),
       classes: cfg.clientBooking ? await calendar(c.env, today, addDays(today, cfg.bookingDays), user.id, true) : [],
       bookings: mine,
     });
@@ -434,7 +468,8 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
     const { results } = await c.env.DB.prepare(
       `SELECT b.id, b.user_id AS userId, b.bed, b.via, b.platform, b.status, b.source, b.created_at AS createdAt,
               TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name, u.phone, u.health_notes AS healthNotes,
-              u.waiver_accepted_at IS NOT NULL AS waiver, p.name AS packageName
+              u.waiver_accepted_at IS NOT NULL AS waiver, p.name AS packageName,
+              NOT EXISTS (SELECT 1 FROM client_visits v WHERE v.user_id = u.id AND v.status = 'attended' AND v.class_date || ' ' || COALESCE(v.class_time,'00:00') < b.class_date || ' ' || b.class_time) AS firstVisit
        FROM bookings b JOIN users u ON u.id = b.user_id LEFT JOIN client_packages p ON p.id = b.package_id
        WHERE b.class_date = ? AND b.class_time = ? AND b.status IN ('booked', 'waitlist', 'attended', 'no_show')
        ORDER BY b.status = 'waitlist', b.bed, b.created_at`,
@@ -461,6 +496,7 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
       try {
         await c.env.DB.prepare("UPDATE bookings SET bed = ?, updated_by = ?, updated_at = ? WHERE id = ?").bind(bed, c.get("user").id, now(), b.id).run();
       } catch (e) {
+        if (String(e).includes("package_daily_limit")) return c.json({ error: "no_credits" }, 409);
         if (/UNIQUE/i.test(String(e))) return c.json({ error: "bed_taken" }, 409);
         throw e;
       }

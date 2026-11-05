@@ -7,7 +7,7 @@ import { clock } from "./time";
 // One class at the counter: who reserved a place, how she pays, check-in, no-show,
 // and booking someone in (with a package, a platform or as a courtesy).
 
-interface Row { id: string; userId: string; bed: number | null; via: string; platform?: string | null; status: string; name: string; phone: string | null; healthNotes: string | null; waiver: number; packageName: string | null; source?: string }
+interface Row { firstVisit?: number; id: string; userId: string; bed: number | null; via: string; platform?: string | null; status: string; name: string; phone: string | null; healthNotes: string | null; waiver: number; packageName: string | null; source?: string }
 const VIA: Record<string, string> = { package: "Paquete", fitpass: "Fitpass", totalpass: "TotalPass", wellhub: "Wellhub", courtesy: "Cortesía" };
 // Platforms Fitune knows that count as courtesy here (booking.platform).
 const OTHER: Record<string, string> = { classpass: "ClassPass", koltin: "Koltin" };
@@ -25,6 +25,7 @@ const hhmm = (t: string) => clock(t);
 
 export function Roster({ date, time, onClose, onChange }: { date: string; time: string; onClose: () => void; onChange: () => void }) {
   const toast = useToast();
+  const [firstOnly, setFirstOnly] = useState(false);
   const [d, setD] = useState<{ class: { name: string; teacher: string } | null; beds: number; bookings: Row[] } | null>(null);
   const [adding, setAdding] = useState<{ m: Member | null; via: string } | null>(null);
   const load = useCallback(() => { api<typeof d>(`/staff/bookings/roster?date=${date}&time=${encodeURIComponent(time)}`).then(setD).catch((e) => toast(errorText(e), "error")); }, [date, time]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -55,13 +56,14 @@ export function Roster({ date, time, onClose, onChange }: { date: string; time: 
       {!d ? <Loading /> : (
         <>
           <p className="muted">{d.class ? `Con ${d.class.teacher} · ` : ""}{inBeds.length} de {d.beds} lugares reservados · {checkedIn} con check-in</p>
+          <label className="toggle"><input type="checkbox" checked={firstOnly} onChange={e => setFirstOnly(e.target.checked)} />Primera visita</label>
           {inBeds.length === 0 ? <p className="muted">Nadie ha reservado esta clase.</p> : (
             <ul className="roster">
-              {inBeds.map((r) => (
+              {inBeds.filter(r => !firstOnly || r.firstVisit === 1).map((r) => (
                 <li key={r.id} className={`roster-row ${r.status}`}>
                   <span className="roster-bed" aria-hidden="true"><UserRound className="inline-icon" /></span>
                   <span className="roster-who">
-                    <strong>{r.name || "Clienta"}</strong>
+                    <strong>{r.name || "Clienta"}</strong>{r.firstVisit === 1 && <span className="muted small">Primera visita</span>}
                     <span className="muted small">{viaLabel(r)}{r.packageName ? ` · ${r.packageName}` : ""} · {STATUS[r.status]}{r.source === "fitune" ? " · reservó en Fitune" : ""}</span>
                     {r.healthNotes ? <span className="roster-health"><TriangleAlert className="inline-icon" aria-hidden /> {r.healthNotes}</span> : null}
                     {!r.waiver && r.source !== "fitune" ? <span className="muted small">Falta firmar el deslinde en su app</span> : null}

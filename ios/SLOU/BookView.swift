@@ -4,6 +4,10 @@ import SwiftUI
 // cancellation window) live on the server; the app only shows what it allows.
 struct BookView: View {
     @EnvironmentObject var model: AppModel
+    @State private var teacher = ""
+    @State private var classType = ""
+    @State private var period = ""
+    @State private var available = false
     @State private var day: String?
     @State private var picked: Schedule.Klass?
 
@@ -14,7 +18,7 @@ struct BookView: View {
         return result
     }
     private var selectedDay: String { day.flatMap { days.contains($0) ? $0 : nil } ?? days.first ?? AgendaView.iso(.now) }
-    private var classes: [Schedule.Klass] { model.schedule?.classes.filter { $0.date == selectedDay && (!$0.started || $0.mine != nil) } ?? [] }
+    private var classes: [Schedule.Klass] { model.schedule?.classes.filter { $0.date == selectedDay && (!$0.started || $0.mine != nil) && (teacher.isEmpty || ($0.teacherId ?? $0.teacher) == teacher) && (classType.isEmpty || ($0.classTypeId ?? $0.name) == classType) && (period.isEmpty || (period == "morning" ? $0.time < "12:00" : $0.time >= "12:00")) && (!available || (!$0.started && $0.free > 0)) } ?? [] }
 
     var body: some View {
         NavigationStack {
@@ -51,6 +55,27 @@ struct BookView: View {
                                                 .accessibilityLabel(Fmt.long(d))
                                                 .accessibilityAddTraits(d == selectedDay ? .isSelected : [])
                                             }
+                                        }
+                                    }
+                                }
+                                DisclosureGroup("Filtrar clases") {
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        Picker("Maestra", selection: $teacher) {
+                                            Text("Todas").tag("")
+                                            ForEach(Array(Dictionary((model.schedule?.classes ?? []).map { ($0.teacherId ?? $0.teacher, $0.teacher) }, uniquingKeysWith: { a, _ in a }).keys).sorted(), id: \.self) { id in
+                                                Text(model.schedule?.classes.first { ($0.teacherId ?? $0.teacher) == id }?.teacher ?? id).tag(id)
+                                            }
+                                        }
+                                        Picker("Tipo de clase", selection: $classType) {
+                                            Text("Todos").tag("")
+                                            ForEach(Array(Dictionary((model.schedule?.classes ?? []).map { ($0.classTypeId ?? $0.name, $0.name) }, uniquingKeysWith: { a, _ in a }).keys).sorted(), id: \.self) { id in
+                                                Text(model.schedule?.classes.first { ($0.classTypeId ?? $0.name) == id }?.name ?? id).tag(id)
+                                            }
+                                        }
+                                        Picker("Horario", selection: $period) { Text("Todo el día").tag(""); Text("Mañana").tag("morning"); Text("Tarde").tag("afternoon") }
+                                        Toggle("Con lugares", isOn: $available)
+                                        if !teacher.isEmpty || !classType.isEmpty || !period.isEmpty || available {
+                                            Button("Limpiar filtros", systemImage: "xmark") { teacher = ""; classType = ""; period = ""; available = false }
                                         }
                                     }
                                 }
@@ -119,6 +144,13 @@ struct BookSheet: View {
                 Text(k.name).font(.title2.weight(.bold)).foregroundStyle(Color.ink)
                 Text("\(Fmt.long(k.date)) · \(Fmt.time(k.time)) · con \(k.teacher)").foregroundStyle(Color.bodyText)
             }
+            if let url = k.details?.imageUrl, let imageURL = URL(string: url) {
+                AsyncImage(url: imageURL) { image in image.resizable().scaledToFit() } placeholder: { ProgressView() }
+            }
+            if let description = k.details?.description, !description.isEmpty { Text(description) }
+            if let duration = k.details?.durationMinutes { Label("\(duration) min", systemImage: "clock") }
+            if let level = k.details?.level, !level.isEmpty { Text(level).foregroundStyle(Color.muted) }
+            if let position = k.mine?.position { Text("Posición \(position) en espera").font(.headline) }
             if let mine = k.mine {
                 Text(mine.status == "waitlist" ? "Estás en la lista de espera." : "Tu lugar está reservado.").foregroundStyle(Color.ok)
             } else {

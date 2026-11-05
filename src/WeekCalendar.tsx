@@ -53,7 +53,7 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string, time?: s
   const [week, setWeek] = useState<Agenda | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ date: string; time: string } | null>(null);
-  const [live, setLive] = useState<{ at: string | null } | null>(null);
+  const [live, setLive] = useState<{ at: string | null; rows?: number; cancelled?: number; result?: { issues?: string[]; issueCount?: number } } | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -61,7 +61,7 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string, time?: s
   }, [from]);
   useEffect(load, [load]);
   // When the Chrome extension last brought Fitune's bookings (see extension/fitune-sync).
-  useEffect(() => { api<{ at: string | null }>("/staff/fitune/live").then(setLive).catch(() => setLive(null)); }, [from]);
+  useEffect(() => { api<{ at: string | null; rows?: number; cancelled?: number; result?: { issues?: string[]; issueCount?: number } }>("/staff/fitune/live").then(setLive).catch(() => setLive(null)); }, [from]);
 
   const days = Array.from({ length: 7 }, (_, i) => shiftDay(from, i));
   const today = week?.today ?? localToday();
@@ -78,8 +78,9 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string, time?: s
           {from !== mondayOf(today) ? <button className="link small" onClick={() => setFrom(mondayOf(today))}>Hoy</button> : null}
         </div>
         {totals && totals.seats ? <p className="muted">{totals.taken} de {totals.seats} lugares reservados</p> : null}
-        {live?.at ? <p className={minutesAgo(live.at) > 30 ? "error small" : "muted small"}>Fitune en vivo: {agoText(live.at)}</p> : null}
+        {live?.at ? <p className={minutesAgo(live.at) > 30 ? "error small" : "muted small"}>Última importación de Fitune: {agoText(live.at)}</p> : null}
       </div>
+      {live?.at && <details><summary>Revisar importación · {live.result?.issueCount ?? live.result?.issues?.length ?? 0} incidencias</summary><p>{live.rows ?? 0} reservas leídas · {live.cancelled ?? 0} cancelaciones importadas</p><ul>{live.result?.issues?.map((issue, i) => <li key={i}>{issue}</li>)}</ul></details>}
       <div className="calendar-controls">
         <div className="calendar-mode" aria-label="Vista del calendario">
           <button aria-pressed={view === "week"} onClick={() => setView("week")}><CalendarDays aria-hidden />Semana</button>

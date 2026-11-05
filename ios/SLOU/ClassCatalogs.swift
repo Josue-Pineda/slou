@@ -4,6 +4,7 @@ struct ClassCatalogOption: Decodable, Identifiable {
     let id: String
     let name: String
     let active: Int
+    let description: String?; let durationMinutes: Int?; let level: String?; let imageUrl: String?
 }
 struct ClassGroupRate: Decodable {
     let sourceId: String
@@ -24,6 +25,7 @@ struct ClassCatalogManagement: View {
         List {
             if let error { Text(error).foregroundStyle(Color.danger); Button("Reintentar") { Task { await load() } } }
             if let data {
+                Section { NavigationLink("Condiciones de paquetes") { PackageRulesManagement() }; NavigationLink("Cupones y penalizaciones") { CommerceDraftManagement() } }
                 Section { NavigationLink("Asignar tipos y grupos a las clases") { ClassScheduleAssignments() } }
                 catalogSection("Grupos y convenios", kind: "groups", rows: data.groups, data: data)
                 catalogSection("Tipos de clase", kind: "types", rows: data.types, data: data)
@@ -62,6 +64,10 @@ private struct ClassCatalogForm: View {
     let onSaved: () async -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
+    @State private var description: String
+    @State private var duration: String
+    @State private var level: String
+    @State private var imageUrl: String
     @State private var active: Bool
     @State private var changeRate: Bool
     @State private var amount: String
@@ -71,6 +77,10 @@ private struct ClassCatalogForm: View {
     init(kind: String, row: ClassCatalogOption?, data: ClassCatalogData, onSaved: @escaping () async -> Void) {
         self.kind = kind; self.row = row; self.data = data; self.onSaved = onSaved
         _name = State(initialValue: row?.name ?? "")
+        _description = State(initialValue: row?.description ?? "")
+        _duration = State(initialValue: row?.durationMinutes.map(String.init) ?? "")
+        _level = State(initialValue: row?.level ?? "")
+        _imageUrl = State(initialValue: row?.imageUrl ?? "")
         _active = State(initialValue: row?.active != 0)
         _changeRate = State(initialValue: row == nil)
         let rate = data.rates.first { $0.sourceId == row?.id && $0.startsOn <= data.today }
@@ -83,6 +93,14 @@ private struct ClassCatalogForm: View {
             Section {
                 TextField("Nombre", text: $name)
                 if row?.id != "studio" && row?.id != "class-default" { Toggle("Activo", isOn: $active) }
+            }
+            if kind == "types" {
+                Section("Ficha de clase") {
+                    TextField("Descripción", text: $description, axis: .vertical)
+                    TextField("Duración (minutos)", text: $duration).keyboardType(.numberPad)
+                    TextField("Nivel", text: $level)
+                    TextField("Imagen (URL HTTPS)", text: $imageUrl).keyboardType(.URL).textInputAutocapitalization(.never)
+                }
             }
             if hasRate {
                 Section("Tarifa del convenio por clase") {
@@ -111,14 +129,27 @@ private struct ClassCatalogForm: View {
         .disabled(busy)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button(busy ? "Guardando…" : "Guardar") { Task { await save() } }.disabled(busy || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) } }
     }
-    private struct Change: Encodable { let name: String; let active: Bool; let rateCents: Int?; let startsOn: String? }
+    private struct Change: Encodable {
+        let name: String; let active: Bool; let rateCents: Int?; let startsOn: String?; let description: String?; let durationMinutes: Int?; let level: String?; let imageUrl: String?
+        enum CodingKeys: CodingKey { case name, active, rateCents, startsOn, description, durationMinutes, level, imageUrl }
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(name, forKey: .name); try c.encode(active, forKey: .active)
+            try c.encodeIfPresent(rateCents, forKey: .rateCents); try c.encodeIfPresent(startsOn, forKey: .startsOn)
+            if description != nil {
+                try c.encode(description, forKey: .description); try c.encode(durationMinutes, forKey: .durationMinutes)
+                try c.encode(level, forKey: .level); try c.encode(imageUrl, forKey: .imageUrl)
+            }
+        }
+    }
     private func save() async {
         busy = true; defer { busy = false }
         do {
             let parsed = Double(amount.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespacesAndNewlines))
             if hasRate && changeRate && (parsed == nil || !parsed!.isFinite || parsed! < 0 || parsed! > 1_000_000) { error = "Escribe un importe válido."; return }
             let rate = hasRate && changeRate ? MoneyInput.cents(amount) : nil
-            let body = Change(name: name, active: active, rateCents: rate, startsOn: hasRate && changeRate ? AgendaView.iso(startsOn) : nil)
+            if kind == "types" && !duration.isEmpty && (Int(duration) == nil || !(5...240).contains(Int(duration)!)) { error = "Escribe una duración de 5 a 240 minutos."; return }
+            let body = Change(name: name, active: active, rateCents: rate, startsOn: hasRate && changeRate ? AgendaView.iso(startsOn) : nil, description: kind == "types" ? description : nil, durationMinutes: Int(duration), level: kind == "types" ? level : nil, imageUrl: kind == "types" ? imageUrl : nil)
             if let row { try await API.shared.patch("/admin/classes/\(kind)/\(row.id)", body: body) }
             else { try await API.shared.post("/admin/classes/\(kind)", body: body) }
             await onSaved(); dismiss()
@@ -220,5 +251,131 @@ private struct ClassAssignmentForm: View {
             try await API.shared.patch("/admin/classes/slot/\(slot.id)", body: Change(classTypeId: typeId, sourceId: sourceId == "studio" ? nil : sourceId))
             await onSaved(); dismiss()
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+struct PackageUseRules: Codable {
+    var weekdays: [Int]?
+    var startsAt: String?
+    var endsAt: String?
+    var dailyLimit: Int?
+    var firstPurchaseOnly: Bool?
+}
+private struct PackageRulesData: Decodable {
+    struct Pack: Decodable, Identifiable { let id: String; let name: String; let days: Int; let credits: Int?; let rules: PackageUseRules }
+    let packages: [Pack]
+}
+struct PackageRulesManagement: View {
+    @State private var data: PackageRulesData?
+    @State private var error: String?
+    var body: some View {
+        List {
+            if let error { Text(error).foregroundStyle(Color.danger); Button("Reintentar") { Task { await load() } } }
+            if let data {
+                ForEach(data.packages) { pack in NavigationLink(pack.name) { PackageRulesForm(id: pack.id, name: pack.name, initial: pack.rules, onSaved: load) } }
+            } else { ProgressView() }
+        }.navigationTitle("Condiciones de paquetes").navigationBarTitleDisplayMode(.inline)
+            .scrollContentBackground(.hidden).background(Color.page).task { await load() }
+    }
+    private func load() async {
+        do { data = try await API.shared.get("/admin/packages/rules", as: PackageRulesData.self); error = nil }
+        catch { self.error = error.localizedDescription }
+    }
+}
+private struct PackageRulesForm: View {
+    let id: String
+    let name: String
+    let onSaved: () async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var rules: PackageUseRules
+    @State private var daily: String
+    @State private var error: String?
+    @State private var busy = false
+    init(id: String, name: String, initial: PackageUseRules, onSaved: @escaping () async -> Void) {
+        self.id = id; self.name = name; self.onSaved = onSaved
+        _rules = State(initialValue: initial); _daily = State(initialValue: initial.dailyLimit.map(String.init) ?? "")
+    }
+    var body: some View {
+        Form {
+            Section("Días permitidos") {
+                ForEach(Array(["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"].enumerated()), id: \.offset) { index, day in
+                    Toggle(day, isOn: Binding(get: { (rules.weekdays ?? Array(1...7)).contains(index + 1) }, set: { checked in
+                        var days = rules.weekdays ?? Array(1...7); days.removeAll { $0 == index + 1 }; if checked { days.append(index + 1) }; rules.weekdays = days.sorted()
+                    }))
+                }
+            }
+            Section("Horario") {
+                TextField("Desde (HH:mm)", text: Binding(get: { rules.startsAt ?? "" }, set: { rules.startsAt = $0.isEmpty ? nil : $0 })).keyboardType(.numbersAndPunctuation)
+                TextField("Hasta inclusive (HH:mm)", text: Binding(get: { rules.endsAt ?? "" }, set: { rules.endsAt = $0.isEmpty ? nil : $0 })).keyboardType(.numbersAndPunctuation)
+            }
+            Section {
+                TextField("Máximo de clases al día", text: $daily).keyboardType(.numberPad)
+                Toggle("Una compra inicial por clienta", isOn: Binding(get: { rules.firstPurchaseOnly ?? false }, set: { rules.firstPurchaseOnly = $0 }))
+            }
+            if let error { Text(error).foregroundStyle(Color.danger) }
+        }.navigationTitle(name).navigationBarTitleDisplayMode(.inline).scrollContentBackground(.hidden).background(Color.page)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Guardar") { Task { await save() } }.disabled(busy) } }
+    }
+    private struct Change: Encodable { let rules: PackageUseRules }
+    private func save() async {
+        if !daily.isEmpty && (Int(daily) == nil || !(1...20).contains(Int(daily)!)) { error = "Escribe un máximo de 1 a 20 clases."; return }
+        rules.dailyLimit = Int(daily); busy = true; defer { busy = false }
+        do { try await API.shared.patch("/admin/packages/rules/\(id)", body: Change(rules: rules)); await onSaved(); dismiss() }
+        catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct CommerceDraft: Codable {
+    struct Product: Codable, Identifiable { let id: String; let name: String }
+    struct Coupon: Codable, Identifiable {
+        var id: String; var code: String; var discountPercent: Int; var startsOn: String; var endsOn: String
+        var productIds: [String]; var usageLimit: Int; var enabled = false
+    }
+    struct Penalties: Codable { var enabled = false; var lateCancelCents: Int; var noShowCents: Int; var exceptions: String }
+    var coupons: [Coupon]; var penalties: Penalties; var products: [Product]
+}
+private struct CommerceDraftManagement: View {
+    @State private var data: CommerceDraft?
+    @State private var error: String?
+    @State private var busy = false
+    @State private var saved = false
+    var body: some View {
+        Form {
+            Section { Text("Borradores inactivos · sin descuentos ni cargos adicionales").foregroundStyle(Color.muted) }
+            if let error { Text(error).foregroundStyle(Color.danger); Button("Reintentar") { Task { await load() } } }
+            if data != nil {
+                Section("Importes propuestos (centavos MXN)") {
+                    TextField("Cancelación tardía", value: Binding(get: { data!.penalties.lateCancelCents }, set: { data!.penalties.lateCancelCents = $0; saved = false }), format: .number).keyboardType(.numberPad)
+                    TextField("Inasistencia", value: Binding(get: { data!.penalties.noShowCents }, set: { data!.penalties.noShowCents = $0; saved = false }), format: .number).keyboardType(.numberPad)
+                    TextField("Excepciones propuestas", text: Binding(get: { data!.penalties.exceptions }, set: { data!.penalties.exceptions = $0; saved = false }), axis: .vertical)
+                }
+                ForEach(data!.coupons.indices, id: \.self) { i in
+                    Section("Cupón · inactivo") {
+                        TextField("Código", text: Binding(get: { data!.coupons[i].code }, set: { data!.coupons[i].code = $0.uppercased(); saved = false })).textInputAutocapitalization(.characters)
+                        Stepper("Descuento: \(data!.coupons[i].discountPercent)%", value: Binding(get: { data!.coupons[i].discountPercent }, set: { data!.coupons[i].discountPercent = $0; saved = false }), in: 1...100)
+                        DatePicker("Desde", selection: Binding(get: { Fmt.day(data!.coupons[i].startsOn) }, set: { data!.coupons[i].startsOn = AgendaView.iso($0); saved = false }), displayedComponents: .date)
+                        DatePicker("Hasta", selection: Binding(get: { Fmt.day(data!.coupons[i].endsOn) }, set: { data!.coupons[i].endsOn = AgendaView.iso($0); saved = false }), displayedComponents: .date)
+                        TextField("Límite total de usos", value: Binding(get: { data!.coupons[i].usageLimit }, set: { data!.coupons[i].usageLimit = $0; saved = false }), format: .number).keyboardType(.numberPad)
+                        ForEach(data!.products) { p in
+                            Toggle(p.name, isOn: Binding(get: { data!.coupons[i].productIds.contains(p.id) }, set: { on in
+                                data!.coupons[i].productIds.removeAll { $0 == p.id }; if on { data!.coupons[i].productIds.append(p.id) }; saved = false
+                            }))
+                        }
+                        Button("Eliminar borrador", role: .destructive) { data!.coupons.remove(at: i); saved = false }
+                    }
+                }
+                Section { Button { data!.coupons.append(.init(id: UUID().uuidString, code: "", discountPercent: 10, startsOn: AgendaView.iso(.now), endsOn: AgendaView.iso(.now), productIds: [], usageLimit: 1)); saved = false } label: { Label("Agregar cupón", systemImage: "plus") } }
+                if saved { Text("Borradores guardados").accessibilityAddTraits(.updatesFrequently) }
+            } else { ProgressView() }
+        }
+        .disabled(busy).scrollContentBackground(.hidden).background(Color.page)
+        .navigationTitle("Cupones y penalizaciones").navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Guardar") { Task { await save() } }.disabled(data == nil || busy) } }
+    }
+    private func load() async { do { data = try await API.shared.get("/admin/commerce", as: CommerceDraft.self); error = nil } catch { self.error = error.localizedDescription } }
+    private func save() async {
+        guard let data else { return }; busy = true; defer { busy = false }
+        do { try await API.shared.put("/admin/commerce", body: data); saved = true; error = nil } catch { self.error = error.localizedDescription }
     }
 }

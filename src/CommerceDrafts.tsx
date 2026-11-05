@@ -1,0 +1,21 @@
+import { useState } from "react";
+import { Plus, Save, Trash2 } from "lucide-react";
+import { api, errorText } from "./api";
+import { useLoad } from "./Finance";
+
+type Coupon = { id: string; code: string; discountPercent: number; startsOn: string; endsOn: string; productIds: string[]; usageLimit: number; enabled: false };
+type Draft = { coupons: Coupon[]; penalties: { enabled: false; lateCancelCents: number; noShowCents: number; exceptions: string }; products: {id:string;name:string}[] };
+export function CommerceDraftSection() {
+  const load = useLoad<Draft>("/admin/commerce");
+  return <section className="panel"><h2>Cupones y penalizaciones</h2><p className="muted">Borradores inactivos · sin descuentos ni cargos adicionales</p>{load.error ? <p role="alert">{load.error}<button onClick={load.reload}>Reintentar</button></p> : load.data ? <DraftForm key={JSON.stringify(load.data)} initial={load.data} /> : <p>Cargando…</p>}</section>;
+}
+function DraftForm({initial}:{initial:Draft}) {
+  const [data,setData]=useState(initial),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[saved,setSaved]=useState(false);
+  const coupon=(id:string,change:Partial<Coupon>)=>{setSaved(false);setData({...data,coupons:data.coupons.map(x=>x.id===id?{...x,...change}:x)});};
+  return <form className="product-form" onSubmit={async e=>{e.preventDefault();setBusy(true);setError(null);try{await api('/admin/commerce',{method:'PUT',body:data});setSaved(true);}catch(e){setError(errorText(e));}finally{setBusy(false);}}}>
+    <fieldset disabled={busy}><legend>Importes propuestos (MXN)</legend>{([['lateCancelCents','Cancelación tardía'],['noShowCents','Inasistencia']] as const).map(([key,name])=><label key={key}>{name}<input type="number" name={key} min={0} max={100000} step="0.01" value={data.penalties[key]/100} onChange={e=>{setSaved(false);setData({...data,penalties:{...data.penalties,[key]:Math.round(Number(e.target.value)*100)}});}} /></label>)}<label>Excepciones propuestas<textarea maxLength={2000} value={data.penalties.exceptions} onChange={e=>{setSaved(false);setData({...data,penalties:{...data.penalties,exceptions:e.target.value}});}} /></label></fieldset>
+    <div className="page-head"><h3>Cupones en borrador</h3><button type="button" disabled={busy} onClick={()=>{setSaved(false);setData({...data,coupons:[...data.coupons,{id:crypto.randomUUID(),code:'',discountPercent:10,startsOn:new Date().toLocaleDateString('en-CA'),endsOn:new Date().toLocaleDateString('en-CA'),productIds:[],usageLimit:1,enabled:false}]});}}><Plus className="btn-icon" aria-hidden />Agregar cupón</button></div>
+    {data.coupons.map(x=><fieldset key={x.id} disabled={busy}><legend>{x.code||'Nuevo cupón'} · inactivo</legend><label>Código<input required pattern="[A-Z0-9_-]{2,40}" maxLength={40} value={x.code} onChange={e=>coupon(x.id,{code:e.target.value.toUpperCase()})} /></label><label>Descuento (%)<input required type="number" min={1} max={100} value={x.discountPercent} onChange={e=>coupon(x.id,{discountPercent:Number(e.target.value)})} /></label><label>Desde<input required type="date" value={x.startsOn} onChange={e=>coupon(x.id,{startsOn:e.target.value})} /></label><label>Hasta<input required type="date" min={x.startsOn} value={x.endsOn} onChange={e=>coupon(x.id,{endsOn:e.target.value})} /></label><label>Límite total de usos<input required type="number" min={1} max={100000} value={x.usageLimit} onChange={e=>coupon(x.id,{usageLimit:Number(e.target.value)})} /></label><fieldset><legend>Paquetes elegibles</legend>{data.products.map(p=><label className="toggle" key={p.id}><input type="checkbox" checked={x.productIds.includes(p.id)} onChange={e=>coupon(x.id,{productIds:e.target.checked?[...x.productIds,p.id]:x.productIds.filter(id=>id!==p.id)})} />{p.name}</label>)}</fieldset><button type="button" className="icon-btn danger" title="Eliminar borrador" aria-label={`Eliminar borrador ${x.code}`} onClick={()=>setData({...data,coupons:data.coupons.filter(c=>c.id!==x.id)})}><Trash2 aria-hidden /></button></fieldset>)}
+    {error&&<p role="alert" className="error">{error}</p>}{saved&&<p role="status">Borradores guardados</p>}<button className="primary" disabled={busy}><Save className="btn-icon" aria-hidden />{busy?'Guardando…':'Guardar borradores'}</button>
+  </form>;
+}

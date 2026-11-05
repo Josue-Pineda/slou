@@ -23,6 +23,7 @@ export interface ProductRow {
   site_section: SiteSection | null;
   buy_url: string | null;
   sell_online: number;
+  booking_rules: string;
 }
 
 export type SiteSection = "new" | "more" | "club";
@@ -33,7 +34,7 @@ const DEFAULT_GROUP = { smoothie: "Smoothies", merch: "Tienda", other: "Bebidas"
 
 export const PRODUCT_SELECT = `
   SELECT p.id, p.name, p.category, p.group_name, p.price_cents, p.cost_cents, p.earns_stamp, p.track_stock, p.active, p.sort, p.package_credits, p.package_days,
-         p.description, p.site_section, p.buy_url, p.sell_online,
+         p.description, p.site_section, p.buy_url, p.sell_online, p.booking_rules,
          CASE WHEN p.track_stock = 1
               THEN (SELECT COALESCE(SUM(m.qty), 0) FROM inventory_movements m WHERE m.product_id = p.id)
          END AS stock
@@ -60,6 +61,7 @@ export const productView = (p: ProductRow) => ({
   buyUrl: p.buy_url,
   // Clients can buy it themselves with Stripe Checkout (packages only).
   sellOnline: p.sell_online === 1,
+  bookingRules: JSON.parse(p.booking_rules),
 });
 
 const cleanText = (v: unknown, max: number) => {

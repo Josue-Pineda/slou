@@ -25,6 +25,7 @@ data class Me(val user: User, val card: LoyaltyCard)
 
 @Serializable
 data class Schedule(
+    val cancellationPolicy: String? = null,
     val open: Boolean,
     val cancelHours: Int,
     val reminderHours: Int? = null,
@@ -36,12 +37,14 @@ data class Schedule(
 ) {
     @Serializable data class Waiver(val accepted: Boolean, val text: String)
     @Serializable data class Pack(val id: String, val name: String, val credits: Int? = null, val left: Int? = null, val expiresOn: String? = null)
-    @Serializable data class Mine(val id: String, val bed: Int? = null, val status: String)
+    @Serializable data class Mine(val id: String, val bed: Int? = null, val status: String, val position: Int? = null)
+    @Serializable data class ClassDetails(val description: String? = null, val durationMinutes: Int? = null, val level: String? = null, val imageUrl: String? = null)
     @Serializable data class Klass(
         val date: String, val time: String, val name: String, val teacher: String,
         val takenBeds: List<Int>, val free: Int, val waitlist: Int, val started: Boolean, val mine: Mine? = null,
+        val teacherId: String? = null, val classTypeId: String? = null, val details: ClassDetails? = null,
     ) { val id get() = "$date $time" }
-    @Serializable data class Booking(val id: String, val date: String, val time: String, val bed: Int? = null, val status: String)
+    @Serializable data class Booking(val id: String, val date: String, val time: String, val bed: Int? = null, val status: String, val position: Int? = null)
 }
 
 @Serializable

@@ -139,8 +139,8 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
         const expires = new Date(Date.parse(`${today}T00:00:00Z`) + (p.package_days - 1) * 86_400_000).toISOString().slice(0, 10);
         for (let n = 0; n < q; n++) {
           stmts.push(
-            db.prepare("INSERT INTO client_packages (id, user_id, source, name, credits_total, purchased_on, expires_on, sale_id, created_at) VALUES (?, ?, 'slou', ?, ?, ?, ?, ?, ?)")
-              .bind(crypto.randomUUID(), customer!.id, p.name, p.package_credits, today, expires, b.saleId, at),
+            db.prepare("INSERT INTO client_packages (id, user_id, source, name, credits_total, purchased_on, expires_on, sale_id, created_at, product_id, booking_rules) VALUES (?, ?, 'slou', ?, ?, ?, ?, ?, ?, ?, ?)")
+              .bind(crypto.randomUUID(), customer!.id, p.name, p.package_credits, today, expires, b.saleId, at, p.id, p.booking_rules),
           );
         }
       }
@@ -169,6 +169,7 @@ export function registerSaleRoutes(app: Hono<AppEnv>) {
     try {
       await db.batch(stmts); // one transaction: the sale, its items, stock and stamps land together or not at all
     } catch (err) {
+      if (String(err).includes("first_time_used")) return c.json({ error: "first_time_used" }, 409);
       const raced = await loadSale(c.env, b.saleId);
       if (!raced) throw err;
     }

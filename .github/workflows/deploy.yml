@@ -52,6 +52,10 @@ jobs:
           echo "::error::The local server did not start"; cat dev.log; exit 1
       - name: End-to-end checks
         run: npm run smoke
+      - name: Package rule snapshots and inactive commerce checks
+        run: node scripts/package-rules-test.mjs http://localhost:5173
+      - name: Waitlist promotion notice checks
+        run: node scripts/waitlist-notice-test.mjs http://localhost:5173
       - name: Teacher attendance pay checks
         run: npm run test:teacher-pay -- http://localhost:5173
       - name: Class catalogs and dated convenio rates

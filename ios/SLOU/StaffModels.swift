@@ -77,6 +77,7 @@ struct Roster: Decodable {
         let phone: String?
         let healthNotes: String?
         let packageName: String?
+        let firstVisit: Int?
     }
     let `class`: Klass
     let beds: Int

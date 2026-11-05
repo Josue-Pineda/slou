@@ -1,3 +1,4 @@
+import { rulesLabel } from "./package-rules";
 import type { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { requireRole } from "./auth";
@@ -19,7 +20,7 @@ const CHECKOUT_MINUTES = 30; // Stripe's minimum; an abandoned First Time frees 
 const MIN_CENTS = 1000; // Stripe's minimum charge in MXN
 const SIGNATURE_TOLERANCE_S = 300;
 export const FEE_CATEGORY = "Comisiones Stripe";
-const isFirstTime = (name: string) => name.toLowerCase().includes("first time");
+const isFirstTime = (p: ProductRow) => JSON.parse(p.booking_rules).firstPurchaseOnly === true;
 
 // Only the smoke test points the API elsewhere, and only at this machine.
 const apiBase = (env: Env) =>
@@ -61,9 +62,9 @@ export async function verifySignature(raw: string, header: string | undefined, s
 // She already has (or is paying for) a First Time: it is sold once per person.
 async function firstTimeTaken(env: Env, userId: string) {
   const row = await env.DB.prepare(
-    `SELECT EXISTS (SELECT 1 FROM client_packages WHERE user_id = ?1 AND LOWER(name) LIKE '%first time%')
+    `SELECT EXISTS (SELECT 1 FROM client_packages WHERE user_id = ?1 AND json_extract(booking_rules, '$.firstPurchaseOnly') = 1)
          OR EXISTS (SELECT 1 FROM online_orders o JOIN products p ON p.id = o.product_id
-                    WHERE o.user_id = ?1 AND LOWER(p.name) LIKE '%first time%' AND o.status IN ('pending', 'paid')) AS taken`,
+                    WHERE o.user_id = ?1 AND json_extract(COALESCE(o.package_terms, json_object('rules', json(p.booking_rules))), '$.rules.firstPurchaseOnly') = 1 AND o.status IN ('pending', 'paid')) AS taken`,
   ).bind(userId).first<{ taken: number }>();
   return row?.taken === 1;
 }
@@ -72,7 +73,7 @@ const FOR_SALE = `${PRODUCT_SELECT} WHERE p.active = 1 AND p.sell_online = 1 AND
 
 const packView = (p: ProductRow) => ({
   id: p.id, name: p.name, priceCents: p.price_cents, credits: p.package_credits, days: p.package_days,
-  description: p.description, firstTime: isFirstTime(p.name),
+  description: [p.description, rulesLabel(JSON.parse(p.booking_rules))].filter(Boolean).join(" · ") || null, bookingRules: JSON.parse(p.booking_rules), firstTime: isFirstTime(p),
 });
 
 const packSummary = (p: ProductRow) =>
@@ -80,7 +81,7 @@ const packSummary = (p: ProductRow) =>
 
 interface OrderRow {
   id: string; user_id: string; product_id: string; amount_cents: number; status: string;
-  payment_intent: string | null; fee_cents: number | null; sale_id: string | null;
+  package_terms: string | null; payment_intent: string | null; fee_cents: number | null; sale_id: string | null;
 }
 
 interface CheckoutSession {
@@ -98,7 +99,8 @@ async function fulfil(env: Env, s: CheckoutSession) {
     if (!p) { console.error("stripe: product gone", order.product_id); return; }
     const total = s.amount_total ?? order.amount_cents;
     const at = now(), today = localToday(env);
-    const expires = new Date(Date.parse(`${today}T00:00:00Z`) + ((p.package_days ?? 1) - 1) * 86_400_000).toISOString().slice(0, 10);
+    const terms = order.package_terms ? JSON.parse(order.package_terms) as { days: number; credits: number | null } : { days: p.package_days ?? 1, credits: p.package_credits };
+    const expires = new Date(Date.parse(`${today}T00:00:00Z`) + ((terms.days) - 1) * 86_400_000).toISOString().slice(0, 10);
     const db = env.DB;
     try {
       await db.batch([
@@ -106,8 +108,8 @@ async function fulfil(env: Env, s: CheckoutSession) {
           .bind(s.id, order.user_id, order.user_id, total, at),
         db.prepare("INSERT INTO sale_items (id, sale_id, product_id, name, category, unit_price_cents, unit_cost_cents, qty) VALUES (?, ?, ?, ?, ?, ?, ?, 1)")
           .bind(crypto.randomUUID(), s.id, p.id, p.name, p.category, total, p.cost_cents),
-        db.prepare("INSERT INTO client_packages (id, user_id, source, name, credits_total, purchased_on, expires_on, sale_id, created_at) VALUES (?, ?, 'slou', ?, ?, ?, ?, ?, ?)")
-          .bind(crypto.randomUUID(), order.user_id, p.name, p.package_credits, today, expires, s.id, at),
+        db.prepare("INSERT INTO client_packages (id, user_id, source, name, credits_total, purchased_on, expires_on, sale_id, created_at, product_id, booking_rules) VALUES (?, ?, 'slou', ?, ?, ?, ?, ?, ?, ?, ?)")
+          .bind(crypto.randomUUID(), order.user_id, p.name, terms.credits, today, expires, s.id, at, p.id, order.package_terms ? JSON.stringify(JSON.parse(order.package_terms).rules) : p.booking_rules),
         db.prepare("UPDATE online_orders SET status = 'paid', sale_id = ?, payment_intent = COALESCE(?, payment_intent), paid_at = ? WHERE id = ?")
           .bind(s.id, s.payment_intent ?? null, at, s.id),
       ]);
@@ -171,7 +173,7 @@ export function registerStripeRoutes(app: Hono<AppEnv>) {
       c.env.DB.prepare(`${FOR_SALE} ORDER BY p.sort, p.name`).all<ProductRow>(),
       firstTimeTaken(c.env, c.get("user").id),
     ]);
-    return c.json({ enabled: true, url: null, packages: results.filter((p) => !(taken && isFirstTime(p.name))).map(packView) });
+    return c.json({ enabled: true, url: null, packages: results.filter((p) => !(taken && isFirstTime(p))).map(packView) });
   });
 
   // Opens a Checkout session. The price comes from D1, never from the client.
@@ -182,11 +184,11 @@ export function registerStripeRoutes(app: Hono<AppEnv>) {
     const p = typeof b.productId === "string" ? await c.env.DB.prepare(`${FOR_SALE} AND p.id = ?`).bind(b.productId).first<ProductRow>() : null;
     if (!p) return c.json({ error: "product_not_for_sale" }, 404);
     const db = c.env.DB;
-    if (isFirstTime(p.name)) {
+    if (isFirstTime(p)) {
       if (await firstTimeTaken(c.env, user.id)) return c.json({ error: "first_time_used" }, 409);
       // A First Time she left open in another tab closes, so only one can be paid.
       const { results: open } = await db.prepare(
-        "SELECT o.id FROM online_orders o JOIN products p ON p.id = o.product_id WHERE o.user_id = ? AND o.status = 'open' AND LOWER(p.name) LIKE '%first time%'",
+        "SELECT o.id FROM online_orders o JOIN products p ON p.id = o.product_id WHERE o.user_id = ? AND o.status = 'open' AND json_extract(COALESCE(o.package_terms, json_object('rules', json(p.booking_rules))), '$.rules.firstPurchaseOnly') = 1",
       ).bind(user.id).all<{ id: string }>();
       for (const o of open) {
         try {
@@ -229,8 +231,8 @@ export function registerStripeRoutes(app: Hono<AppEnv>) {
       return c.json({ error: "payment_provider_error" }, 502);
     }
     if (!session.url) return c.json({ error: "payment_provider_error" }, 502);
-    await db.prepare("INSERT INTO online_orders (id, user_id, product_id, amount_cents, status, created_at) VALUES (?, ?, ?, ?, 'open', ?)")
-      .bind(session.id, user.id, p.id, p.price_cents, now()).run();
+    await db.prepare("INSERT INTO online_orders (id, user_id, product_id, amount_cents, status, created_at, package_terms) VALUES (?, ?, ?, ?, 'open', ?, ?)")
+      .bind(session.id, user.id, p.id, p.price_cents, now(), JSON.stringify({ days: p.package_days, credits: p.package_credits, rules: JSON.parse(p.booking_rules) })).run();
     return c.json({ url: session.url });
   });
 

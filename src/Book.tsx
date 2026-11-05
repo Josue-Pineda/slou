@@ -7,10 +7,10 @@ import { clock } from "./time";
 // The client's side of Phase 2: pick a day and reserve a place in class; see and cancel
 // her classes. The first booking asks her to accept the studio's release.
 
-interface Klass { date: string; time: string; name: string; teacher: string; takenBeds: number[]; free: number; waitlist: number; started: boolean; mine: { id: string; bed: number | null; status: string } | null }
-interface Pack { id: string; name: string; credits: number | null; left: number | null; expiresOn: string | null }
-interface MyBooking { id: string; date: string; time: string; bed: number | null; status: string }
-export interface Schedule { open: boolean; cancelHours: number; beds: number; waiver: { accepted: boolean; text: string }; packages: Pack[]; classes: Klass[]; bookings: MyBooking[] }
+interface Klass { teacherId?: string; classTypeId?: string; details?: { description: string | null; durationMinutes: number | null; level: string | null; imageUrl: string | null }; date: string; time: string; name: string; teacher: string; takenBeds: number[]; free: number; waitlist: number; started: boolean; mine: { id: string; bed: number | null; status: string; position?: number | null } | null }
+interface Pack { terms?: string; id: string; name: string; credits: number | null; left: number | null; expiresOn: string | null }
+interface MyBooking { position?: number | null; id: string; date: string; time: string; bed: number | null; status: string }
+export interface Schedule { cancellationPolicy?: string; open: boolean; cancelHours: number; beds: number; waiver: { accepted: boolean; text: string }; packages: Pack[]; classes: Klass[]; bookings: MyBooking[] }
 
 const WEEKDAY = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const dayLabel = (d: string) => { const x = new Date(`${d}T12:00:00`); return { wd: WEEKDAY[x.getDay()], n: x.getDate() }; };
@@ -40,6 +40,9 @@ export function useSchedule() {
 
 export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
   const days = useMemo(() => [...new Set(s.classes.map((k) => k.date))], [s.classes]);
+  const [teacher, setTeacher] = useState(""), [type, setType] = useState(""), [period, setPeriod] = useState(""), [available, setAvailable] = useState(false);
+  const teachers = [...new Map(s.classes.map((k) => [k.teacherId ?? k.teacher, k.teacher])).entries()];
+  const types = [...new Map(s.classes.map((k) => [k.classTypeId ?? k.name, k.name])).entries()];
   const [day, setDay] = useState(days[0] ?? "");
   const [open, setOpen] = useState<Klass | null>(null);
   const [busy, setBusy] = useState(false);
@@ -47,7 +50,7 @@ export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
   const [waiver, setWaiver] = useState<{ notes: string; ok: boolean; waitlist: boolean } | null>(null);
   useEffect(() => { if (!days.includes(day)) setDay(days[0] ?? ""); }, [days, day]);
   if (!s.open) return <p className="muted center-note">Las reservas en la app abren pronto. Mientras tanto, reserva en recepción.</p>;
-  const list = s.classes.filter((k) => k.date === day);
+  const list = s.classes.filter((k) => k.date === day && (!teacher || (k.teacherId ?? k.teacher) === teacher) && (!type || (k.classTypeId ?? k.name) === type) && (!period || (period === "morning" ? k.time < "12:00" : k.time >= "12:00")) && (!available || (!k.started && k.free > 0)));
   const credits = s.packages.reduce((n, p) => (p.left == null || n == null ? null : n + p.left), 0 as number | null);
 
   const confirm = async (waitlist: boolean, signed = false) => {
@@ -76,6 +79,14 @@ export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
           <button key={d} aria-pressed={d === day} className={d === day ? "day on" : "day"} onClick={() => setDay(d)}><span>{l.wd}</span><strong>{l.n}</strong></button>
         ); })}
       </div>
+      <fieldset className="booking-filters"><legend>Filtrar clases</legend>
+        <label htmlFor="book-teacher">Maestra<select id="book-teacher" name="teacher" value={teacher} onChange={(e) => setTeacher(e.target.value)}><option value="">Todas</option>{teachers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        <label htmlFor="book-type">Tipo de clase<select id="book-type" name="type" value={type} onChange={(e) => setType(e.target.value)}><option value="">Todos</option>{types.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        <label htmlFor="book-period">Horario<select id="book-period" name="period" value={period} onChange={(e) => setPeriod(e.target.value)}><option value="">Todo el día</option><option value="morning">Mañana</option><option value="afternoon">Tarde</option></select></label>
+        <label className="toggle"><input name="available" type="checkbox" checked={available} onChange={(e) => setAvailable(e.target.checked)} />Con lugares</label>
+        {(teacher || type || period || available) && <button className="ghost" onClick={() => { setTeacher(""); setType(""); setPeriod(""); setAvailable(false); }}>Limpiar filtros</button>}
+      </fieldset>
+      <p role="status" className="muted small">{list.length} {list.length === 1 ? "clase" : "clases"}</p>
       {list.length === 0 ? <p className="muted center-note">No hay clases este día.</p> : (
         <ul className="class-list">
           {list.map((k) => (
@@ -95,6 +106,10 @@ export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
       {open ? (
         <Modal title={`${open.name} · ${ampm(open.time)}`} onClose={() => setOpen(null)}>
           <p className="muted">{longDay(open.date)} · con {open.teacher}</p>
+          {open.details?.imageUrl && <img className="class-detail-image" src={open.details.imageUrl} alt={open.name} />}
+          {open.details?.description && <p>{open.details.description}</p>}
+          {(open.details?.durationMinutes || open.details?.level) && <p className="muted">{[open.details.durationMinutes ? `${open.details.durationMinutes} min` : null, open.details.level].filter(Boolean).join(" · ")}</p>}
+          {open.mine?.status === "waitlist" && open.mine.position && <p>Posición {open.mine.position} en espera</p>}
           {open.mine ? <p>{open.mine.status === "waitlist" ? "Estás en la lista de espera." : "Tu lugar está reservado."} Puedes cancelar en Mis clases.</p> : open.free > 0 ? (
             <>
               <p className="muted">{open.free} {open.free === 1 ? "lugar disponible" : "lugares disponibles"}.</p>
@@ -108,7 +123,7 @@ export function BookTab({ s, reload }: { s: Schedule; reload: () => void }) {
               <button className="primary" disabled={busy} onClick={() => confirm(true)}>Unirme a la lista de espera</button>
             </>
           )}
-          <p className="muted small">Puedes cancelar sin costo hasta {s.cancelHours} h antes. Después, la clase se descuenta.</p>
+          <p className="muted small">{s.cancellationPolicy ?? `Puedes cancelar hasta ${s.cancelHours} h antes. Después, la clase se descuenta.`}</p>
         </Modal>
       ) : null}
 
@@ -151,9 +166,10 @@ function Reminders() {
 
 export function MyClassesTab({ s, reload }: { s: Schedule; reload: () => void }) {
   const [msg, setMsg] = useState<string | null>(null);
+  const [detail, setDetail] = useState<Klass | null>(null);
   const cancel = async (b: MyBooking) => {
     const late = b.status === "booked" && hoursTo(b.date, b.time) < s.cancelHours;
-    if (!window.confirm(late ? `Faltan menos de ${s.cancelHours} h: si cancelas, la clase se descuenta de tu paquete. ¿Cancelar de todos modos?` : "¿Cancelar esta clase?")) return;
+    if (!window.confirm(b.status === "waitlist" ? "¿Salir de la lista de espera? No se descontará una clase." : late ? `Faltan menos de ${s.cancelHours} h: si cancelas, la clase se descuenta de tu paquete. ¿Cancelar de todos modos?` : (s.cancellationPolicy ?? "¿Cancelar esta clase?"))) return;
     try { await api(`/me/bookings/${b.id}/cancel`, { method: "POST" }); setMsg(late ? "Cancelada. Se descontó la clase por cancelar tarde." : "Cancelada. Tu clase regresó a tu paquete."); reload(); }
     catch (e) { setMsg(say(e)); }
   };
@@ -161,6 +177,7 @@ export function MyClassesTab({ s, reload }: { s: Schedule; reload: () => void })
     <section className="my-classes" aria-label="Mis clases">
       {msg ? <p className="notice">{msg}</p> : null}
       <Reminders />
+      {detail && <Modal title={detail.name} onClose={() => setDetail(null)}><p>{longDay(detail.date)} · {ampm(detail.time)} · {detail.teacher}</p>{detail.details?.imageUrl && <img className="class-detail-image" src={detail.details.imageUrl} alt="" />}{detail.details?.description && <p>{detail.details.description}</p>}<p>{[detail.details?.durationMinutes ? `${detail.details.durationMinutes} min` : null, detail.details?.level].filter(Boolean).join(" · ")}</p></Modal>}
       {s.bookings.length === 0 ? <p className="muted center-note">No tienes clases reservadas.</p> : (
         <ul className="class-list">
           {s.bookings.map((b) => {
@@ -168,8 +185,8 @@ export function MyClassesTab({ s, reload }: { s: Schedule; reload: () => void })
             return (
               <li key={b.id} className="my-class">
                 <div><strong>{k?.name ?? "Clase"} · {ampm(b.time)}</strong><span className="muted block">{longDay(b.date)}{k ? ` · con ${k.teacher}` : ""}</span>
-                  <span className="tag">{b.status === "waitlist" ? "Lista de espera" : "Lugar reservado"}</span></div>
-                <button className="link danger" onClick={() => cancel(b)}>Cancelar</button>
+                  <span className="tag">{b.status === "waitlist" ? `Lista de espera${b.position ? ` · posición ${b.position}` : ""}` : "Lugar reservado"}</span></div>
+                {k && <button className="link" onClick={() => setDetail(k)}>Ver clase</button>}<button className="link danger" onClick={() => cancel(b)}>Cancelar</button>
               </li>
             );
           })}
@@ -178,7 +195,7 @@ export function MyClassesTab({ s, reload }: { s: Schedule; reload: () => void })
       {s.packages.length ? (
         <div className="my-packs">
           <h2 className="tag">Tus paquetes</h2>
-          {s.packages.map((p) => <p key={p.id}><strong>{p.name}</strong> · {p.left == null ? "ilimitadas" : `${p.left} ${p.left === 1 ? "clase" : "clases"}`}{p.expiresOn ? ` · vence ${new Date(`${p.expiresOn}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" })}` : ""}</p>)}
+          {s.packages.map((p) => <p key={p.id}><strong>{p.name}</strong> · {p.left == null ? "ilimitadas" : `${p.left} ${p.left === 1 ? "clase" : "clases"}`}{p.terms ? ` · ${p.terms}` : ""}{p.expiresOn ? ` · vence ${new Date(`${p.expiresOn}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" })}` : ""}</p>)}
         </div>
       ) : null}
     </section>

@@ -82,6 +82,7 @@ extension View { func staffAccountMenu() -> some View { modifier(StaffAccountMen
 struct RosterView: View {
     let date: String
     let time: String
+    @State private var firstOnly = false
     @State private var roster: Roster?
     @State private var slot: DayClasses.Slot?
     @State private var people = 0
@@ -108,7 +109,8 @@ struct RosterView: View {
             }
             Section {
                 if roster != nil && rows.isEmpty { Text("Nadie ha reservado esta clase.").foregroundStyle(Color.muted) }
-                ForEach(rows) { r in row(r) }
+                Toggle("Primera visita", isOn: $firstOnly)
+                ForEach(rows.filter { !firstOnly || $0.firstVisit == 1 }) { r in row(r) }
             } header: {
                 Text("\(roster?.class.teacher ?? "") · \(rows.filter { $0.status != "waitlist" }.count) de \(beds) lugares reservados")
             }
@@ -137,6 +139,7 @@ struct RosterView: View {
                 .frame(width: 32, height: 32).background(p.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(r.name).font(.headline).foregroundStyle(Color.ink)
+                if r.firstVisit == 1 { Text("Primera visita").font(.caption).foregroundStyle(Color.muted) }
                 Text([Platform.label(via: r.via ?? "package", platform: r.platform), r.packageName, r.source == "fitune" ? "reservó en Fitune" : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Color.muted)
                 if let h = r.healthNotes, !h.isEmpty { Label(h, systemImage: "cross.case").font(.caption).foregroundStyle(Color.danger) }
@@ -527,9 +530,9 @@ struct SummaryView: View {
                         alerts(h)
                         SectionTitle("Hoy")
                         HStack(spacing: 12) {
-                            MetricTile(label: "Ventas de hoy", value: Money.mxn(h.sales.cents), note: h.sales.sales == 1 ? "1 ticket" : "\(h.sales.sales) tickets", dark: true)
-                            MetricTile(label: "Clases registradas", value: "\(h.classes.recorded)/\(h.classes.scheduled)",
-                                       note: h.classes.recorded < h.classes.scheduled ? "faltan \(h.classes.scheduled - h.classes.recorded)" : "todas al día", index: 1)
+                            Link(destination: APIConfig.base.appending(path: "staff/hoy")) { MetricTile(label: "Ventas de hoy", value: Money.mxn(h.sales.cents), note: h.sales.sales == 1 ? "1 ticket" : "\(h.sales.sales) tickets", dark: true) }.buttonStyle(.plain)
+                            Button { staff.tab = "agenda" } label: { MetricTile(label: "Clases registradas", value: "\(h.classes.recorded)/\(h.classes.scheduled)",
+                                       note: h.classes.recorded < h.classes.scheduled ? "faltan \(h.classes.scheduled - h.classes.recorded)" : "todas al día", index: 1) }.buttonStyle(.plain)
                         }
                         if let f = h.finance {
                             SectionTitle("El mes")
@@ -537,7 +540,7 @@ struct SummaryView: View {
                                 MetricTile(label: "Resultado", value: Money.mxn(f.result), dark: true)
                                 MetricTile(label: "Ingresos", value: Money.mxn(f.income), index: 1)
                                 MetricTile(label: "Gastos", value: Money.mxn(f.expenses), index: 2)
-                                if f.owed > 0 { MetricTile(label: "Por pagar a maestras", value: Money.mxn(f.owed), warn: true, index: 3) }
+                                if f.owed > 0 { Button { staff.tab = "nomina" } label: { MetricTile(label: "Por pagar a maestras", value: Money.mxn(f.owed), warn: true, index: 3) }.buttonStyle(.plain) }
                             }
                             .onTapGesture { staff.tab = "estadisticas" }
                         }

@@ -1,3 +1,5 @@
+import { registerCommerceRoutes } from "./commerce";
+import { registerPackageRuleRoutes } from "./package-rules";
 import { registerClassCatalogRoutes } from "./class-catalogs";
 import { integrityConfigured } from "./playintegrity";
 import type { Env } from "./env";
@@ -323,6 +325,8 @@ app.delete("/admin/staff/:email", requireRole("admin"), async (c) => {
 });
 
 registerClassCatalogRoutes(app);
+registerPackageRuleRoutes(app);
+registerCommerceRoutes(app);
 registerLoginRoutes(app);
 registerProductRoutes(app);
 registerSaleRoutes(app);

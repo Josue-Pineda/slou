@@ -15,8 +15,6 @@ const MAX_ROWS = 1000;
 // "SLOU First Time": 2 classes, valid 2 weeks from purchase (Fitune's own setting).
 // After the 1st class: remind her the 2nd one and when it expires.
 // After the 2nd class: ask how it went and what she is looking for.
-const FIRST_TIME = "%first time%";
-const FIRST_TIME_DAYS = 14;
 // A first import brings months of history; only recent classes get a message.
 const RECENT_DAYS = 21;
 
@@ -34,7 +32,7 @@ const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) 
 export const RETURNED_SQL = `(EXISTS (SELECT 1 FROM client_visits w WHERE w.user_id = p.user_id AND w.status = 'attended'
      AND COALESCE(w.package_id, '') <> p.id
      AND w.class_date >= (SELECT MIN(f.class_date) FROM client_visits f WHERE f.package_id = p.id AND f.status = 'attended'))
-  OR EXISTS (SELECT 1 FROM client_packages q WHERE q.user_id = p.user_id AND q.id <> p.id AND LOWER(q.name) NOT LIKE '%first time%'
+  OR EXISTS (SELECT 1 FROM client_packages q WHERE q.user_id = p.user_id AND q.id <> p.id AND COALESCE(json_extract(q.booking_rules, '$.firstPurchaseOnly'),0) <> 1
      AND COALESCE(q.purchased_on, '9999') >= COALESCE(p.purchased_on, '')))`;
 
 // The single definition of "who needs a follow-up now", shared by the queue
@@ -43,22 +41,22 @@ export async function followUps(env: Env): Promise<FollowUp[]> {
   const today = localToday(env);
   const { results } = await env.DB.prepare(
     `SELECT u.id AS userId, u.first_name AS firstName, u.last_name AS lastName, u.phone,
-            p.id AS packageId, p.name AS packageName, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn,
+            u.marketing_opt_in AS optIn, p.id AS packageId, p.name AS packageName, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn, p.credits_total AS credits, COALESCE(pr.package_days, 14) AS duration,
             COUNT(v.id) AS attended, MIN(v.class_date) AS firstClass, MAX(v.class_date) AS lastClass,
             (SELECT v2.class_date FROM client_visits v2 WHERE v2.package_id = p.id AND v2.status = 'attended'
                ORDER BY v2.class_date, v2.class_time LIMIT 1 OFFSET 1) AS secondClass,
             (SELECT v3.class_name FROM client_visits v3 WHERE v3.package_id = p.id AND v3.status = 'attended'
                ORDER BY v3.class_date DESC, v3.class_time DESC LIMIT 1) AS lastClassName,
             ${RETURNED_SQL} AS returned
-     FROM client_packages p
+     FROM client_packages p LEFT JOIN products pr ON pr.id = p.product_id
      JOIN users u ON u.id = p.user_id AND u.deleted_at IS NULL
      JOIN client_visits v ON v.package_id = p.id AND v.status = 'attended' AND v.class_date <= ?1
-     WHERE LOWER(p.name) LIKE ?2
+     WHERE json_extract(p.booking_rules, '$.firstPurchaseOnly') = 1
      GROUP BY p.id
-     HAVING MAX(v.class_date) >= ?3`,
-  ).bind(today, FIRST_TIME, addDays(today, -RECENT_DAYS)).all<{
+     HAVING MAX(v.class_date) >= ?2`,
+  ).bind(today, addDays(today, -RECENT_DAYS)).all<{
     userId: string; firstName: string | null; lastName: string | null; phone: string | null; packageId: string; packageName: string;
-    purchasedOn: string | null; expiresOn: string | null; attended: number; firstClass: string; lastClass: string; secondClass: string | null; lastClassName: string | null; returned: number;
+    optIn: number; credits: number | null; duration: number; purchasedOn: string | null; expiresOn: string | null; attended: number; firstClass: string; lastClass: string; secondClass: string | null; lastClassName: string | null; returned: number;
   }>();
   if (!results.length) return [];
   const { results: done } = await env.DB.prepare(
@@ -70,11 +68,12 @@ export async function followUps(env: Env): Promise<FollowUp[]> {
   for (const r of results) {
     // She already came back with something else (a membership, another pack, a platform): no follow-up.
     if (r.returned) continue;
-    const expiresOn = r.expiresOn ?? addDays(r.purchasedOn ?? r.firstClass, FIRST_TIME_DAYS);
+    const expiresOn = r.expiresOn ?? addDays(r.purchasedOn ?? r.firstClass, r.duration);
     const base = { userId: r.userId, firstName: r.firstName, lastName: r.lastName, phone: r.phone, packageId: r.packageId, packageName: r.packageName,
       firstClass: r.firstClass, secondClass: r.secondClass, lastClassName: r.lastClassName, expiresOn, expiresApprox: !r.expiresOn && !r.purchasedOn };
     // The 2nd-class message replaces the 1st if both are pending: she already used the package.
-    if (r.attended >= 2) {
+    if (r.credits != null && r.attended >= r.credits) {
+      if (!r.optIn) continue;
       const k = `first_time:2:${r.packageId}`;
       if (!sent.has(k)) out.push({ ...base, step: 2, triggerKey: k, templateKey: "first_time_after_2" });
     } else if (expiresOn >= today) {
@@ -215,7 +214,9 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
   const packList = [...havePacks];
   const newPacks: { id: string; userId: string; ext: string; name: string; purchasedOn: string | null; expiresOn: string | null; credits: number | null }[] = [];
   const refreshed: typeof newPacks = [];
-  const credits = (name: string) => (/first time/i.test(name) ? 2 : Number(/(\d+)\s*clase/i.exec(name)?.[1]) || null);
+  const { results: linked } = await db.prepare("SELECT a.name, p.package_credits AS credits, p.booking_rules AS rules FROM package_product_aliases a JOIN products p ON p.id = a.product_id").all<{name:string;credits:number|null;rules:string}>();
+  const catalog = new Map(linked.map((p) => [p.name.trim().toLowerCase(), p]));
+  const credits = (name: string) => { const product = catalog.get(name.trim().toLowerCase()); return product ? product.credits : (Number(/(\d+)\s*clase/i.exec(name)?.[1]) || null); };
   for (const p of packs) {
     const userId = userOf.get(p.email)!;
     const ext = `${p.email}|${p.membership}|${p.purchasedOn}${p.seq ?? ""}`;
@@ -264,7 +265,7 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
     const ext = `${v.email}|${v.classDate}T${v.classTime ?? ""}${v.seq ?? ""}`;
     const platform = platformOf(v.payment);
     if (kind === "attendance" && v.classDate >= today && v.classTime && !v.seq && (v.status === "booked" || v.status === "cancelled")) {
-      bookings.push({ ext, userId, date: v.classDate, time: v.classTime, status: v.status, platform, packageId });
+      bookings.push({ ext, userId, className: v.className, date: v.classDate, time: v.classTime, status: v.status, platform, packageId });
       continue;
     }
     newVisits.push({ id: crypto.randomUUID(), userId, packageId, ext, date: v.classDate,
@@ -279,7 +280,7 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
     packages: newPacks.length,
     visits: newVisits.length,
     bookings: bookings.filter((b) => b.status === "booked").length,
-    firstTime: packList.filter((p) => /first time/i.test(p.name)).length,
+    firstTime: packList.filter((p) => JSON.parse(catalog.get(p.name.trim().toLowerCase())?.rules ?? "{}").firstPurchaseOnly).length,
     issues: issues.slice(0, 20),
     issueCount: issues.length,
   };
@@ -298,9 +299,11 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
        WHERE users.id = j.id`,
     ).bind(JSON.stringify(updates)),
     db.prepare(
-      `INSERT INTO client_packages (id, user_id, source, external_id, name, credits_total, purchased_on, expires_on, created_at)
+      `INSERT INTO client_packages (id, user_id, source, external_id, name, credits_total, purchased_on, expires_on, created_at, product_id, booking_rules)
        SELECT j.value ->> 'id', j.value ->> 'userId', 'fitune', j.value ->> 'ext', j.value ->> 'name', j.value ->> 'credits',
-              j.value ->> 'purchasedOn', j.value ->> 'expiresOn', ? FROM json_each(?) j WHERE true
+              j.value ->> 'purchasedOn', j.value ->> 'expiresOn', ?,
+              (SELECT product_id FROM package_product_aliases WHERE name = j.value ->> 'name'),
+              COALESCE((SELECT p.booking_rules FROM products p JOIN package_product_aliases a ON a.product_id = p.id WHERE a.name = j.value ->> 'name'), '{}') FROM json_each(?) j WHERE true
        ON CONFLICT (id) DO UPDATE SET external_id = excluded.external_id, purchased_on = excluded.purchased_on, expires_on = excluded.expires_on`,
     ).bind(at, JSON.stringify([...newPacks, ...refreshed])),
     db.prepare(
@@ -357,8 +360,12 @@ export function registerMessageRoutes(app: Hono<AppEnv>) {
   app.post("/staff/messages/log", staff, async (c) => {
     const b = await c.req.json<{ userId?: string; templateKey?: string | null; triggerKey?: string | null; text?: string; status?: string }>();
     if (b.status !== "sent" && b.status !== "skipped") return bad(c, "invalid_status");
-    const u = await c.env.DB.prepare("SELECT phone FROM users WHERE id = ? AND deleted_at IS NULL").bind(b.userId ?? "").first<{ phone: string | null }>();
+    const u = await c.env.DB.prepare("SELECT phone, marketing_opt_in AS optIn FROM users WHERE id = ? AND deleted_at IS NULL").bind(b.userId ?? "").first<{ phone: string | null; optIn: number }>();
     if (!u) return bad(c, "member_not_found", 404);
+    if (b.status === "sent") {
+      const template = b.templateKey ? (await templates(c.env)).find((t) => t.key === b.templateKey) : null;
+      if ((template?.purpose === "marketing" || b.triggerKey?.startsWith("promo:")) && !u.optIn) return bad(c, "marketing_consent_required", 409);
+    }
     if (b.status === "sent" && !u.phone) return bad(c, "invalid_phone");
     const id = crypto.randomUUID();
     const res = await c.env.DB.prepare(
