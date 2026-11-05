@@ -211,7 +211,7 @@ const SECTIONS: { name: string; icon: LucideIcon }[] = [
   { name: "Tienda", icon: Package },
   { name: "Finanzas", icon: Landmark },
   { name: "Reportes", icon: ChartColumn },
-  { name: "Administración", icon: Users },
+  { name: "Configuración", icon: Users },
 ];
 
 // A phone's bottom bar has room for five: past that, the last one is "Más".
@@ -328,8 +328,8 @@ export const staffNav = (isAdmin: boolean): NavItem[] => [
   { href: "/staff/mensajes", label: "Seguimiento", section: "Clientas" },
   ...(isAdmin
     ? [
-        { href: "/admin/catalogos", label: "Administrar catálogos", section: "Administración" },
-        { href: "/admin/equipo", label: "Equipo y accesos", section: "Administración" },
+        { href: "/admin/catalogos", label: "Administrar catálogos", section: "Configuración" },
+        { href: "/admin/equipo", label: "Equipo y accesos", section: "Configuración" },
         { href: "/admin/pagos", label: "Semana", section: "Nómina" },
         { href: "/admin/finanzas/maestras", label: "Mes", section: "Nómina" },
       ]
