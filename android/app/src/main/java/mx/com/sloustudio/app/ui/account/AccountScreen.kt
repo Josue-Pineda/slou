@@ -41,10 +41,10 @@ import mx.com.sloustudio.app.ui.theme.Slou
 fun AccountScreen(model: AppViewModel, onBuy: () -> Unit, extraSettings: @Composable ColumnScope.() -> Unit = {}) {
     val uri = LocalUriHandler.current
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Cuenta", style = MaterialTheme.typography.headlineMedium, color = Slou.ink, modifier = Modifier.padding(top = 4.dp))
+        Text("Cuenta", style = MaterialTheme.typography.headlineMedium, color = Slou.ink)
 
         model.me?.user?.let { u ->
             Panel(Modifier.riseIn(0)) {

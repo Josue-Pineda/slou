@@ -14,8 +14,8 @@ struct HomeView: View {
                     HStack(spacing: 14) {
                         ClientAvatar(user: model.me?.user, size: 56)
                         VStack(alignment: .leading, spacing: 3) {
-                            TagText("TU ESPACIO SLOU")
-                            Text("Hola, \(model.me?.user.firstName ?? "")").font(.largeTitle.weight(.semibold)).tracking(0)
+                            Logo(height: 18)
+                            Text("Hola, \(model.me?.user.firstName ?? "")").font(.title2.weight(.semibold)).tracking(0)
                         }
                         Spacer(minLength: 0)
                     }
@@ -52,10 +52,10 @@ struct HomeView: View {
                     }
 
                 }
-                .padding(20)
+                .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
             }
             .background(Color.page)
-            .toolbar { ToolbarItem(placement: .principal) { Logo(height: 20) } }
+            .toolbar(.hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .refreshable { await reload() }
             .task { await reload() }

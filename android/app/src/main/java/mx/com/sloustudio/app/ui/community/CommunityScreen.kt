@@ -192,6 +192,7 @@ fun CommunityScreen(@Suppress("UNUSED_PARAMETER") model: AppViewModel, staff: Bo
 @Composable
 private fun SlouTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
     TopAppBar(
+        expandedHeight = 56.dp,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         navigationIcon = { if (onBack != null) IconButton(onClick = onBack) { Icon(Lucide.ArrowLeft, contentDescription = "Atrás") } },
         actions = { actions() },

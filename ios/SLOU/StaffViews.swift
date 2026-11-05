@@ -56,7 +56,7 @@ struct StaffTabs: View {
 struct StaffAccountMenu: ViewModifier {
     @EnvironmentObject var model: AppModel
     func body(content: Content) -> some View {
-        content.toolbar {
+        content.navigationBarTitleDisplayMode(.inline).toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Text(model.me?.user.name ?? model.me?.user.email ?? "")

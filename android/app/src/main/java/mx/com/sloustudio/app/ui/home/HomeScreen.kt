@@ -115,11 +115,9 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit) {
         modifier = Modifier.fillMaxSize(),
     ) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Logo(height = 20.dp) }
-
             model.error?.let { message ->
                 Panel {
                     ErrorText(message)
@@ -134,12 +132,15 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit) {
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Tag(Fmt.long(Fmt.iso(LocalDate.now())))
-                Text(
-                    "Hola, ${model.me?.user?.firstName ?: ""}",
-                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold), color = Slou.ink,
-                )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Tag(Fmt.long(Fmt.iso(LocalDate.now())))
+                    Text(
+                        "Hola, ${model.me?.user?.firstName ?: ""}",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = Slou.ink,
+                    )
+                }
+                Logo(height = 20.dp)
             }
 
             PackagePanel(model, onBuy, Modifier.riseIn(0))

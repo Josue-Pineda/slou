@@ -664,3 +664,20 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 .work .board-tools { background: var(--canvas); padding-block: 12px; gap: 12px; }
 .work .board-bin { border-style: solid; border-color: var(--edge); border-radius: var(--r-md); min-height: 44px; }
 .work .slot:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+
+/* Keep page identity beside account actions when there are no section tabs. */
+.work { gap: 12px; }
+.topbar { padding-top: calc(10px + env(safe-area-inset-top, 0px)); padding-bottom: 8px; }
+.sidebar { padding-top: calc(16px + env(safe-area-inset-top, 0px)); gap: 24px; }
+@media (min-width: 768px) {
+  .work:has(> .topbar.no-pages):has(> .page-head) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; }
+  .work:has(> .topbar.no-pages):has(> .page-head) > * { grid-column: 1 / -1; }
+  .work:has(> .topbar.no-pages):has(> .page-head) > .topbar { grid-column: 2; grid-row: 1; align-self: start; }
+  .work:has(> .topbar.no-pages) > .page-head { grid-column: 1; grid-row: 1; padding-top: 10px; align-self: center; }
+}
+@media (max-width: 767px) {
+  .topbar { gap: 8px; padding-top: calc(8px + env(safe-area-inset-top, 0px)); padding-bottom: 4px; }
+}
+
+.work .product-form > fieldset { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.work .product-form > fieldset > legend { margin-bottom: 10px; }

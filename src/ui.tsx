@@ -262,7 +262,7 @@ export function WorkBar({ title, nav, onLogout }: { title: string; user?: string
         <nav className="sidebar-nav">{sections.map((s) => sectionLink(s, "side-link"))}</nav>
       </aside>
 
-      <header className="topbar">
+      <header className={`topbar${pages.length > 1 ? "" : " no-pages"}`}>
         <a href={home} className="topbar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
         {pages.length > 1 ? (
           <nav className="page-tabs" aria-label={current?.section} ref={tabs}>
