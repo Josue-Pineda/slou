@@ -3,7 +3,7 @@ import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { now } from "./db";
 import { isMonth, shiftMonth } from "./finance";
-import { invoiceMath, monthTaxes, ratesFor, type InvoiceKind } from "./tax";
+import { invoiceMath, monthTaxes, ratesFor, vatWithinRounding, type InvoiceKind } from "./tax";
 import { isDate, localToday, tz } from "./util";
 
 // Finanzas → Facturas (invoices the studio issued, with their taxes) and
@@ -51,7 +51,7 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
     const [list, customers, issuer, collected, credit, ytd, counter, globals, openIncome] = await db.batch([
       db.prepare(
         `SELECT i.id, i.issued_on AS issuedOn, i.period, i.customer, i.rfc, i.kind, i.customer_id AS customerId, i.source_id AS sourceId, s.name AS source, i.concept,
-                i.subtotal_cents AS subtotalCents, i.vat_ppm AS vatPpm, i.isr_ret_ppm AS isrRetPpm, i.vat_ret_ppm AS vatRetPpm,
+                i.subtotal_cents AS subtotalCents, i.vat_cents AS vatCents, i.vat_ppm AS vatPpm, i.isr_ret_ppm AS isrRetPpm, i.vat_ret_ppm AS vatRetPpm,
                 i.uuid, i.paid_on AS paidOn, i.income_entry_id AS incomeEntryId, i.note, i.voided_at AS voidedAt
          FROM invoices i LEFT JOIN income_sources s ON s.id = i.source_id
          WHERE i.period = ?1 OR substr(i.paid_on, 1, 7) = ?1 OR (i.paid_on IS NULL AND i.voided_at IS NULL AND i.period < ?1)
@@ -63,7 +63,7 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
       ),
       db.prepare("SELECT value FROM studio_settings WHERE key = 'tax_issuer'"),
       db.prepare(
-        `SELECT subtotal_cents AS subtotalCents, vat_ppm AS vatPpm, isr_ret_ppm AS isrRetPpm, vat_ret_ppm AS vatRetPpm
+        `SELECT subtotal_cents AS subtotalCents, vat_cents AS vatCents, vat_ppm AS vatPpm, isr_ret_ppm AS isrRetPpm, vat_ret_ppm AS vatRetPpm
          FROM invoices WHERE voided_at IS NULL AND substr(paid_on, 1, 7) = ?`,
       ).bind(month),
       // Creditable VAT: what the studio paid this month on its own invoiced expenses.
@@ -80,7 +80,7 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
          WHERE voided_at IS NULL AND total_cents > 0 AND strftime('%Y-%m', created_at, '${off}') = ?`,
       ).bind(month),
       db.prepare(
-        `SELECT subtotal_cents AS subtotalCents, vat_ppm AS vatPpm FROM invoices
+        `SELECT subtotal_cents AS subtotalCents, vat_cents AS vatCents, vat_ppm AS vatPpm FROM invoices
          WHERE voided_at IS NULL AND customer_id = '${GLOBAL_CUSTOMER}' AND period = ?`,
       ).bind(month),
       // Income already recorded that an open invoice can be matched to.
@@ -92,16 +92,16 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
          ORDER BY e.period, e.received_on`,
       ).bind(shiftMonth(month, -3)),
     ]);
-    type R = { subtotalCents: number; vatPpm: number; isrRetPpm: number; vatRetPpm: number };
+    type R = { subtotalCents: number; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number };
     const sums = (collected.results as R[]).reduce((t, r) => {
-      const m = invoiceMath(r.subtotalCents, { vat: r.vatPpm, isrRet: r.isrRetPpm, vatRet: r.vatRetPpm });
+      const m = invoiceMath(r.subtotalCents, { vat: r.vatPpm, isrRet: r.isrRetPpm, vatRet: r.vatRetPpm }, r.vatCents);
       return { subtotal: t.subtotal + m.subtotal, vat: t.vat + m.vat, isrRet: t.isrRet + m.isrRet, vatRet: t.vatRet + m.vatRet, count: t.count + 1 };
     }, { subtotal: 0, vat: 0, isrRet: 0, vatRet: 0, count: 0 });
     const cr = credit.results[0] as { cents: number; n: number };
     // The bracket is picked by the month's collected income without VAT (LISR 113-E).
     const taxes = monthTaxes({ ...sums, vatCredit: cr.cents });
     const ct = counter.results[0] as { cents: number; n: number };
-    const globalCents = (globals.results as { subtotalCents: number; vatPpm: number }[]).reduce((t, g) => t + g.subtotalCents + Math.round((g.subtotalCents * g.vatPpm) / 1_000_000), 0);
+    const globalCents = (globals.results as { subtotalCents: number; vatCents: number | null; vatPpm: number }[]).reduce((t, g) => t + g.subtotalCents + (g.vatCents ?? Math.round((g.subtotalCents * g.vatPpm) / 1_000_000)), 0);
     const iss = issuer.results[0] as { value: string } | undefined;
     return c.json({
       month,
@@ -117,7 +117,7 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
 
   app.post("/admin/invoices", admin, async (c) => {
     const b = await c.req.json<{ issuedOn?: string; period?: string; customerId?: string | null; customer?: string; rfc?: string | null; kind?: InvoiceKind; sourceId?: string | null;
-      concept?: string; subtotalCents?: number; retainsVat?: boolean; uuid?: string | null; paidOn?: string | null; note?: string }>();
+      concept?: string; subtotalCents?: number; vatCents?: number | null; retainsVat?: boolean; uuid?: string | null; paidOn?: string | null; note?: string }>();
     if (b.customerId) {
       const t = await c.env.DB.prepare("SELECT name, rfc, kind, retains_vat AS retainsVat, source_id AS sourceId FROM tax_customers WHERE id = ?").bind(b.customerId)
         .first<{ name: string; rfc: string | null; kind: InvoiceKind; retainsVat: number; sourceId: string | null }>();
@@ -137,30 +137,35 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
     const id = crypto.randomUUID();
     // Most companies withhold only ISR: VAT is withheld only when asked (Fitpass does).
     const rates = ratesFor(b.kind, b.retainsVat === true);
+    const vatCents = b.vatCents ?? null;
+    if (vatCents !== null && !(Number.isInteger(vatCents) && vatWithinRounding(b.subtotalCents!, rates.vat, vatCents))) return bad(c, "invalid_vat");
     await c.env.DB.prepare(
-      `INSERT INTO invoices (id, issued_on, period, customer, rfc, kind, customer_id, source_id, concept, subtotal_cents, vat_ppm, isr_ret_ppm, vat_ret_ppm, uuid, paid_on, note, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, b.issuedOn, b.period, customer, rfc, b.kind, b.customerId || null, b.sourceId || null, (b.concept ?? "").trim().slice(0, 200) || null, b.subtotalCents,
+      `INSERT INTO invoices (id, issued_on, period, customer, rfc, kind, customer_id, source_id, concept, subtotal_cents, vat_cents, vat_ppm, isr_ret_ppm, vat_ret_ppm, uuid, paid_on, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, b.issuedOn, b.period, customer, rfc, b.kind, b.customerId || null, b.sourceId || null, (b.concept ?? "").trim().slice(0, 200) || null, b.subtotalCents, vatCents,
       rates.vat, rates.isrRet, rates.vatRet,
       cleanUuid(b.uuid), b.paidOn || null, (b.note ?? "").trim().slice(0, 200) || null, c.get("user").id, now()).run();
-    return c.json({ id, ...invoiceMath(b.subtotalCents!, rates) });
+    return c.json({ id, ...invoiceMath(b.subtotalCents!, rates, vatCents) });
   });
 
   // Edit an invoice: its folio fiscal once stamped, when it was collected (and
   // into which income entry), or, while still unstamped, its date, concept and amount.
   app.patch("/admin/invoices/:id", admin, async (c) => {
-    const b = await c.req.json<{ paidOn?: string | null; uuid?: string | null; issuedOn?: string; concept?: string | null; subtotalCents?: number;
+    const b = await c.req.json<{ paidOn?: string | null; uuid?: string | null; issuedOn?: string; concept?: string | null; subtotalCents?: number; vatCents?: number | null;
       retainsVat?: boolean; incomeEntryId?: string | null; createIncome?: boolean }>();
     const db = c.env.DB;
     const inv = await db.prepare(
-      `SELECT id, period, kind, source_id AS sourceId, concept, subtotal_cents AS subtotalCents, vat_ppm AS vatPpm, isr_ret_ppm AS isrRetPpm, vat_ret_ppm AS vatRetPpm, uuid
+      `SELECT id, period, kind, source_id AS sourceId, concept, subtotal_cents AS subtotalCents, vat_cents AS vatCents, vat_ppm AS vatPpm, isr_ret_ppm AS isrRetPpm, vat_ret_ppm AS vatRetPpm, uuid
        FROM invoices WHERE id = ? AND voided_at IS NULL`,
-    ).bind(c.req.param("id")).first<{ id: string; period: string; kind: InvoiceKind; sourceId: string | null; concept: string | null; subtotalCents: number; vatPpm: number; isrRetPpm: number; vatRetPpm: number; uuid: string | null }>();
+    ).bind(c.req.param("id")).first<{ id: string; period: string; kind: InvoiceKind; sourceId: string | null; concept: string | null; subtotalCents: number; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number; uuid: string | null }>();
     if (!inv) return bad(c, "not_found", 404);
     if (b.paidOn && !isDate(b.paidOn)) return bad(c, "invalid_date");
     if (b.issuedOn !== undefined && !isDate(b.issuedOn)) return bad(c, "invalid_date");
     if (b.subtotalCents !== undefined && !validAmount(b.subtotalCents)) return bad(c, "invalid_amount");
-    const reshape = b.subtotalCents !== undefined || b.retainsVat !== undefined;
+    // A new subtotal drops a fixed VAT unless it comes with its own.
+    const vatCents = b.vatCents !== undefined ? b.vatCents : b.subtotalCents !== undefined ? null : inv.vatCents;
+    if (vatCents !== null && !(Number.isInteger(vatCents) && vatWithinRounding(b.subtotalCents ?? inv.subtotalCents, inv.vatPpm, vatCents))) return bad(c, "invalid_vat");
+    const reshape = b.subtotalCents !== undefined || b.retainsVat !== undefined || b.vatCents !== undefined;
     if (reshape && inv.uuid && b.uuid === undefined) return bad(c, "already_stamped", 409);
     const sets: string[] = [];
     const vals: unknown[] = [];
@@ -169,6 +174,7 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
     if (b.issuedOn !== undefined) set("issued_on", b.issuedOn);
     if (b.concept !== undefined) set("concept", (b.concept ?? "").trim().slice(0, 200) || null);
     if (b.subtotalCents !== undefined) set("subtotal_cents", b.subtotalCents);
+    if (vatCents !== inv.vatCents) set("vat_cents", vatCents);
     if (b.retainsVat !== undefined) set("vat_ret_ppm", ratesFor(inv.kind, b.retainsVat).vatRet);
     const stmts = [];
     if (b.paidOn !== undefined) {
@@ -182,7 +188,7 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
         // Collected money goes into Ingresos too, as the deposit (total after withholdings).
         if (!inv.sourceId) return bad(c, "no_source");
         const sub = b.subtotalCents ?? inv.subtotalCents;
-        const total = invoiceMath(sub, { vat: inv.vatPpm, isrRet: inv.isrRetPpm, vatRet: b.retainsVat === undefined ? inv.vatRetPpm : ratesFor(inv.kind, b.retainsVat).vatRet }).total;
+        const total = invoiceMath(sub, { vat: inv.vatPpm, isrRet: inv.isrRetPpm, vatRet: b.retainsVat === undefined ? inv.vatRetPpm : ratesFor(inv.kind, b.retainsVat).vatRet }, vatCents).total;
         const eid = crypto.randomUUID();
         stmts.push(db.prepare(
           `INSERT INTO income_entries (id, source_id, period, received_on, amount_cents, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,

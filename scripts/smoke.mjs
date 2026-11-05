@@ -1156,6 +1156,23 @@ const iv_c = await admin("POST", "/admin/invoices/customers", { name: `Cliente $
 const iv6 = await admin("POST", "/admin/invoices", { customerId: iv_c.body.id, issuedOn: fu_fd(0), period: inv_month, subtotalCents: 100_000 });
 check("a new customer that withholds VAT gets both withholdings", iv6.body?.vatRet === 10_667 && iv6.body.isrRet === 1_250, iv6.body);
 check("reception cannot edit fiscal customers", (await staff("POST", "/admin/invoices/customers", { name: "X", kind: "general" })).status === 403);
+// TotalPass emails "Total visitas con comisión" ($9,307.30 with VAT) and splits it its own way:
+// subtotal 8,023.53, VAT 1,283.77 (one cent over 16 %), ISR 100.29, deposit 9,207.01.
+const iv_tp = await admin("POST", "/admin/invoices", { customerId: "txc-totalpass", issuedOn: fu_fd(0), period: inv_month, subtotalCents: 802_353, vatCents: 128_377 });
+check("a TotalPass invoice keeps TotalPass's VAT and deposit", iv_tp.body?.vat === 128_377 && iv_tp.body.isrRet === 10_029 && iv_tp.body.total === 920_701, iv_tp.body);
+check("a fixed VAT more than a cent off 16 % is refused", (await admin("POST", "/admin/invoices", { customerId: "txc-totalpass", issuedOn: fu_fd(0), period: inv_month, subtotalCents: 802_353, vatCents: 128_400 })).body?.error === "invalid_vat");
+if (iv_tp.body?.id) {
+  await admin("PATCH", `/admin/invoices/${iv_tp.body.id}`, { paidOn: fu_fd(0), createIncome: true });
+  const tp_row = (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.invoices.find((i) => i.id === iv_tp.body.id);
+  check("a TotalPass invoice lists with its fixed VAT", tp_row?.vatCents === 128_377 && !!tp_row.incomeEntryId, tp_row);
+  check("a new subtotal drops the fixed VAT", (await admin("PATCH", `/admin/invoices/${iv_tp.body.id}`, { subtotalCents: 100_000 })).body?.ok === true
+    && (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.invoices.find((i) => i.id === iv_tp.body.id)?.vatCents === null);
+  await admin("POST", `/admin/invoices/${iv_tp.body.id}/void`);
+  // Once the invoice is voided its income entry is open again: it holds TotalPass's exact deposit.
+  const tp_inc = (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.openIncome.find((e) => e.id === tp_row?.incomeEntryId);
+  check("its collection went into Ingresos as TotalPass's exact deposit", tp_inc?.amountCents === 920_701, tp_inc);
+  if (tp_inc) await admin("POST", `/admin/finance/income/${tp_inc.id}/void`);
+}
 
 // ---------- Public website ----------
 const st_pk = await staff("POST", "/staff/catalog", { name: `Sitio ${run}`, category: "other", priceCents: 33500, package: { credits: 1, days: 30 } });

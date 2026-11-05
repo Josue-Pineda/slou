@@ -23,8 +23,11 @@ const part = (cents: number, ppm: number) => Math.round((cents * ppm) / 1_000_00
 export const ratesFor = (kind: InvoiceKind, retainsVat = true) =>
   ({ vat: VAT_PPM, isrRet: kind === "moral" ? ISR_RET_PPM : 0, vatRet: kind === "moral" && retainsVat ? VAT_RET_PPM : 0 });
 
-export function invoiceMath(subtotal: number, rates: { vat: number; isrRet: number; vatRet: number }): InvoiceMath {
-  const vat = part(subtotal, rates.vat);
+// vatCents: a VAT amount fixed on the invoice instead of subtotal × rate. TotalPass
+// works its VAT out as (amount with VAT − subtotal), which can be one cent off the
+// rate; the CFDI carries their figure so the deposit matches to the cent.
+export function invoiceMath(subtotal: number, rates: { vat: number; isrRet: number; vatRet: number }, vatCents?: number | null): InvoiceMath {
+  const vat = vatCents ?? part(subtotal, rates.vat);
   const isrRet = part(subtotal, rates.isrRet);
   const vatRet = part(subtotal, rates.vatRet);
   return { subtotal, vat, isrRet, vatRet, total: subtotal + vat - isrRet - vatRet };
@@ -37,6 +40,17 @@ export function subtotalFrom(amount: number, from: "subtotal" | "deposit" | "wit
   const factor = from === "with_vat" ? 1_000_000 + rates.vat : 1_000_000 + rates.vat - rates.isrRet - rates.vatRet;
   return Math.round((amount * 1_000_000) / factor);
 }
+
+// TotalPass's own calculator: it emails "Total visitas con comisión" (the amount
+// with VAT) and splits it as subtotal = amount / 1.16 rounded, VAT = the rest.
+export function splitWithVat(gross: number, vatPpm = VAT_PPM) {
+  const subtotal = Math.round((gross * 1_000_000) / (1_000_000 + vatPpm));
+  return { subtotal, vat: gross - subtotal };
+}
+
+// A fixed VAT is accepted only within a cent of subtotal × rate, the rounding the
+// SAT tolerates on a CFDI line.
+export const vatWithinRounding = (subtotal: number, vatPpm: number, vatCents: number) => Math.abs(vatCents - part(subtotal, vatPpm)) <= 1;
 
 // RESICO monthly ISR (art. 113-E LISR): one flat rate on the whole month's income,
 // chosen by how much it was. Limits in cents.
