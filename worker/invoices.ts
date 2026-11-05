@@ -19,6 +19,8 @@ export const GLOBAL_CUSTOMER = "txc-publico";
 const RESICO_YEAR_LIMIT = 350_000_000;   // LISR 113-E: 3.5 million a year
 const validAmount = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) <= 100_000_000;
 const cleanUuid = (v: unknown) => (typeof v === "string" ? v.trim().toUpperCase().slice(0, 36) : "") || null;
+// How a customer hands over the amount to invoice (migration 0046).
+const AMOUNT_BASES = ["subtotal", "deposit", "with_vat", "totalpass"];
 const opt = (v: unknown, re: RegExp) => (typeof v === "string" && v.trim() ? (re.test(v.trim().toUpperCase()) ? v.trim().toUpperCase() : undefined) : null);
 
 function customerInput(b: Record<string, unknown>) {
@@ -31,7 +33,9 @@ function customerInput(b: Record<string, unknown>) {
   if ([regime, cfdiUse, productKey, unitKey, zip].includes(undefined)) return { error: "invalid_code" } as const;
   const concept = typeof b.concept === "string" ? b.concept.trim().slice(0, 200) || null : null;
   const sourceId = typeof b.sourceId === "string" && b.sourceId ? b.sourceId : null;
-  return { name, rfc, kind: b.kind, retainsVat: b.kind === "moral" && b.retainsVat ? 1 : 0, regime, zip, cfdiUse, productKey, unitKey, concept, sourceId };
+  const amountBasis = b.amountBasis ?? "subtotal";
+  if (typeof amountBasis !== "string" || !AMOUNT_BASES.includes(amountBasis)) return { error: "invalid_basis" } as const;
+  return { name, rfc, kind: b.kind, retainsVat: b.kind === "moral" && b.retainsVat ? 1 : 0, regime, zip, cfdiUse, productKey, unitKey, concept, sourceId, amountBasis };
 }
 
 // The platforms a visit can come through, and the income source each one pays into.
@@ -59,7 +63,7 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
       ).bind(month),
       db.prepare(
         `SELECT id, name, rfc, kind, retains_vat AS retainsVat, regime, zip, cfdi_use AS cfdiUse, product_key AS productKey, unit_key AS unitKey,
-                concept, source_id AS sourceId, active FROM tax_customers ORDER BY active DESC, kind DESC, name`,
+                concept, source_id AS sourceId, amount_basis AS amountBasis, active FROM tax_customers ORDER BY active DESC, kind DESC, name`,
       ),
       db.prepare("SELECT value FROM studio_settings WHERE key = 'tax_issuer'"),
       db.prepare(
@@ -217,9 +221,9 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
     if ("error" in v) return bad(c, v.error as string);
     const id = crypto.randomUUID();
     await c.env.DB.prepare(
-      `INSERT INTO tax_customers (id, name, rfc, kind, retains_vat, regime, zip, cfdi_use, product_key, unit_key, concept, source_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, v.name, v.rfc, v.kind, v.retainsVat, v.regime, v.zip, v.cfdiUse, v.productKey, v.unitKey, v.concept, v.sourceId, now()).run();
+      `INSERT INTO tax_customers (id, name, rfc, kind, retains_vat, regime, zip, cfdi_use, product_key, unit_key, concept, source_id, amount_basis, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, v.name, v.rfc, v.kind, v.retainsVat, v.regime, v.zip, v.cfdiUse, v.productKey, v.unitKey, v.concept, v.sourceId, v.amountBasis, now()).run();
     return c.json({ id });
   });
   app.patch("/admin/invoices/customers/:id", admin, async (c) => {
@@ -228,8 +232,8 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
     if ("error" in v) return bad(c, v.error as string);
     const res = await c.env.DB.prepare(
       `UPDATE tax_customers SET name = ?, rfc = ?, kind = ?, retains_vat = ?, regime = ?, zip = ?, cfdi_use = ?, product_key = ?, unit_key = ?, concept = ?, source_id = ?,
-              active = ? WHERE id = ?`,
-    ).bind(v.name, v.rfc, v.kind, v.retainsVat, v.regime, v.zip, v.cfdiUse, v.productKey, v.unitKey, v.concept, v.sourceId, body.active === false ? 0 : 1, c.req.param("id")).run();
+              amount_basis = ?, active = ? WHERE id = ?`,
+    ).bind(v.name, v.rfc, v.kind, v.retainsVat, v.regime, v.zip, v.cfdiUse, v.productKey, v.unitKey, v.concept, v.sourceId, v.amountBasis, body.active === false ? 0 : 1, c.req.param("id")).run();
     return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
   });
 

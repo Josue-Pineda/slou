@@ -1155,6 +1155,11 @@ check("a customer with a bad RFC is refused", (await admin("POST", "/admin/invoi
 const iv_c = await admin("POST", "/admin/invoices/customers", { name: `Cliente ${run}`, rfc: "ABC010101AB1", kind: "moral", retainsVat: true, regime: "601", zip: "06700", cfdiUse: "G03" });
 const iv6 = await admin("POST", "/admin/invoices", { customerId: iv_c.body.id, issuedOn: fu_fd(0), period: inv_month, subtotalCents: 100_000 });
 check("a new customer that withholds VAT gets both withholdings", iv6.body?.vatRet === 10_667 && iv6.body.isrRet === 1_250, iv6.body);
+const iv_cs = (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.customers;
+check("each customer says how it hands over the amount", iv_cs.find((x) => x.id === "txc-totalpass")?.amountBasis === "totalpass" && iv_cs.find((x) => x.id === "txc-publico")?.amountBasis === "with_vat" && iv_cs.find((x) => x.id === "txc-koltin")?.amountBasis === "subtotal", iv_cs.map((x) => [x.id, x.amountBasis]));
+check("an unknown amount basis is refused", (await admin("PATCH", `/admin/invoices/customers/${iv_c.body.id}`, { name: "X", kind: "moral", amountBasis: "nope" })).body?.error === "invalid_basis");
+check("a customer's amount basis can be changed", (await admin("PATCH", `/admin/invoices/customers/${iv_c.body.id}`, { name: `Cliente ${run}`, rfc: "ABC010101AB1", kind: "moral", retainsVat: true, amountBasis: "deposit" })).body?.ok === true
+  && (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.customers.find((x) => x.id === iv_c.body.id)?.amountBasis === "deposit");
 check("reception cannot edit fiscal customers", (await staff("POST", "/admin/invoices/customers", { name: "X", kind: "general" })).status === 403);
 // TotalPass emails "Total visitas con comisión" ($9,307.30 with VAT) and splits it its own way:
 // subtotal 8,023.53, VAT 1,283.77 (one cent over 16 %), ISR 100.29, deposit 9,207.01.
