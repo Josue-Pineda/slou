@@ -36,43 +36,46 @@ struct TagText: View {
     }
 }
 
-/// A card on the canvas: white, rounded, no outline.
+/// A page section; only an explicitly dark tool receives a framed surface.
 struct Panel<Content: View>: View {
     var dark = false
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 10) { content }
-            .padding(18)
+            .padding(.vertical, 16)
+            .padding(.horizontal, dark ? 18 : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             .foregroundStyle(dark ? Color.surface : Color.ink)
-            .background(dark ? Color.ink : Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(dark ? Color.ink : Color.clear, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
-/// A section title over cards: bigger than a list header, ink on the canvas.
+/// A heading in the page flow, sized for operational screens.
 struct SectionTitle: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.title3.weight(.semibold)).foregroundStyle(Color.ink).padding(.top, 6)
+        Text(text).font(.headline).foregroundStyle(Color.ink).padding(.top, 6)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// Two or three choices as pills: ink for the chosen one, like the web's page tabs.
+/// Two or three choices as segments: ink for the chosen one, like the web's page tabs.
 /// Used in toolbars, where iOS 26 glass ignores the segmented control's tint.
 struct PillSwitch<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
     // The dark pill slides to the tapped option (as on the web) with a light tick.
     @Namespace private var pill
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        HStack(spacing: 2) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
+        layout {
             ForEach(options, id: \.0) { value, label in
                 Button { withAnimation(Motion.snappy) { selection = value } } label: {
-                    Text(label).font(.subheadline.weight(.semibold))
+                    Text(label).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
                         .foregroundStyle(selection == value ? Color.surface : Color.ink)
-                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .padding(.horizontal, 14).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 44)
                         .background {
                             if selection == value { Capsule().fill(Color.ink).matchedGeometryEffect(id: "on", in: pill) }
                         }

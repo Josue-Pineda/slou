@@ -96,7 +96,7 @@ struct PackageCard: View {
                 Text(p.name).font(.title2.weight(.semibold))
                 if let left = p.left, let total = p.credits, total > 0 {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("\(left)").font(.system(size: 52, weight: .semibold)).monospacedDigit()
+                        Text("\(left)").font(.largeTitle.weight(.semibold)).monospacedDigit()
                         Text("de \(total) clases disponibles").foregroundStyle(Color.bodyText)
                     }
                     ProgressView(value: Double(max(0, min(left, total))), total: Double(total)).tint(Color.ink)

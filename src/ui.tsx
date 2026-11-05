@@ -289,7 +289,7 @@ export function WorkBar({ title, nav, onLogout }: { title: string; user?: string
       {more ? (
         <div className={sheetClosing ? "sheet-backdrop closing" : "sheet-backdrop"} onClick={closeSheet}>
           <nav className="sheet" aria-label="Todas las secciones" onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-head"><strong>Secciones</strong><button className="icon-btn" aria-label="Cerrar" onClick={closeSheet}><X aria-hidden /></button></div>
+            <div className="sheet-head"><strong>Secciones</strong><button className="icon-btn" aria-label="Cerrar" title="Cerrar" onClick={closeSheet}><X aria-hidden /></button></div>
             {sections.map((s) => (
               <div key={s.name} className={here === s.name ? "sheet-section on" : "sheet-section"}>
                 {s.pages.length === 1 ? (
@@ -425,7 +425,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="icon-btn" aria-label="Cerrar" onClick={close}><X aria-hidden /></button>
+          <button className="icon-btn" aria-label="Cerrar" title="Cerrar" onClick={close}><X aria-hidden /></button>
         </div>
         {children}
       </div>

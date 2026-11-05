@@ -72,9 +72,9 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string, time?: s
     <section className="week-cal" aria-label="Calendario de la semana">
       <div className="week-head">
         <div className="day-pick">
-          <button className="icon-btn" aria-label="Semana anterior" onClick={() => setFrom(shiftDay(from, -7))}><ChevronLeft aria-hidden /></button>
+          <button className="icon-btn" aria-label="Semana anterior" title="Semana anterior" onClick={() => setFrom(shiftDay(from, -7))}><ChevronLeft aria-hidden /></button>
           <strong>{range(from)}</strong>
-          <button className="icon-btn" aria-label="Semana siguiente" onClick={() => setFrom(shiftDay(from, 7))}><ChevronRight aria-hidden /></button>
+          <button className="icon-btn" aria-label="Semana siguiente" title="Semana siguiente" onClick={() => setFrom(shiftDay(from, 7))}><ChevronRight aria-hidden /></button>
           {from !== mondayOf(today) ? <button className="link small" onClick={() => setFrom(mondayOf(today))}>Hoy</button> : null}
         </div>
         {totals && totals.seats ? <p className="muted">{totals.taken} de {totals.seats} lugares reservados</p> : null}

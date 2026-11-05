@@ -15,7 +15,7 @@ struct WelcomeView: View {
                 Spacer()
                 Logo(height: 64)
                 Text("Reformer Pilates").font(.title3).foregroundStyle(Color.bodyText)
-                Text("Breathe. Align. Move SLOU").font(.tag).tracking(1).foregroundStyle(Color.muted)
+                Text("Breathe. Align. Move SLOU").font(.tag).tracking(0).foregroundStyle(Color.muted)
                 Spacer()
                 VStack(spacing: 12) {
                     if faceID {

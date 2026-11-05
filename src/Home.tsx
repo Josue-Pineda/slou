@@ -199,7 +199,7 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
                   </a>
                   <a className="kpi link-card" href="/admin/finanzas/ingresos"><span className="tag">Ingresos</span><strong>{mxn(d.finance.income)}</strong><span className="muted">Plataformas, Front Desk y otros</span></a>
                   <a className="kpi link-card" href="/admin/finanzas/gastos"><span className="tag">Gastos</span><strong>{mxn(d.finance.expenses)}</strong><span className="muted">{d.finance.fixedPending.length ? `${d.finance.fixedPending.length} fijos por pagar` : "Fijos al día"}</span></a>
-                  <a className={d.finance.owed ? "kpi link-card due" : "kpi link-card"} href="/admin/pagos"><span className="tag">Por pagar a maestras</span><strong>{mxn(d.finance.owed)}</strong><span className="muted">{d.finance.owed ? "Toca para pagar" : "Al corriente"}</span></a>
+                  <a className={d.finance.owed ? "kpi link-card due" : "kpi link-card"} href="/admin/pagos"><span className="tag">Por pagar a maestras</span><strong>{mxn(d.finance.owed)}</strong><span className="muted">{d.finance.owed ? "Pendiente" : "Al corriente"}</span></a>
                 </div>
               </>
             ) : null}

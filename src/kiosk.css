@@ -1,16 +1,16 @@
 .kiosk { min-height: 100dvh; padding: clamp(20px,4vw,64px); display: flex; flex-direction: column; gap: 32px; }
 .kiosk header { display:flex; align-items:center; justify-content:space-between; gap:20px; }
-.kiosk-brand { font-size:32px; font-weight:800; letter-spacing:0; }
+.kiosk-brand { font-size: 2rem; font-weight:800; letter-spacing: 0; }
 .kiosk-panel { width:min(100%,820px); margin:auto; padding:clamp(24px,5vw,64px); border-radius:28px; background:var(--card,#FFFDF9); display:grid; gap:20px; }
-.kiosk h1 { font-size:32px; line-height:1.15; margin:0; overflow-wrap:anywhere; }
+.kiosk h1 { font-size: 2rem; line-height:1.15; margin:0; overflow-wrap:anywhere; }
 .kiosk p { margin:0; }
 .kiosk form { display:grid; gap:10px; }
 .kiosk-search { display:flex; gap:12px; }
-.kiosk-search input { flex:1; min-width:0; font-size:20px; min-height:60px; }
+.kiosk-search input { flex:1; min-width:0; font-size: 1.25rem; min-height:60px; }
 .kiosk .btn { min-height:56px; justify-content:center; }
 .kiosk-results { display:grid; gap:12px; }
 .kiosk-result { padding:20px; border:1px solid #b79e81; border-radius:20px; text-align:left; display:grid; gap:8px; background:#FFFDF9; color:#282313; min-height:80px; font:inherit; }
-.kiosk-result strong { font-size:22px; overflow-wrap:anywhere; }
+.kiosk-result strong { font-size: 1.375rem; overflow-wrap:anywhere; }
 .kiosk :focus-visible { outline:3px solid #725537; outline-offset:4px; }
 .kiosk footer { text-align:center; display:grid; gap:16px; }
 @media (max-width:560px) { .kiosk header { align-items:flex-start; flex-direction:column; } .kiosk-search { flex-direction:column; } }

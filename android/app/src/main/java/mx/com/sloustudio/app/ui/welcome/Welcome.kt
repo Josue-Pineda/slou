@@ -103,7 +103,7 @@ private fun WelcomeScreen(model: AppViewModel, open: (String) -> Unit) {
         Spacer(Modifier.padding(12.dp))
         Text("Reformer Pilates", style = MaterialTheme.typography.titleLarge.copy(fontWeight = null), color = Slou.bodyText)
         Spacer(Modifier.padding(4.dp))
-        Text("Breathe. Align. Move SLOU", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp), color = Slou.muted)
+        Text("Breathe. Align. Move SLOU", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp), color = Slou.muted)
         Spacer(Modifier.weight(1f))
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (biometric) PrimaryButton("Entrar con huella o rostro", onClick = { biometricSignIn() })

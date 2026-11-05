@@ -112,7 +112,7 @@ struct StatTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Image(systemName: icon).font(.subheadline).foregroundStyle(Color.brand)
-            Text(value).font(.system(size: 28, weight: .semibold)).monospacedDigit().tracking(-0.6).foregroundStyle(Color.ink)
+            Text(value).font(.system(size: 28, weight: .semibold)).monospacedDigit().tracking(0).foregroundStyle(Color.ink)
             Text(label).font(.caption).foregroundStyle(Color.bodyText).lineLimit(2, reservesSpace: true)
         }
         .padding(16)

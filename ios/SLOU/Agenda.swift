@@ -6,10 +6,7 @@ struct AgendaView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Vista de clases", selection: $view) {
-                    Text("Registrar").tag("record")
-                    Text("Horario y reservas").tag("bookings")
-                }.pickerStyle(.segmented).padding(.horizontal, 16).padding(.bottom, 8)
+                PillSwitch(selection: $view, options: [("record", "Registrar"), ("bookings", "Horario y reservas")]).padding(.horizontal, 16).padding(.bottom, 8)
                 if view == "record" { AttendanceView() } else { BookingsAgendaView() }
             }
             .background(Color.page)

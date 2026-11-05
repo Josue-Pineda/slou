@@ -174,7 +174,7 @@ function Summary({ month }: { month: string }) {
       ) : (
         <section className="panel statement">
           <h2>Estado de resultados · {monthName(month)}</h2>
-          <table className="data statement-table">
+          <div className="statement-scroll" role="region" aria-label="Estado de resultados" tabIndex={0}><table className="data statement-table">
             <tbody>
               <tr className="group"><th colSpan={2}>Ingresos</th></tr>
               {d.income.platforms_detail.map((r) => <Line key={r.name} label={r.name} cents={r.cents} note={r.visits ? plural(r.visits, "visita", "visitas") : undefined} />)}
@@ -193,7 +193,7 @@ function Summary({ month }: { month: string }) {
 
               <tr className={d.result >= 0 ? "bottom-line" : "bottom-line negative"}><td>Resultado</td><td className="num">{money(d.result)}</td></tr>
             </tbody>
-          </table>
+          </table></div>
           {d.partnerSavings.length ? (
             <div className="savings">
               <span className="tag">Ahorro por clases de socias</span>

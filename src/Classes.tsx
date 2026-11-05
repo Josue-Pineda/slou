@@ -1,7 +1,7 @@
 import { ClassAssignmentFields, type ClassCatalog } from "./ClassCatalogs";
 import { useLoad } from "./Finance";
 import { useCallback, useEffect, useState } from "react";
-import { Check, X } from "lucide-react";
+import { Check, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { api, errorText, type User } from "./api";
 import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 import { Roster } from "./Roster";
@@ -161,9 +161,9 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
       {view === "day" ? <>
       <div className="page-head">
         <div className="day-pick">
-          <button className="icon-btn" aria-label="Día anterior" onClick={() => date && changeDay(shiftDay(date, -1))}>‹</button>
+          <button className="icon-btn" aria-label="Día anterior" title="Día anterior" onClick={() => date && changeDay(shiftDay(date, -1))}><ChevronLeft aria-hidden /></button>
           <strong>{day ? dayTitle(day.date, day.today) : "…"}</strong>
-          <button className="icon-btn" aria-label="Día siguiente" disabled={!day || day.date >= shiftDay(day.today, 6)} onClick={() => date && changeDay(shiftDay(date, 1))}>›</button>
+          <button className="icon-btn" aria-label="Día siguiente" title="Día siguiente" disabled={!day || day.date >= shiftDay(day.today, 6)} onClick={() => date && changeDay(shiftDay(date, 1))}><ChevronRight aria-hidden /></button>
         </div>
         {day ? <button className="small" onClick={() => setExtra(true)}>+ Clase extra</button> : null}
       </div>

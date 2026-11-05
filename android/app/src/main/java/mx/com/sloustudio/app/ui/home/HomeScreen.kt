@@ -241,7 +241,7 @@ private fun PackagePanel(model: AppViewModel, onBuy: () -> Unit, modifier: Modif
             val left = p.left
             if (credits != null && left != null && credits > 0) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("$left", style = MaterialTheme.typography.displaySmall.copy(fontSize = 52.sp, lineHeight = 58.sp), color = Slou.ink)
+                    Text("$left", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 40.sp), color = Slou.ink)
                     Text("de $credits clases disponibles", style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText, modifier = Modifier.weight(1f).padding(bottom = 6.dp))
                 }
                 LinearProgressIndicator(
@@ -391,7 +391,7 @@ private fun StatTile(value: String, label: String, icon: ImageVector, modifier: 
         Icon(icon, contentDescription = null, tint = Slou.brand, modifier = Modifier.size(18.dp))
         Text(
             value, color = Slou.ink,
-            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, letterSpacing = (-0.6).sp, fontFeatureSettings = "tnum"),
+            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, letterSpacing = 0.sp, fontFeatureSettings = "tnum"),
         )
         Text(label, style = MaterialTheme.typography.bodySmall, color = Slou.bodyText, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }

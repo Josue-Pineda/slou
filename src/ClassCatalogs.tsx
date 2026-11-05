@@ -14,7 +14,7 @@ export function ClassCatalogSections({ query }: { query: string }) {
       <div className="page-head"><h2>{kind === "groups" ? "Grupos y convenios" : "Tipos de clase"}</h2><button className="primary" disabled={!data.data} onClick={() => setEditing({ kind })}><Plus className="btn-icon" aria-hidden />Agregar {kind === "groups" ? "convenio" : "tipo de clase"}</button></div>
       {data.error ? <p role="alert">{data.error} <button onClick={data.reload}>Reintentar</button></p> : !data.data ? <Loading /> : <ul className="list">{data.data[kind].filter((r) => r.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((row) => <li className="list-row" key={row.id}>
         <span><strong>{row.name}</strong><br /><span className="muted">{row.active ? "Activo" : "Inactivo"}{kind === "groups" && row.id !== "studio" ? ` · ${mxn(data.data!.rates.find((r) => r.sourceId === row.id && r.startsOn <= data.data!.today)?.rateCents ?? 0)} por clase` : ""}</span></span>
-        <button className="ghost" aria-label={`Editar ${row.name}`} onClick={() => setEditing({ kind, row })}><Pencil className="btn-icon" aria-hidden />Editar</button>
+        <button className="icon-btn" title={`Editar ${row.name}`} aria-label={`Editar ${row.name}`} onClick={() => setEditing({ kind, row })}><Pencil aria-hidden /></button>
       </li>)}</ul>}
     </section>)}
     {editing && data.data && <ClassCatalogForm {...editing} catalog={data.data} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); data.reload(); }} />}
@@ -37,9 +37,9 @@ function ClassCatalogForm({ kind, row, catalog, onClose, onSaved }: { kind: "typ
       } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
     }}>
       <label htmlFor="class-catalog-name">Nombre</label><input id="class-catalog-name" name="name" required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
-      {row?.id !== "studio" && row?.id !== "class-default" && <label><input name="active" type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />Activo</label>}
+      {row?.id !== "studio" && row?.id !== "class-default" && <label className="toggle"><input name="active" type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />Activo</label>}
       {hasRate && <>
-        {row && <label><input name="changeRate" type="checkbox" checked={changeRate} onChange={(e) => setChangeRate(e.target.checked)} />Establecer tarifa por clase</label>}
+        {row && <label className="toggle"><input name="changeRate" type="checkbox" checked={changeRate} onChange={(e) => setChangeRate(e.target.checked)} />Establecer tarifa por clase</label>}
         {changeRate && <><label htmlFor="class-group-rate">Tarifa del convenio por clase (MXN)</label><input id="class-group-rate" name="rate" type="number" min="0" max="1000000" step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} />
           <label htmlFor="class-rate-date">Vigente desde</label><input id="class-rate-date" name="startsOn" type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} /></>}
         {!!history.length && <fieldset><legend>Historial de tarifas</legend><ul>{history.map((r) => <li key={r.startsOn}><button type="button" className="ghost" onClick={() => { setStartsOn(r.startsOn === "0000-01-01" ? catalog.today : r.startsOn); setAmount(String(r.rateCents / 100)); setChangeRate(true); }}>{r.startsOn === "0000-01-01" ? "Tarifa inicial" : `Desde ${r.startsOn}`} · {mxn(r.rateCents)}</button></li>)}</ul></fieldset>}

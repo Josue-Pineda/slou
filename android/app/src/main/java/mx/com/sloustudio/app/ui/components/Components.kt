@@ -8,6 +8,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
@@ -72,14 +74,14 @@ import mx.com.sloustudio.app.ui.theme.Slou
 
 // The building blocks of every screen, one for one with ios/SLOU/Theme.swift.
 
-/** A card on the canvas: white, rounded, no outline (dark: ink with cream text). */
+/** An unframed page section; dark tools retain their own surface. */
 @Composable
 fun Panel(modifier: Modifier = Modifier, dark: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier
             .fillMaxWidth()
-            .background(if (dark) Slou.ink else Slou.surface, Slou.cardShape)
-            .padding(18.dp),
+            .background(if (dark) Slou.ink else Color.Transparent, Slou.cardShape)
+            .padding(vertical = 16.dp, horizontal = if (dark) 18.dp else 0.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
     )
@@ -160,21 +162,21 @@ fun <T> PillSwitch(selection: T, options: List<Pair<T, String>>, onSelect: (T) -
     val haptics = LocalHapticFeedback.current
     val still = LocalReduceMotion.current
     val density = LocalDensity.current
-    val bounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }   // x, width of each pill
+    val bounds = remember { mutableStateMapOf<Int, Triple<Float, Float, Float>>() }   // x, width and height of each segment
     val chosen = options.indexOfFirst { it.first == selection }.coerceAtLeast(0)
     val target = bounds[chosen]
     val x by animateDpAsState(with(density) { (target?.first ?: 0f).toDp() }, if (still) tween(0) else tween(250), label = "pill-x")
     val w by animateDpAsState(with(density) { (target?.second ?: 0f).toDp() }, if (still) tween(0) else tween(250), label = "pill-w")
-    Box(modifier.background(Slou.ink.copy(alpha = 0.06f), CircleShape).padding(3.dp)) {
-        if (target != null) Box(Modifier.offset(x = x).width(w).height(34.dp).background(Slou.ink, CircleShape))
+    Box(modifier.horizontalScroll(rememberScrollState()).background(Slou.ink.copy(alpha = 0.06f), CircleShape).padding(3.dp)) {
+        if (target != null) Box(Modifier.offset(x = x).width(w).height(with(density) { (target.third).toDp() }).background(Slou.ink, CircleShape))
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             options.forEachIndexed { i, (value, label) ->
                 val on = i == chosen
                 Box(
                     Modifier
-                        .heightIn(min = 34.dp)
+                        .heightIn(min = 48.dp)
                         .clip(CircleShape)
-                        .onGloballyPositioned { bounds[i] = it.positionInParent().x to it.size.width.toFloat() }
+                        .onGloballyPositioned { bounds[i] = Triple(it.positionInParent().x, it.size.width.toFloat(), it.size.height.toFloat()) }
                         .semantics { role = Role.Tab; selected = on }
                         .clickable {
                             if (!on) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -183,7 +185,7 @@ fun <T> PillSwitch(selection: T, options: List<Pair<T, String>>, onSelect: (T) -
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(label, style = MaterialTheme.typography.titleSmall, color = if (on) Slou.surface else Slou.ink)
+                    Text(label, style = MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = if (on) Slou.surface else Slou.ink)
                 }
             }
         }

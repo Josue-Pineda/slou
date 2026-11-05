@@ -30,12 +30,12 @@
 // Buttons that only open a form (nothing is saved by clicking them): each one found
 // on a page is opened, its dialog audited, then closed.
 const FORM_BUTTONS = ["Registrar clase", "Agregar maestra", "Tarifa por asistencia", "Otro monto", "Monto adicional", "Registrar gasto", "Registrar pago", "Registrar ingreso",
-  "Agregar plataforma u origen", "Nueva clienta", "Nueva factura", "Tus datos fiscales", "+ Clase extra", "Agregar cliente"];
+  "Agregar plataforma u origen", "Nueva clienta", "Nueva factura", "Tus datos fiscales", "+ Clase extra", "Agregar cliente", "Agregar convenio", "Agregar tipo de clase", "Agregar categoría", "Agregar cuenta"];
 
 // Every page of the work area (staffNav in src/ui.tsx, plus the ones reached from it).
 // A page added to the menu should be added here too; links on the current page are
 // included anyway.
-const PAGES = ["/admin", "/admin/ventas", "/admin/clientas", "/admin/equipo", "/admin/productos", "/admin/horario", "/admin/reservas", "/admin/pagos",
+const PAGES = ["/admin", "/admin/catalogos", "/admin/ventas", "/admin/clientas", "/admin/equipo", "/admin/productos", "/admin/horario", "/admin/reservas", "/admin/pagos",
   "/admin/finanzas", "/admin/finanzas/ingresos", "/admin/finanzas/gastos", "/admin/finanzas/maestras", "/admin/finanzas/plataformas", "/admin/finanzas/facturas",
   "/staff", "/staff/hoy", "/staff/clases", "/staff/clientas", "/staff/productos", "/staff/inventario", "/staff/reportes", "/staff/mensajes",
   // Public pages of the online purchase (the client's /cuenta needs her session: run uiAudit({ paths: ["/cuenta"] }) signed in as her).
@@ -44,7 +44,7 @@ const PAGES = ["/admin", "/admin/ventas", "/admin/clientas", "/admin/equipo", "/
 // The radius scale of the work area (--r-xl, --r-lg, --r-md in theme.css).
 const RADII = [28, 20, 14];
 
-async function uiAudit({ widths = [390, 820, 1440], wait = 1500, paths, dialogs = true } = {}) {
+async function uiAudit({ widths = [390, 820, 1440], wait = 1500, paths, dialogs = true, textScale = 1 } = {}) {
   const menu = paths ?? [...new Set([...PAGES, ...[...document.querySelectorAll('a[href^="/admin"], a[href^="/staff"]')].map((a) => a.getAttribute("href").split("?")[0])])];
   const issues = [];
   const checked = [];
@@ -56,6 +56,8 @@ async function uiAudit({ widths = [390, 820, 1440], wait = 1500, paths, dialogs 
       await new Promise((ok) => { frame.onload = ok; frame.src = path; });
       await new Promise((ok) => setTimeout(ok, wait));
       const win = frame.contentWindow;
+      if (textScale !== 1) win.document.documentElement.style.fontSize = `${textScale * 100}%`;
+      await win.document.fonts.ready;
       for (const i of auditDocument(win)) issues.push({ width, path, ...i });
       checked.push(`${width} ${path}`);
       if (dialogs) {

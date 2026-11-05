@@ -97,14 +97,14 @@ val Manrope = FontFamily(
     manrope(FontWeight.Normal), manrope(FontWeight.Medium), manrope(FontWeight.SemiBold), manrope(FontWeight.Bold),
 )
 
-private fun style(size: Int, weight: FontWeight, line: Int, tracking: Double = 0.0) =
-    TextStyle(fontFamily = Manrope, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, letterSpacing = tracking.sp)
+private fun style(size: Int, weight: FontWeight, line: Int) =
+    TextStyle(fontFamily = Manrope, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, letterSpacing = 0.sp)
 
 private val type = Typography(
-    displaySmall = style(34, FontWeight.SemiBold, 40, -0.3),
-    headlineLarge = style(30, FontWeight.SemiBold, 36, -0.3),
-    headlineMedium = style(26, FontWeight.SemiBold, 32, -0.2),
-    headlineSmall = style(22, FontWeight.SemiBold, 28, -0.1),
+    displaySmall = style(34, FontWeight.SemiBold, 40),
+    headlineLarge = style(30, FontWeight.SemiBold, 36),
+    headlineMedium = style(26, FontWeight.SemiBold, 32),
+    headlineSmall = style(22, FontWeight.SemiBold, 28),
     titleLarge = style(20, FontWeight.SemiBold, 26),
     titleMedium = style(17, FontWeight.SemiBold, 22),
     titleSmall = style(15, FontWeight.SemiBold, 20),

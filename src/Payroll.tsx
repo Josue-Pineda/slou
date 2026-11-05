@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { TeacherTools } from "./Finance";
-import { X } from "lucide-react";
+import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import { Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 import { clock } from "./time";
 
@@ -128,9 +128,9 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
         </div>
         {d ? (
           <div className="day-pick">
-            <button className="icon-btn" aria-label="Semana anterior" onClick={() => setWeek(shift(d.week.start, -7))}>‹</button>
+            <button className="icon-btn" aria-label="Semana anterior" title="Semana anterior" onClick={() => setWeek(shift(d.week.start, -7))}><ChevronLeft aria-hidden /></button>
             <strong>{isCurrent ? "Esta semana · " : ""}{short(d.week.start)} – {short(d.week.end)}</strong>
-            <button className="icon-btn" aria-label="Semana siguiente" disabled={isCurrent} onClick={() => setWeek(shift(d.week.start, 7))}>›</button>
+            <button className="icon-btn" aria-label="Semana siguiente" title="Semana siguiente" disabled={isCurrent} onClick={() => setWeek(shift(d.week.start, 7))}><ChevronRight aria-hidden /></button>
           </div>
         ) : null}
       </div>

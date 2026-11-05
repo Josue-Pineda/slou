@@ -54,7 +54,7 @@ struct KioskView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                Text(studio).font(.largeTitle.bold()).tracking(4)
+                Text(studio).font(.largeTitle.bold()).tracking(0)
                 Text("Bienvenida al estudio").foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 24) {
                     if expired {

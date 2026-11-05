@@ -149,7 +149,7 @@ struct AdminTeacherForm: View {
                     DatePicker("Vigente desde", selection: $startsOn, displayedComponents: .date)
                         .environment(\.timeZone, TimeZone(identifier: "America/Mexico_City")!)
                     if personal {
-                        Text("Cada renglón indica el mínimo de asistentes y cuánto paga la clase desde esa cantidad. Incluye siempre el caso de 0 asistentes.").font(.caption).foregroundStyle(Color.muted)
+                        Text("Incluye una tarifa para 0 asistentes.").font(.caption).foregroundStyle(Color.muted)
                         ForEach($payTiers) { $tier in
                             VStack(alignment: .leading) {
                                 TextField("Desde cuántas personas", text: $tier.people).keyboardType(.numberPad)
