@@ -23,9 +23,10 @@ const part = (cents: number, ppm: number) => Math.round((cents * ppm) / 1_000_00
 export const ratesFor = (kind: InvoiceKind, retainsVat = true) =>
   ({ vat: VAT_PPM, isrRet: kind === "moral" ? ISR_RET_PPM : 0, vatRet: kind === "moral" && retainsVat ? VAT_RET_PPM : 0 });
 
-// vatCents: a VAT amount fixed on the invoice instead of subtotal × rate. TotalPass
-// works its VAT out as (amount with VAT − subtotal), which can be one cent off the
-// rate; the CFDI carries their figure so the deposit matches to the cent.
+// vatCents: a VAT amount fixed on the invoice instead of subtotal × rate, for a
+// CFDI stamped with a VAT within the SAT's rounding. The SAT portal computes VAT
+// itself (subtotal × rate), so invoices made there leave it NULL; TotalPass's own
+// figure (splitWithVat) is shown beside its invoices, not stamped.
 export function invoiceMath(subtotal: number, rates: { vat: number; isrRet: number; vatRet: number }, vatCents?: number | null): InvoiceMath {
   const vat = vatCents ?? part(subtotal, rates.vat);
   const isrRet = part(subtotal, rates.isrRet);

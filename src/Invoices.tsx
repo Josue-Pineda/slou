@@ -24,8 +24,10 @@ const stored = (i: Invoice) => ({ vat: i.vatPpm, isrRet: i.isrRetPpm, vatRet: i.
 const mathOf = (i: Invoice) => invoiceMath(i.subtotalCents, stored(i), i.vatCents);
 
 // TotalPass pays from its own calculator: it emails "Total visitas con comisión"
-// (the amount with VAT) and splits it its way (splitWithVat). Its invoices are
-// made from that figure so the CFDI and the deposit match theirs to the cent.
+// (the amount with VAT) and splits it its way (splitWithVat). The invoice takes
+// its subtotal from there, but the SAT portal works the VAT out itself (subtotal
+// × 16 %), so the stamped CFDI can be a cent below TotalPass's figure; the
+// invoice keeps the CFDI's numbers (seen on CFDI 6DF6101B, 5-nov-2026).
 const TOTALPASS = "txc-totalpass";
 const pesos2 = (cents: number) => (cents / 100).toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -34,12 +36,13 @@ function TotalPassCalc({ amount, onChange, autoFocus }: { amount: string; onChan
   const ok = Number.isFinite(gross) && gross > 0;
   const { subtotal, vat } = splitWithVat(ok ? gross : 0);
   const m = invoiceMath(subtotal, ratesFor("moral", false), vat);
+  const cfdi = invoiceMath(subtotal, ratesFor("moral", false));
   return (
     <div className="totalpass-calc">
       <label><span className="tag">Total visitas con comisión</span>
         <input required autoFocus={autoFocus} inputMode="decimal" placeholder="$ del correo de TotalPass" value={amount} onChange={(e) => onChange(e.target.value)} />
       </label>
-      <p className="muted small">El monto que TotalPass manda por correo cada mes. Ya trae el IVA; la factura sale igual que su calculadora.</p>
+      <p className="muted small">El monto que TotalPass manda por correo cada mes. Ya trae el IVA; abajo, como lo calcula TotalPass.</p>
       {ok ? (
         <div className="tax-lines">
           <h3 className="tag">Resico</h3>
@@ -48,6 +51,7 @@ function TotalPassCalc({ amount, onChange, autoFocus }: { amount: string; onChan
           <div className="line"><span>Subtotal + IVA</span><span className="num">{pesos2(m.subtotal + m.vat)}</span></div>
           <div className="line"><span>Ret ISR 1.25&nbsp;%</span><span className="num">{pesos2(m.isrRet)}</span></div>
           <div className="line strong"><span>Total a pagar</span><span className="num">{pesos2(m.total)}</span></div>
+          {cfdi.total !== m.total ? <p className="muted small">En el CFDI el portal del SAT calcula el IVA: {pesos2(cfdi.vat)} y total {pesos2(cfdi.total)}, {pesos2(Math.abs(m.total - cfdi.total))} {m.total > cfdi.total ? "menos" : "más"} que TotalPass. Así se guarda la factura.</p> : null}
         </div>
       ) : null}
     </div>
@@ -286,13 +290,13 @@ function NewInvoice({ month, customers, preset, onClose, onSaved, onNewCustomer 
   const ok = Number.isFinite(cents) && cents > 0;
   const split = tp && ok ? splitWithVat(cents, rates.vat) : null;
   const sub = !ok ? 0 : split ? split.subtotal : subtotalFrom(cents, f.from, rates);
-  const m = invoiceMath(sub, rates, split?.vat);
+  const m = invoiceMath(sub, rates);
   const pick = (id: string) => { const x = customers.find((k) => k.id === id); setF({ ...f, customerId: id, concept: conceptFor(x, month), from: id === GLOBAL ? "with_vat" : f.from }); };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     let id = "";
     act(async () => {
-      const r = await api<{ id: string }>("/admin/invoices", { method: "POST", body: { customerId: f.customerId, issuedOn: f.issuedOn, period: month, concept: f.concept, subtotalCents: sub, vatCents: split?.vat ?? null, paidOn: f.paid ? f.issuedOn : null } });
+      const r = await api<{ id: string }>("/admin/invoices", { method: "POST", body: { customerId: f.customerId, issuedOn: f.issuedOn, period: month, concept: f.concept, subtotalCents: sub, paidOn: f.paid ? f.issuedOn : null } });
       id = r.id;
     }, "Factura guardada: ahora tímbrala en el SAT", () => onSaved(id));
   };
@@ -356,10 +360,11 @@ function InvoiceDetail({ inv, data, onClose, onSaved, onVoid, onEditCustomer }: 
   const [uuid, setUuid] = useState(inv.uuid ?? "");
   // A TotalPass invoice is corrected from its "Total visitas con comisión", like it was made.
   const tp = inv.customerId === TOTALPASS;
-  const [edit, setEdit] = useState({ amount: String((tp ? m.subtotal + m.vat : inv.subtotalCents) / 100), issuedOn: inv.issuedOn, concept: inv.concept ?? "" });
+  // An amount with VAT that splits back to the same subtotal (TotalPass's own may differ by a cent).
+  const [edit, setEdit] = useState({ amount: String((tp ? Math.round((m.subtotal * 1_160_000) / 1_000_000) : inv.subtotalCents) / 100), issuedOn: inv.issuedOn, concept: inv.concept ?? "" });
   const saveEdit = () => {
     const cents = pesos(edit.amount);
-    const amount = tp && Number.isFinite(cents) && cents > 0 ? (({ subtotal, vat }) => ({ subtotalCents: subtotal, vatCents: vat }))(splitWithVat(cents, inv.vatPpm)) : { subtotalCents: cents };
+    const amount = { subtotalCents: tp && Number.isFinite(cents) && cents > 0 ? splitWithVat(cents, inv.vatPpm).subtotal : cents };
     patch({ ...amount, issuedOn: edit.issuedOn, concept: edit.concept }, "Factura corregida");
   };
   const [pay, setPay] = useState({ date: today(), income: candidates[0]?.id ?? (inv.sourceId ? "new" : "none") });
