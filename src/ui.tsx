@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type Member, type User } from "./api";
-import { Banknote, Bell, ChartColumn, ClipboardCheck, HandCoins, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { Banknote, Bell, ChartColumn, ClipboardCheck, HandCoins, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, Settings, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { Logo } from "./Logo";
 import { enablePush, PUSH_WHY } from "./push";
 
@@ -211,7 +211,7 @@ const SECTIONS: { name: string; icon: LucideIcon }[] = [
   { name: "Tienda", icon: Package },
   { name: "Finanzas", icon: Landmark },
   { name: "Reportes", icon: ChartColumn },
-  { name: "Configuración", icon: Users },
+  { name: "Configuración", icon: Settings },
 ];
 
 // A phone's bottom bar has room for five: past that, the last one is "Más".
