@@ -681,3 +681,21 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 
 .work .product-form > fieldset { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .work .product-form > fieldset > legend { margin-bottom: 10px; }
+
+/* Finanzas → Ingresos y Gastos: panel header with an action, three figures in a row, state chips. */
+.work .panel-head-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.work .panel-head-row h2 { margin-bottom: 0; }
+.work .mini-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); gap: 10px; margin: 12px 0; }
+.work .mini-stats > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.work .mini-stats strong { font-size: 1.25rem; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.work .section-actions { flex-wrap: wrap; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); }
+.work .section-actions > button { white-space: normal; max-width: 100%; }
+/* A KPI amount never spills out of its card: with large text it shrinks to the card's width (container units, not the viewport). */
+.work .kpi { container-type: inline-size; }
+.work .kpi strong { font-size: min(1.75rem, 12cqi); }
+.work .mini-stats strong.warn-text { color: #8a4b1c; }
+.work .panel > .meter { margin-bottom: 14px; }
+.work .chip.state-open, .work .chip.state-ok, .work .chip.state-added { font-size: 0.75rem; padding: 2px 8px; white-space: nowrap; }
+.work .chip.state-open { background: #fbecd9; border-color: #ecd2b0; color: #6b4320; }
+.work .chip.state-ok { background: #e6efe7; border-color: #c9dccc; color: var(--ok); }
+.work .chip.state-added { background: #f1e9df; border-color: #dccbb7; color: var(--ink); }

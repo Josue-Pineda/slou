@@ -389,6 +389,10 @@ const sum = (await admin("GET", `/admin/finance/summary?month=${fm}`)).body;
 check("statement: income by source, voided rows left out", sum?.income?.platforms === 144000 && sum.income.other === 160000 && sum.income.counter === 0, sum?.income);
 check("statement: teachers by payments, fixed and variable apart", sum?.expenses?.teachers === 30000 && sum.expenses.fixed === 3800000 && sum.expenses.variable === 24326, sum?.expenses);
 check("statement: result and trend agree", sum?.result === 144000 + 160000 - (30000 + 3800000 + 24326) && sum.trend.at(-1).result === sum.result && sum.trend.length === 12, { result: sum?.result, last: sum?.trend?.at(-1) });
+const finExp = (await admin("GET", `/admin/finance/expenses?month=${fm}`)).body;
+const finInc = (await admin("GET", `/admin/finance/income?month=${fm}`)).body;
+check("Gastos: fixed costs paid against expected, and its balance is Resumen's result", finExp?.totals?.result === sum.result && finInc?.totals?.result === sum.result
+  && finExp.recurring.find((r) => r.id === "rec-renta")?.settledCents === 3800000 && finExp.fixed.settledCents >= 3800000 && finExp.totals.expenses.teachers === sum.expenses.teachers, { totals: finExp?.totals, fixed: finExp?.fixed });
 check("statement: money out by account", sum?.paidFrom?.find((a) => a.account === `Montse ${run}`)?.cents === 24326, sum?.paidFrom);
 
 // ---------- automatic fixed costs (same amount every month) ----------
@@ -1153,6 +1157,14 @@ check("collected next month, it counts in next month's taxes (cash basis)", iv_m
 check("and shows in that month's list", iv_m1.invoices.some((i) => i.id === iv5.body.id && i.incomeEntryId), iv_m1.invoices.map((i) => i.id));
 const iv_inc = (await admin("GET", `/admin/finance/income?month=${inv_month}`)).body.entries;
 check("collecting it put the deposit in Ingresos, in the invoice's month", iv_inc.some((e) => e.sourceId === "src-koltin" && e.amountCents === 2_926_125 && e.receivedOn === `${iv_next}-03`), iv_inc);
+const fin_in = (await admin("GET", `/admin/finance/income?month=${inv_month}`)).body;
+const fin_st = Object.fromEntries((fin_in?.invoices ?? []).map((i) => [i.id, i.status]));
+check("Ingresos: a collected invoice with no income adds to the month; a linked one counts once; a void one is gone", fin_st[iv.body.id] === "counted" && fin_st[iv5.body.id] === "linked" && !(iv2.body.id in fin_st)
+  && fin_in.totals.income.invoices >= 1_040_833 && fin_in.billing.some((b) => b.platform === "Fitpass" && b.collectedCents >= 1_040_833), { fin_st, billing: fin_in?.billing, totals: fin_in?.totals });
+const fin_sum = (await admin("GET", `/admin/finance/summary?month=${inv_month}`)).body;
+const fin_exp = (await admin("GET", `/admin/finance/expenses?month=${inv_month}`)).body;
+check("Ingresos, Gastos, Resumen and its trend agree on the month's income and balance", fin_sum.income.total === fin_in.totals.income.total && fin_sum.income.invoices === fin_in.totals.income.invoices
+  && fin_sum.result === fin_in.totals.result && fin_exp.totals.result === fin_sum.result && fin_sum.trend.at(-1).invoices === fin_sum.income.invoices, { sum: fin_sum.income, totals: fin_in.totals });
 const iv_m0b = (await admin("GET", `/admin/invoices?month=${inv_month}`)).body;
 check("a month's taxes only count what was collected in it", iv_m0b.taxes.subtotal === iv_m0.taxes.subtotal, { before: iv_m0.taxes, after: iv_m0b.taxes });
 const iv_exp = await admin("POST", "/admin/finance/expenses", { category: "Insumos smoothies", concept: `Factura ${run}`, period: iv_next, spentOn: `${iv_next}-04`, amountCents: 116_000, paidFrom: "SLOU", vatCents: 16_000 });

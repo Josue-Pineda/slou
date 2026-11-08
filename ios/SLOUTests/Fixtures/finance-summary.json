@@ -1,10 +1,11 @@
 {
-  "month": "2026-10",
+  "month": "2026-11",
   "income": {
     "platforms": 2926125,
-    "counter": 1152750,
     "other": 0,
-    "total": 4078875,
+    "counter": 1327750,
+    "invoices": 115790832,
+    "total": 120044707,
     "platforms_detail": [
       {
         "name": "Koltin",
@@ -22,8 +23,8 @@
       },
       {
         "category": "other",
-        "cents": 59000,
-        "units": 3
+        "cents": 234000,
+        "units": 5
       },
       {
         "category": "smoothie",
@@ -34,16 +35,28 @@
   },
   "expenses": {
     "teachers": 999999,
-    "fixed": 313500,
-    "variable": 99999999,
-    "total": 101313498,
+    "fixed": 102721479,
+    "variable": 100095059,
+    "total": 203816537,
     "teachers_detail": [
       {
-        "name": "Dani dmim",
+        "name": "Dani usva",
         "cents": 999999
       }
     ],
     "fixed_detail": [
+      {
+        "kind": "fixed",
+        "category": "Equipo y mantenimiento de reformers usva",
+        "concept": "Mantenimiento mensual de reformers y equipo de pilates usva",
+        "cents": 99999999
+      },
+      {
+        "kind": "fixed",
+        "category": "Gastos fijos",
+        "concept": "Renta",
+        "cents": 2248080
+      },
       {
         "kind": "fixed",
         "category": "Gastos fijos",
@@ -53,8 +66,20 @@
       {
         "kind": "fixed",
         "category": "Gastos fijos",
-        "concept": "Local mvtxdk0q",
+        "concept": "Local mw8cuac3",
         "cents": 100000
+      },
+      {
+        "kind": "fixed",
+        "category": "Obra mw8cuac3",
+        "concept": "Contador mw8cuac3",
+        "cents": 80000
+      },
+      {
+        "kind": "fixed",
+        "category": "Obra mw8cuac3",
+        "concept": "Gimnasio mw8cuac3",
+        "cents": 70000
       },
       {
         "kind": "fixed",
@@ -65,8 +90,14 @@
       {
         "kind": "fixed",
         "category": "Gastos fijos",
-        "concept": "Agua mvtxdk0q",
+        "concept": "Agua mw8cuac3",
         "cents": 30000
+      },
+      {
+        "kind": "fixed",
+        "category": "Gastos fijos",
+        "concept": "Hosting mw8cuac3",
+        "cents": 9900
       }
     ],
     "variable_detail": [
@@ -75,44 +106,56 @@
         "category": "Remodelación del local nuevo y recepción",
         "concept": "Pago Daniel por la instalación eléctrica del segundo piso y materiales",
         "cents": 99999999
+      },
+      {
+        "kind": "variable",
+        "category": "Obra mw8cuac3",
+        "concept": "Pintura",
+        "cents": 62000
+      },
+      {
+        "kind": "variable",
+        "category": "Comisiones Stripe",
+        "concept": "Comisión · En línea 5 mw8cuac3",
+        "cents": 33060
       }
     ]
   },
-  "result": -97234623,
-  "margin": -2384,
+  "result": -83771830,
+  "margin": -70,
   "earnedByTeacher": [
     {
-      "name": "María Fernanda de los Ángeles Soto dmim",
+      "name": "María Fernanda de los Ángeles Soto usva",
       "classes": 2,
       "people": 2,
       "cents": 100064999
     },
     {
-      "name": "Jess mvtxdk0q",
+      "name": "Jess mw8cuac3",
       "classes": 1,
       "people": 4,
       "cents": 355000
     },
     {
-      "name": "Dani dmim",
+      "name": "Dani usva",
       "classes": 16,
       "people": 48,
       "cents": 290000
     },
     {
-      "name": "Sof mvtxdk0q",
-      "classes": 1,
-      "people": 6,
-      "cents": 20000
-    },
-    {
-      "name": "Meli mvtxdk0q",
+      "name": "Meli mw8cuac3",
       "classes": 1,
       "people": 3,
       "cents": 20000
     },
     {
-      "name": "Brania mvtxdk0q",
+      "name": "Sof mw8cuac3",
+      "classes": 1,
+      "people": 6,
+      "cents": 20000
+    },
+    {
+      "name": "Brania mw8cuac3",
       "classes": 1,
       "people": 1,
       "cents": 0
@@ -120,7 +163,7 @@
   ],
   "partnerSavings": [
     {
-      "name": "Brania mvtxdk0q",
+      "name": "Brania mw8cuac3",
       "classes": 1,
       "cents": 20000
     }
@@ -144,11 +187,11 @@
       "id": "src-koltin",
       "name": "Koltin",
       "rateCents": 150000,
+      "expectedCents": 150000,
       "classes": 1,
       "people": 4,
       "teacherCents": 355000,
       "receivedCents": 2926125,
-      "expectedCents": 150000,
       "marginCents": 2571125
     }
   ],
@@ -156,31 +199,32 @@
   "paidFrom": [
     {
       "account": "SLOU",
-      "cents": 100313499
+      "cents": 102721479
+    },
+    {
+      "account": "Cuenta personal de Montserrat Pineda usv",
+      "cents": 99999999
     },
     {
       "account": "Cuenta personal de Montse",
       "cents": 999999
+    },
+    {
+      "account": "Cuenta personal mw8cuac3",
+      "cents": 62000
+    },
+    {
+      "account": "Stripe",
+      "cents": 33060
     }
   ],
   "trend": [
-    {
-      "month": "2025-11",
-      "platforms": 0,
-      "other": 0,
-      "counter": 0,
-      "teachers": 0,
-      "fixed": 0,
-      "variable": 0,
-      "income": 0,
-      "expenses": 0,
-      "result": 0
-    },
     {
       "month": "2025-12",
       "platforms": 0,
       "other": 0,
       "counter": 0,
+      "invoices": 0,
       "teachers": 0,
       "fixed": 0,
       "variable": 0,
@@ -193,6 +237,7 @@
       "platforms": 0,
       "other": 0,
       "counter": 0,
+      "invoices": 0,
       "teachers": 0,
       "fixed": 0,
       "variable": 0,
@@ -205,6 +250,7 @@
       "platforms": 0,
       "other": 0,
       "counter": 0,
+      "invoices": 0,
       "teachers": 0,
       "fixed": 0,
       "variable": 0,
@@ -217,6 +263,7 @@
       "platforms": 0,
       "other": 0,
       "counter": 0,
+      "invoices": 0,
       "teachers": 0,
       "fixed": 0,
       "variable": 0,
@@ -229,6 +276,7 @@
       "platforms": 0,
       "other": 0,
       "counter": 0,
+      "invoices": 0,
       "teachers": 0,
       "fixed": 0,
       "variable": 0,
@@ -241,6 +289,7 @@
       "platforms": 0,
       "other": 0,
       "counter": 0,
+      "invoices": 0,
       "teachers": 0,
       "fixed": 0,
       "variable": 0,
@@ -253,6 +302,7 @@
       "platforms": 0,
       "other": 0,
       "counter": 0,
+      "invoices": 0,
       "teachers": 0,
       "fixed": 0,
       "variable": 0,
@@ -265,6 +315,7 @@
       "platforms": 0,
       "other": 0,
       "counter": 0,
+      "invoices": 0,
       "teachers": 0,
       "fixed": 0,
       "variable": 0,
@@ -277,6 +328,7 @@
       "platforms": 0,
       "other": 0,
       "counter": 0,
+      "invoices": 0,
       "teachers": 0,
       "fixed": 0,
       "variable": 0,
@@ -289,6 +341,7 @@
       "platforms": 0,
       "other": 0,
       "counter": 0,
+      "invoices": 0,
       "teachers": 0,
       "fixed": 0,
       "variable": 0,
@@ -298,15 +351,29 @@
     },
     {
       "month": "2026-10",
+      "platforms": 0,
+      "other": 0,
+      "counter": 0,
+      "invoices": 0,
+      "teachers": 0,
+      "fixed": 183500,
+      "variable": 0,
+      "income": 0,
+      "expenses": 183500,
+      "result": -183500
+    },
+    {
+      "month": "2026-11",
       "platforms": 2926125,
       "other": 0,
-      "counter": 1152750,
+      "counter": 1327750,
+      "invoices": 115790832,
       "teachers": 999999,
-      "fixed": 313500,
-      "variable": 99999999,
-      "income": 4078875,
-      "expenses": 101313498,
-      "result": -97234623
+      "fixed": 102721479,
+      "variable": 100095059,
+      "income": 120044707,
+      "expenses": 203816537,
+      "result": -83771830
     }
   ]
 }

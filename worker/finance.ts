@@ -6,6 +6,7 @@ import { now } from "./db";
 import { isDate, localToday, normalizeTime, tz } from "./util";
 import { settleClass } from "./bookings";
 import { STUDIO_BEDS } from "./rules";
+import { invoiceMath } from "./tax";
 
 // Studio bookkeeping (admin-only): teachers and their pay, income by platform,
 // fixed and variable expenses, and the month's income statement.
@@ -79,6 +80,74 @@ const weekOf = (day: string) => {
   return [mon.toISOString().slice(0, 10), new Date(mon.getTime() + 6 * 86_400_000).toISOString().slice(0, 10)];
 };
 const bad = (c: Ctx, error: string, status: 400 | 404 | 409 = 400) => c.json({ error }, status);
+
+// ---------- the month's money, one definition for every screen ----------
+//
+// Income = what Ingresos records (income_entries, by period) + Front Desk sales
+// (sale_items, by the day sold) + invoices collected that month that Ingresos
+// does not have yet. An invoice is already in Ingresos when it is linked to a
+// live entry, or when a live entry of the same platform was received the very
+// day the invoice was paid (that entry is its deposit, recorded by hand).
+// Expenses = teacher payments (by payment day, as Nómina pays them) + fixed and
+// variable expenses (by period). Resumen, Ingresos, Gastos and Inicio all read
+// these numbers, so the balance can never differ between screens.
+
+export type InvoiceStatus = "open" | "linked" | "same_day" | "counted";
+type InvoiceRow = {
+  id: string; issuedOn: string; period: string; customer: string; sourceId: string | null; source: string | null; concept: string | null;
+  subtotalCents: number; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number; uuid: string | null; paidOn: string | null;
+  linked: number; sameDay: number;
+};
+const INVOICE_SQL = `
+  SELECT i.id, i.issued_on AS issuedOn, i.period, i.customer, i.source_id AS sourceId, s.name AS source, i.concept,
+         i.subtotal_cents AS subtotalCents, i.vat_cents AS vatCents, i.vat_ppm AS vatPpm, i.isr_ret_ppm AS isrRetPpm, i.vat_ret_ppm AS vatRetPpm,
+         i.uuid, i.paid_on AS paidOn,
+         EXISTS (SELECT 1 FROM income_entries x WHERE x.id = i.income_entry_id AND x.voided_at IS NULL) AS linked,
+         EXISTS (SELECT 1 FROM income_entries x WHERE x.voided_at IS NULL AND i.paid_on IS NOT NULL AND x.source_id = i.source_id AND x.received_on = i.paid_on) AS sameDay
+  FROM invoices i LEFT JOIN income_sources s ON s.id = i.source_id
+  WHERE i.voided_at IS NULL`;
+function shapeInvoice(r: InvoiceRow) {
+  const m = invoiceMath(r.subtotalCents, { vat: r.vatPpm, isrRet: r.isrRetPpm, vatRet: r.vatRetPpm }, r.vatCents);
+  const status: InvoiceStatus = !r.paidOn ? "open" : r.linked ? "linked" : r.sameDay ? "same_day" : "counted";
+  return {
+    id: r.id, issuedOn: r.issuedOn, period: r.period, customer: r.customer, sourceId: r.sourceId, platform: r.source ?? r.customer, concept: r.concept,
+    uuid: r.uuid, paidOn: r.paidOn, subtotalCents: m.subtotal, vatCents: m.vat, withheldCents: m.isrRet + m.vatRet, totalCents: m.total, status,
+  };
+}
+export type MonthInvoice = ReturnType<typeof shapeInvoice>;
+// What collected invoices add to income in each month (by the day they were paid).
+const invoiceIncomeByMonth = (rows: MonthInvoice[]) =>
+  rows.reduce((m, r) => (r.status === "counted" ? m.set(r.paidOn!.slice(0, 7), (m.get(r.paidOn!.slice(0, 7)) ?? 0) + r.totalCents) : m), new Map<string, number>());
+
+export async function monthTotals(db: D1Database, month: string, off: string) {
+  const [byKind, counter, teachers, spend, invoices] = await db.batch([
+    db.prepare(
+      `SELECT s.kind, COALESCE(SUM(e.amount_cents), 0) AS cents FROM income_entries e JOIN income_sources s ON s.id = e.source_id
+       WHERE e.voided_at IS NULL AND e.period = ? GROUP BY s.kind`,
+    ).bind(month),
+    db.prepare(
+      `SELECT COALESCE(SUM(i.qty * i.unit_price_cents), 0) AS cents, COUNT(DISTINCT s.id) AS n FROM sale_items i JOIN sales s ON s.id = i.sale_id
+       WHERE s.voided_at IS NULL AND strftime('%Y-%m', s.created_at, '${off}') = ?`,
+    ).bind(month),
+    db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM teacher_payments WHERE voided_at IS NULL AND substr(paid_on, 1, 7) = ?").bind(month),
+    db.prepare("SELECT kind, COALESCE(SUM(amount_cents), 0) AS cents FROM expenses WHERE voided_at IS NULL AND period = ? GROUP BY kind").bind(month),
+    db.prepare(`${INVOICE_SQL} AND substr(i.paid_on, 1, 7) = ?`).bind(month),
+  ]);
+  const kind = (rows: unknown[], k: string) => (rows as { kind: string; cents: number }[]).find((r) => r.kind === k)?.cents ?? 0;
+  const ct = counter.results[0] as { cents: number; n: number };
+  const income = {
+    platforms: kind(byKind.results, "platform"),
+    other: kind(byKind.results, "other"),
+    counter: ct.cents,
+    counterSales: ct.n,
+    invoices: invoiceIncomeByMonth((invoices.results as InvoiceRow[]).map(shapeInvoice)).get(month) ?? 0,
+  };
+  const expenses = { teachers: (teachers.results[0] as { cents: number }).cents, fixed: kind(spend.results, "fixed"), variable: kind(spend.results, "variable") };
+  const totalIn = income.platforms + income.other + income.counter + income.invoices;
+  const totalOut = expenses.teachers + expenses.fixed + expenses.variable;
+  return { income: { ...income, total: totalIn }, expenses: { ...expenses, total: totalOut }, result: totalIn - totalOut };
+}
+export type MonthTotals = Awaited<ReturnType<typeof monthTotals>>;
 
 // Expense categories and the accounts money leaves from are catalogs in D1
 // (migration 0032). Forms send the id of an existing entry or a new name; a
@@ -638,7 +707,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   app.get("/admin/finance/income", admin, async (c) => {
     const month = monthOf(c);
     const db = c.env.DB;
-    const [sources, entries, prev] = await db.batch([
+    const [sources, entries, prev, inv, counterDays] = await db.batch([
       db.prepare(
         `SELECT s.id, s.name, s.kind, s.visit_rate_cents AS visitRateCents, CASE WHEN s.class_rate_cents IS NOT NULL THEN COALESCE(${classGroupRateSQL("?2")}, 0) END AS classRateCents, s.active,
                 (SELECT COALESCE(SUM(CASE WHEN k.cancelled = 0 THEN COALESCE(${CLASS_GROUP_RATE_SQL}, 0) ELSE 0 END), 0) FROM teacher_classes k WHERE k.source_id = s.id AND k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ?1) AS expectedCents,
@@ -657,8 +726,32 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
         `SELECT source_id AS sourceId, SUM(amount_cents) AS amountCents FROM income_entries
          WHERE voided_at IS NULL AND period = ? GROUP BY source_id`,
       ).bind(shiftMonth(month, -1)),
+      // The month's invoices: issued for it, collected in it, or still open from before.
+      db.prepare(`${INVOICE_SQL} AND (i.period = ?1 OR substr(i.paid_on, 1, 7) = ?1 OR (i.paid_on IS NULL AND i.period < ?1))
+                  ORDER BY COALESCE(i.paid_on, i.issued_on), i.created_at`).bind(month),
+      // Front Desk: each day's sales, already summed into income by the sale itself.
+      db.prepare(
+        `SELECT strftime('%Y-%m-%d', s.created_at, '${tz(c.env)}') AS day, COUNT(DISTINCT s.id) AS sales, SUM(i.qty * i.unit_price_cents) AS cents
+         FROM sale_items i JOIN sales s ON s.id = i.sale_id
+         WHERE s.voided_at IS NULL AND strftime('%Y-%m', s.created_at, '${tz(c.env)}') = ? GROUP BY day ORDER BY day DESC`,
+      ).bind(month),
     ]);
-    return c.json({ month, sources: sources.results, entries: entries.results, previous: prev.results });
+    const invoices = (inv.results as InvoiceRow[]).map(shapeInvoice);
+    // Billing per platform: what was invoiced for the month, collected in it, still open.
+    const byPlatform = new Map<string, { platform: string; sourceId: string | null; issuedCents: number; issued: number; collectedCents: number; collected: number; openCents: number; open: number; lastPaidOn: string | null }>();
+    for (const r of invoices) {
+      const p = byPlatform.get(r.platform) ?? { platform: r.platform, sourceId: r.sourceId, issuedCents: 0, issued: 0, collectedCents: 0, collected: 0, openCents: 0, open: 0, lastPaidOn: null };
+      if (r.period === month) { p.issuedCents += r.totalCents; p.issued++; }
+      if (r.paidOn?.startsWith(month)) { p.collectedCents += r.totalCents; p.collected++; if (!p.lastPaidOn || r.paidOn > p.lastPaidOn) p.lastPaidOn = r.paidOn; }
+      if (!r.paidOn) { p.openCents += r.totalCents; p.open++; }
+      byPlatform.set(r.platform, p);
+    }
+    const totals = await monthTotals(db, month, tz(c.env));
+    return c.json({
+      month, sources: sources.results, entries: entries.results, previous: prev.results,
+      invoices, billing: [...byPlatform.values()].sort((a, b) => b.issuedCents + b.collectedCents - (a.issuedCents + a.collectedCents)),
+      counter: counterDays.results, totals,
+    });
   });
 
   app.post("/admin/finance/income", admin, async (c) => {
@@ -712,6 +805,9 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
                 ${unconfirmedIn("?1")} AS unconfirmedId,
                 (SELECT MAX(e.spent_on) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidOn,
                 (SELECT COALESCE(SUM(amount_cents), 0) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidCents,
+                -- Paid for sure: rows entered by a person, or app-booked ones confirmed with a date.
+                (SELECT COALESCE(SUM(amount_cents), 0) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL
+                   AND (e.spent_on IS NOT NULL OR COALESCE(e.note, '') <> '${AUTO_NOTE}')) AS settledCents,
                 (SELECT amount_cents FROM expenses e WHERE e.recurring_id = r.id AND e.voided_at IS NULL AND e.period < ?1 ORDER BY e.period DESC LIMIT 1) AS lastCents
          FROM recurring_expenses r ORDER BY r.active DESC, r.name`,
       ).bind(month),
@@ -725,8 +821,25 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       db.prepare("SELECT id, name FROM money_accounts ORDER BY name"),
     ]);
     const accountRows = studioFirst(accounts.results as { id: string; name: string }[]);
+    // Fixed costs: what the month should cost (each active one due this month, at
+    // its expected amount or what it cost last time) against what is booked and
+    // what is confirmed paid. The balance books fixed costs as Resumen does.
+    type Rec = { active: number; due: number; expectedCents: number | null; lastCents: number | null; paidCents: number; settledCents: number };
+    const recs = recurring.results as Rec[];
+    const fixedExpected = recs.filter((r) => r.active && r.due).reduce((n, r) => n + Math.max(r.expectedCents ?? r.lastCents ?? 0, 0), 0);
+    const fixedSettled = recs.reduce((n, r) => n + r.settledCents, 0);
+    const fixedMissing = recs.filter((r) => r.active && r.due && !r.paidCents && !(r.expectedCents ?? r.lastCents)).length;
+    const totals = await monthTotals(db, month, tz(c.env));
     return c.json({
       month,
+      totals,
+      fixed: {
+        expectedCents: fixedExpected,
+        bookedCents: totals.expenses.fixed,
+        settledCents: fixedSettled,
+        pendingCents: recs.filter((r) => r.active && r.due).reduce((n, r) => n + Math.max((r.expectedCents ?? r.lastCents ?? 0) - r.settledCents, 0), 0),
+        withoutAmount: fixedMissing,
+      },
       recurring: recurring.results,
       entries: entries.results,
       // Names only, for the app builds that predate the catalogs.
@@ -951,7 +1064,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const off = tz(c.env);
     const db = c.env.DB;
     const saleMonth = `strftime('%Y-%m', s.created_at, '${off}')`;
-    const [platforms, counter, teacherPay, earned, expenses, fromAccounts, trendIn, trendSales, trendOut, owed, saved, groups, clients] = await db.batch([
+    const [platforms, counter, teacherPay, earned, expenses, fromAccounts, trendIn, trendSales, trendOut, owed, saved, groups, clients, trendInvoices] = await db.batch([
       db.prepare(
         `SELECT s.name, s.kind, COALESCE(SUM(e.amount_cents), 0) AS cents, SUM(e.visits) AS visits
          FROM income_entries e JOIN income_sources s ON s.id = e.source_id
@@ -1023,34 +1136,35 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
          LEFT JOIN teacher_classes k ON k.source_id = s.id AND k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ?1
          WHERE s.class_rate_cents IS NOT NULL GROUP BY s.id`,
       ).bind(month, localToday(c.env)),
+      db.prepare(`${INVOICE_SQL} AND substr(i.paid_on, 1, 7) BETWEEN ? AND ?`).bind(first, month),
     ]);
 
-    const sum = (rows: unknown[], key = "cents") => (rows as Record<string, number>[]).reduce((n, r) => n + (r[key] ?? 0), 0);
-    const platformRows = (platforms.results as { kind: string }[]).filter((r) => r.kind === "platform");
     const otherRows = (platforms.results as { kind: string }[]).filter((r) => r.kind === "other");
     const fixedRows = (expenses.results as { kind: string }[]).filter((r) => r.kind === "fixed");
     const variableRows = (expenses.results as { kind: string }[]).filter((r) => r.kind === "variable");
-    const income = { platforms: sum(platformRows), counter: sum(counter.results), other: sum(otherRows) };
-    const spend = { teachers: sum(teacherPay.results), fixed: sum(fixedRows), variable: sum(variableRows) };
-    const totalIn = income.platforms + income.counter + income.other;
-    const totalOut = spend.teachers + spend.fixed + spend.variable;
+    // The totals are the shared definition (monthTotals); the rows above only break them down.
+    const totals = await monthTotals(db, month, off);
+    const { counterSales: _sales, total: totalIn, ...income } = totals.income;
+    const { total: totalOut, ...spend } = totals.expenses;
+    const collected = invoiceIncomeByMonth((trendInvoices.results as InvoiceRow[]).map(shapeInvoice));
 
     const byMonth = (rows: unknown[]) => new Map((rows as { month: string }[]).map((r) => [r.month, r as unknown as Record<string, number>]));
     const ins = byMonth(trendIn.results), sales = byMonth(trendSales.results), outs = byMonth(trendOut.results);
     const trend = Array.from({ length: 12 }, (_, i) => {
       const m = shiftMonth(first, i);
       const a = ins.get(m), s = sales.get(m), o = outs.get(m);
-      const inc = (a?.platforms ?? 0) + (a?.other ?? 0) + (s?.sales ?? 0);
+      const invoices = collected.get(m) ?? 0;
+      const inc = (a?.platforms ?? 0) + (a?.other ?? 0) + (s?.sales ?? 0) + invoices;
       const out = (o?.teachers ?? 0) + (o?.fixed ?? 0) + (o?.variable ?? 0);
-      return { month: m, platforms: a?.platforms ?? 0, other: a?.other ?? 0, counter: s?.sales ?? 0, teachers: o?.teachers ?? 0, fixed: o?.fixed ?? 0, variable: o?.variable ?? 0, income: inc, expenses: out, result: inc - out };
+      return { month: m, platforms: a?.platforms ?? 0, other: a?.other ?? 0, counter: s?.sales ?? 0, invoices, teachers: o?.teachers ?? 0, fixed: o?.fixed ?? 0, variable: o?.variable ?? 0, income: inc, expenses: out, result: inc - out };
     });
 
     return c.json({
       month,
       income: { ...income, total: totalIn, platforms_detail: platforms.results.filter((r) => (r as { kind: string }).kind === "platform"), other_detail: otherRows, counter_detail: counter.results },
       expenses: { ...spend, total: totalOut, teachers_detail: teacherPay.results, fixed_detail: fixedRows, variable_detail: variableRows },
-      result: totalIn - totalOut,
-      margin: totalIn ? Math.round(((totalIn - totalOut) / totalIn) * 100) : null,
+      result: totals.result,
+      margin: totalIn ? Math.round((totals.result / totalIn) * 100) : null,
       earnedByTeacher: earned.results,
       // Classes partners taught for free, valued at the standard rate: money the studio did not spend.
       partnerSavings: saved.results,

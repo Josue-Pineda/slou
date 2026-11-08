@@ -10,6 +10,8 @@ struct FinanceSummary: Decodable {
     struct Line: Decodable, Hashable { let name: String?; let category: String?; let concept: String?; let cents: Int }
     struct Income: Decodable {
         let platforms: Int; let counter: Int; let other: Int; let total: Int
+        /// Invoices collected in the month that Ingresos does not have yet (servers before 2026-11 omit it).
+        let invoices: Int?
         let platforms_detail: [Line]; let other_detail: [Line]; let counter_detail: [Line]
     }
     struct Expenses: Decodable {
@@ -225,7 +227,7 @@ struct StatsView: View {
                         DonutCard(title: "De dónde vino el dinero", slices: incomeSlices(d), format: { Money.mxn(Int($0)) }, center: Compact.mxn(d.income.total), empty: "Sin ingresos registrados en el mes.")
                         DonutCard(title: "En qué se fue", slices: expenseSlices(d), format: { Money.mxn(Int($0)) }, center: Compact.mxn(d.expenses.total), empty: "Sin gastos registrados en el mes.")
                         NavigationLink { FinanceEntriesView(month: d.month) } label: {
-                            RowLabel(text: "Movimientos del mes (corregir o anular)", icon: "list.bullet.rectangle")
+                            RowLabel(text: "Balance, facturas, fijos y movimientos", icon: "list.bullet.rectangle")
                                 .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                         }
                         .buttonStyle(.plain)
@@ -285,6 +287,7 @@ struct StatsView: View {
     private func incomeSlices(_ d: FinanceSummary) -> [ChartSlice] {
         var s = (d.income.platforms_detail + d.income.other_detail).map { ChartSlice(label: $0.name ?? "Otro", value: Double($0.cents)) }
         if d.income.counter > 0 { s.append(ChartSlice(label: "Front Desk", value: Double(d.income.counter))) }
+        if let inv = d.income.invoices, inv > 0 { s.append(ChartSlice(label: "Facturas cobradas", value: Double(inv))) }
         return s.sorted { $0.value > $1.value }
     }
 
@@ -309,7 +312,8 @@ struct StatsView: View {
 // MARK: - Registrar gasto e ingreso (same endpoints as Finanzas on the web)
 
 struct ExpenseOptions: Decodable {
-    struct Recurring: Decodable, Identifiable { let id: String; let name: String; let active: Int; let due: Int?; let paidCents: Int; let lastCents: Int?; let expectedCents: Int?; let category: String? }
+    struct Recurring: Decodable, Identifiable { let id: String; let name: String; let active: Int; let due: Int?; let paidCents: Int; let settledCents: Int?; let paidOn: String?; let lastCents: Int?; let expectedCents: Int?; let category: String? }
+    struct Fixed: Decodable { let expectedCents: Int; let settledCents: Int; let pendingCents: Int }
     struct Entry: Decodable, Identifiable {
         let id: String; let kind: String; let category: String; let concept: String; let spentOn: String?; let amountCents: Int; let paidFrom: String; let voidedAt: String?
     }
@@ -319,14 +323,27 @@ struct ExpenseOptions: Decodable {
     let categories: [String]
     let accounts: [String]
     let defaultCategory: String?
+    let fixed: Fixed?
+    let totals: MonthTotals?
+}
+
+/// The month's totals as the server defines them (monthTotals): the same numbers in Resumen, Ingresos, Gastos and Inicio.
+struct MonthTotals: Decodable {
+    struct Income: Decodable { let platforms: Int; let other: Int; let counter: Int; let invoices: Int; let total: Int }
+    struct Expenses: Decodable { let teachers: Int; let fixed: Int; let variable: Int; let total: Int }
+    let income: Income
+    let expenses: Expenses
+    let result: Int
 }
 
 struct IncomeOptions: Decodable {
     struct Source: Decodable, Identifiable { let id: String; let name: String; let kind: String; let active: Int }
     struct Entry: Decodable, Identifiable { let id: String; let source: String; let period: String; let receivedOn: String?; let amountCents: Int; let visits: Int?; let note: String?; let voidedAt: String? }
+    struct Invoice: Decodable, Identifiable { let id: String; let platform: String; let period: String; let paidOn: String?; let totalCents: Int; let status: String }
     let month: String
     let sources: [Source]
     let entries: [Entry]
+    let invoices: [Invoice]?
 }
 
 /// "1,250.50" or "$1250" → cents.
@@ -543,6 +560,37 @@ struct FinanceEntriesView: View {
 
     var body: some View {
         List {
+            if let t = expenses?.totals {
+                Section("Balance del mes") {
+                    line("Ingresos", t.income.total, bold: true)
+                    if t.income.platforms + t.income.invoices > 0 { line("Plataformas y convenios", t.income.platforms + t.income.invoices) }
+                    if t.income.counter > 0 { line("Front Desk", t.income.counter) }
+                    if t.income.other > 0 { line("Otros ingresos", t.income.other) }
+                    line("Nómina de maestras", -t.expenses.teachers)
+                    line("Gastos fijos", -t.expenses.fixed)
+                    line("Gastos variables", -t.expenses.variable)
+                    line("Balance", t.result, bold: true)
+                }
+            }
+            if let invoices = income?.invoices, !invoices.isEmpty {
+                Section("Facturación") {
+                    ForEach(invoices) { i in
+                        entry(title: i.platform, detail: [i.paidOn.map { "cobrada \(PayDate.short($0))" } ?? "por cobrar", Self.invoiceStatus[i.status]].compactMap { $0 }.joined(separator: " · "), cents: i.totalCents)
+                    }
+                }
+            }
+            if let fixed = expenses?.fixed, let recurring = expenses?.recurring.filter({ $0.active == 1 && ($0.due ?? 1) == 1 }), !recurring.isEmpty {
+                Section {
+                    ForEach(recurring) { r in
+                        let paid = r.settledCents ?? r.paidCents
+                        entry(title: r.name, detail: [(r.expectedCents ?? r.lastCents).map { "esperado \(Money.mxn($0))" }, paid > 0 ? "pagado\(r.paidOn.map { " " + PayDate.short($0) } ?? "")" : "sin pagar"].compactMap { $0 }.joined(separator: " · "), cents: paid)
+                    }
+                } header: {
+                    Text("Gastos fijos")
+                } footer: {
+                    Text("Esperado \(Money.mxn(fixed.expectedCents)) · pagado \(Money.mxn(fixed.settledCents)) · por pagar \(Money.mxn(fixed.pendingCents))")
+                }
+            }
             Section("Ingresos") {
                 let rows = income?.entries.filter { $0.voidedAt == nil } ?? []
                 if income != nil && rows.isEmpty { Text("Sin ingresos este mes.").foregroundStyle(Color.muted) }
@@ -568,6 +616,17 @@ struct FinanceEntriesView: View {
         }
         .refreshable { await load() }
         .task { await load() }
+    }
+
+    static let invoiceStatus = ["linked": "en Ingresos", "same_day": "depósito ya registrado", "counted": "sumada al mes"]
+
+    private func line(_ label: String, _ cents: Int, bold: Bool = false) -> some View {
+        HStack {
+            Text(label).foregroundStyle(bold ? Color.ink : Color.muted)
+            Spacer()
+            Text(Money.mxn(cents)).monospacedDigit().foregroundStyle(cents < 0 && bold ? Color.danger : Color.ink)
+        }
+        .fontWeight(bold ? .semibold : .regular)
     }
 
     private func entry(title: String, detail: String, cents: Int) -> some View {

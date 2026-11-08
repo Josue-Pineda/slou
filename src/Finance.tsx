@@ -121,7 +121,7 @@ export default function Finance({ user, onLogout, section }: { user: User; onLog
 // ---------------------------------------------------------------- Resumen
 
 interface SummaryData {
-  income: { platforms: number; counter: number; other: number; total: number; platforms_detail: { name: string; cents: number; visits: number | null }[]; other_detail: { name: string; cents: number }[]; counter_detail: { category: string; cents: number; units: number }[] };
+  income: { platforms: number; counter: number; other: number; invoices: number; total: number; platforms_detail: { name: string; cents: number; visits: number | null }[]; other_detail: { name: string; cents: number }[]; counter_detail: { category: string; cents: number; units: number }[] };
   expenses: { teachers: number; fixed: number; variable: number; total: number; teachers_detail: { name: string; cents: number }[]; fixed_detail: { concept: string; cents: number }[]; variable_detail: { category: string; cents: number }[] };
   result: number;
   margin: number | null;
@@ -131,7 +131,7 @@ interface SummaryData {
   groups: { grp: string; classes: number; people: number; cents: number }[];
   clients: { id: string; name: string; rateCents: number; classes: number; people: number; teacherCents: number; receivedCents: number; expectedCents: number; marginCents: number }[];
   paidFrom: { account: string; cents: number }[];
-  trend: { month: string; platforms: number; counter: number; other: number; teachers: number; fixed: number; variable: number; income: number; expenses: number; result: number }[];
+  trend: { month: string; platforms: number; invoices: number; counter: number; other: number; teachers: number; fixed: number; variable: number; income: number; expenses: number; result: number }[];
 }
 
 const COUNTER_LABEL: Record<string, string> = { smoothie: "Smoothies", merch: "Tienda", other: "Otros" };
@@ -162,7 +162,7 @@ function Summary({ month }: { month: string }) {
           <strong>{money(d.result)}</strong>
           <span className="muted">{d.margin === null ? "Sin ingresos registrados" : `${d.margin}% de los ingresos`}</span>
         </div>
-        <div className="kpi"><span className="tag">Ingresos</span><strong>{money(d.income.total)}</strong><span className="muted">{pctOf(d.income.platforms, d.income.total)} de plataformas</span></div>
+        <div className="kpi"><span className="tag">Ingresos</span><strong>{money(d.income.total)}</strong><span className="muted">{pctOf(d.income.platforms + d.income.invoices, d.income.total)} de plataformas</span></div>
         <div className="kpi"><span className="tag">Gastos</span><strong>{money(d.expenses.total)}</strong><span className="muted">{pctOf(d.expenses.teachers, d.expenses.total)} en maestras</span></div>
         <div className="kpi"><span className="tag">Por pagar a maestras</span><strong>{money(Math.max(0, d.teachersOwedCents))}</strong><span className="muted">Clases dadas que aún no se pagan</span></div>
       </div>
@@ -180,6 +180,7 @@ function Summary({ month }: { month: string }) {
               {d.income.platforms_detail.map((r) => <Line key={r.name} label={r.name} cents={r.cents} note={r.visits ? plural(r.visits, "visita", "visitas") : undefined} />)}
               {d.income.counter_detail.map((r) => <Line key={r.category} label={`Front Desk · ${COUNTER_LABEL[r.category] ?? r.category}`} cents={r.cents} note={`${r.units} pzas`} />)}
               {d.income.other_detail.map((r) => <Line key={r.name} label={r.name} cents={r.cents} />)}
+              {d.income.invoices ? <Line label="Facturas cobradas sin ingreso registrado" cents={d.income.invoices} /> : null}
               <tr className="subtotal"><td>Total ingresos</td><td className="num">{money(d.income.total)}</td></tr>
 
               <tr className="group"><th colSpan={2}>Gastos</th></tr>
@@ -246,7 +247,7 @@ function Summary({ month }: { month: string }) {
       <div className="chart-grid two">
         <section className="panel chart-panel">
           <div className="chart-head"><h2>Ingresos por mes</h2><Legend series={IN_SERIES} /></div>
-          <BarChart ariaLabel="Ingresos por mes" data={pesosOf(trend, ["platforms", "counter", "other"])} series={IN_SERIES} format={pesosAxis} height={190} />
+          <BarChart ariaLabel="Ingresos por mes" data={pesosOf(trend.map((t) => ({ ...t, platforms: t.platforms + (t.invoices ?? 0) })), ["platforms", "counter", "other"])} series={IN_SERIES} format={pesosAxis} height={190} />
         </section>
         <section className="panel chart-panel">
           <div className="chart-head"><h2>Gastos por mes</h2><Legend series={OUT_SERIES} /></div>
@@ -682,10 +683,26 @@ function TiersForm({ tiers, onClose, onSaved }: { tiers: Tier[]; onClose: () => 
 interface Source { id: string; name: string; kind: "platform" | "other"; visitRateCents: number | null; classRateCents: number | null; expectedCents: number; classes: number | null; active: number }
 interface IncomeRow { id: string; sourceId: string; source: string; kind: string; period: string; receivedOn: string | null; amountCents: number; visits: number | null; note: string | null; voidedAt: string | null }
 
+// The month's totals, shared by Ingresos, Gastos, Resumen and Inicio (server: monthTotals).
+interface MonthTotals {
+  income: { platforms: number; other: number; counter: number; counterSales: number; invoices: number; total: number };
+  expenses: { teachers: number; fixed: number; variable: number; total: number };
+  result: number;
+}
+type InvoiceStatus = "open" | "linked" | "same_day" | "counted";
+interface MonthInvoice { id: string; issuedOn: string; period: string; customer: string; platform: string; concept: string | null; uuid: string | null; paidOn: string | null; subtotalCents: number; withheldCents: number; totalCents: number; status: InvoiceStatus }
+interface Billing { platform: string; issuedCents: number; issued: number; collectedCents: number; collected: number; openCents: number; open: number; lastPaidOn: string | null }
+interface IncomeData { sources: Source[]; entries: IncomeRow[]; previous: { sourceId: string; amountCents: number }[]; invoices: MonthInvoice[]; billing: Billing[]; counter: { day: string; sales: number; cents: number }[]; totals: MonthTotals }
+const INVOICE_STATUS: Record<InvoiceStatus, { label: string; cls: string; title: string }> = {
+  open: { label: "Por cobrar", cls: "chip state-open", title: "Aún no se cobra; no suma al mes" },
+  linked: { label: "En Ingresos", cls: "chip state-ok", title: "Ligada a un ingreso registrado: se cuenta una sola vez" },
+  same_day: { label: "Depósito ya registrado", cls: "chip state-ok", title: "Hay un ingreso de la misma plataforma recibido ese día: se cuenta ese, no la factura" },
+  counted: { label: "Sumada al mes", cls: "chip state-added", title: "Cobrada sin ingreso registrado: el total de la factura se suma a los ingresos del mes en que se cobró" },
+};
+
 function Income({ month }: { month: string }) {
   const voidRow = useVoid();
-  const { data, error, reload } = useLoad<{ sources: Source[]; entries: IncomeRow[]; previous: { sourceId: string; amountCents: number }[] }>(`/admin/finance/income?month=${month}`);
-  const s = useLoad<SummaryData>(`/admin/finance/summary?month=${month}`);
+  const { data, error, reload } = useLoad<IncomeData>(`/admin/finance/income?month=${month}`);
   const [modal, setModal] = useState<null | { kind: "entry"; source?: Source } | { kind: "source" }>(null);
   const bySource = useMemo(() => {
     const m = new Map<string, { cents: number; visits: number }>();
@@ -697,9 +714,13 @@ function Income({ month }: { month: string }) {
   }, [data]);
   if (error) return <p className="error">{error}</p>;
   if (!data) return <Loading />;
+  const t = data.totals.income;
   const prev = new Map(data.previous.map((p) => [p.sourceId, p.amountCents]));
   const sources = data.sources.filter((x) => x.active);
-  const platformTotal = sources.filter((x) => x.kind === "platform").reduce((n, x) => n + (bySource.get(x.id)?.cents ?? 0), 0);
+  const short = { month: "long" } as const;
+  const billed = data.billing.reduce((n, b) => n + b.issuedCents, 0);
+  const collected = data.billing.reduce((n, b) => n + b.collectedCents, 0);
+  const open = data.billing.reduce((n, b) => n + b.openCents, 0);
 
   return (
     <>
@@ -708,10 +729,63 @@ function Income({ month }: { month: string }) {
         <button className="ghost small" onClick={() => setModal({ kind: "source" })}>Agregar plataforma u origen</button>
       </div>
       <div className="kpis">
-        <div className="kpi feature"><span className="tag">Plataformas</span><strong>{money(platformTotal)}</strong><span className="muted">{monthName(month)}</span></div>
-        <div className="kpi"><span className="tag">Front Desk</span><strong>{s.data ? money(s.data.income.counter) : "…"}</strong><span className="muted">Se suma solo desde Nueva venta</span></div>
-        <div className="kpi"><span className="tag">Otros ingresos</span><strong>{s.data ? money(s.data.income.other) : "…"}</strong><span className="muted">Clases privadas y demás</span></div>
+        <div className="kpi feature"><span className="tag">Ingresos del mes</span><strong>{money(t.total)}</strong><span className="muted">Lo que cuenta el balance</span></div>
+        <div className="kpi"><span className="tag">Plataformas y convenios</span><strong>{money(t.platforms + t.invoices)}</strong>
+          <span className="muted">{t.invoices ? `incluye ${money(t.invoices)} de facturas cobradas sin registrar` : "Registrado en Ingresos"}</span></div>
+        <div className="kpi"><span className="tag">Front Desk</span><strong>{money(t.counter)}</strong><span className="muted">{plural(t.counterSales, "venta", "ventas")} · se suma solo</span></div>
+        <div className="kpi"><span className="tag">Otros ingresos</span><strong>{money(t.other)}</strong><span className="muted">Clases privadas y demás</span></div>
       </div>
+
+      <section className="panel">
+        <div className="panel-head-row">
+          <h2>Facturación de {monthName(month, short)}</h2>
+          <a className="link small" href={`/admin/finanzas/facturas?mes=${month}`}>Ir a Facturas</a>
+        </div>
+        {data.invoices.length === 0 ? <p className="muted">Sin facturas de este mes ni por cobrar.</p> : (
+          <>
+            <div className="mini-stats">
+              <div><span className="tag">Facturado del mes</span><strong>{money(billed)}</strong></div>
+              <div><span className="tag">Cobrado en el mes</span><strong>{money(collected)}</strong></div>
+              <div><span className="tag">Por cobrar</span><strong className={open ? "warn-text" : ""}>{money(open)}</strong></div>
+            </div>
+            <div className="table-wrap">
+              <table className="data compact">
+                <thead><tr><th>Plataforma</th><th className="num">Facturado</th><th className="num">Cobrado</th><th className="num">Por cobrar</th></tr></thead>
+                <tbody>
+                  {data.billing.map((b) => (
+                    <tr key={b.platform}>
+                      <td>{b.platform}</td>
+                      <td className="num">{b.issued ? money(b.issuedCents) : "—"}{b.issued ? <span className="muted block">{plural(b.issued, "factura", "facturas")}</span> : null}</td>
+                      <td className="num">{b.collected ? money(b.collectedCents) : "—"}{b.lastPaidOn ? <span className="muted block">pagó el {dayLabel(b.lastPaidOn)}</span> : null}</td>
+                      <td className="num">{b.open ? money(b.openCents) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="table-wrap">
+              <table className="data compact invoice-list">
+                <thead><tr><th>Factura</th><th>Del mes</th><th className="num">Total</th><th>Pago</th><th>Cuenta</th></tr></thead>
+                <tbody>
+                  {data.invoices.map((r) => {
+                    const st = INVOICE_STATUS[r.status];
+                    return (
+                      <tr key={r.id}>
+                        <td>{r.platform}<span className="muted block">{r.concept ?? r.customer} · emitida {dayLabel(r.issuedOn)}</span></td>
+                        <td>{Cap(monthName(r.period, { month: "short", year: "numeric" })).replace(" ", "\u00a0")}</td>
+                        <td className="num">{money(r.totalCents)}{r.withheldCents ? <span className="muted block">subtotal {money(r.subtotalCents)}</span> : null}</td>
+                        <td>{r.paidOn ? dayLabel(r.paidOn) : "—"}</td>
+                        <td><span className={st.cls} title={st.title}>{st.label}</span></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="muted hint">Total = lo que deposita la plataforma (con IVA y menos retenciones). Una factura cobrada cuenta en el mes de su fecha de pago y una sola vez: si está ligada a un ingreso, o hay un depósito de esa plataforma ese mismo día, se cuenta el ingreso.</p>
+          </>
+        )}
+      </section>
 
       <div className="source-grid">
         {sources.map((x) => {
@@ -734,7 +808,22 @@ function Income({ month }: { month: string }) {
       </div>
 
       <section className="panel">
-        <h2>Movimientos de {monthName(month, { month: "long" })}</h2>
+        <div className="panel-head-row">
+          <h2>Front Desk · {monthName(month, short)}</h2>
+          <strong className="num">{money(t.counter)}</strong>
+        </div>
+        {data.counter.length === 0 ? <p className="muted">Sin ventas en el mes. Se registran en Nueva venta y se suman solas.</p> : (
+          <div className="table-wrap">
+            <table className="data compact">
+              <thead><tr><th>Día</th><th className="num">Ventas</th><th className="num">Monto</th></tr></thead>
+              <tbody>{data.counter.map((d) => <tr key={d.day}><td>{dayLabel(d.day)}</td><td className="num">{d.sales}</td><td className="num">{money(d.cents)}</td></tr>)}</tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel">
+        <h2>Ingresos registrados en {monthName(month, short)}</h2>
         {data.entries.length === 0 ? <p className="muted">Toca una plataforma para registrar lo que pagó este mes.</p> : (
           <div className="table-wrap">
             <table className="data compact">
@@ -753,7 +842,7 @@ function Income({ month }: { month: string }) {
         )}
       </section>
 
-      {modal?.kind === "entry" ? <IncomeForm month={month} sources={sources} initial={modal.source} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); s.reload(); }} /> : null}
+      {modal?.kind === "entry" ? <IncomeForm month={month} sources={sources} initial={modal.source} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
       {modal?.kind === "source" ? <SourceForm onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
     </>
   );
@@ -813,10 +902,10 @@ function SourceForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
 
 // ---------------------------------------------------------------- Gastos
 
-interface Recurring { id: string; name: string; expectedCents: number | null; active: number; autoFrom: string | null; everyMonths: number; cycleFrom: string | null; due: number; dueDay: number | null; categoryId: string | null; category: string; unconfirmedId: string | null; paidOn: string | null; paidCents: number; lastCents: number | null }
+interface Recurring { id: string; name: string; expectedCents: number | null; active: number; autoFrom: string | null; everyMonths: number; cycleFrom: string | null; due: number; dueDay: number | null; categoryId: string | null; category: string; unconfirmedId: string | null; paidOn: string | null; paidCents: number; settledCents: number; lastCents: number | null }
 interface ExpenseRow { id: string; kind: "fixed" | "variable"; recurringId: string | null; category: string; categoryId: string | null; concept: string; period: string; spentOn: string | null; amountCents: number; paidFrom: string; accountId: string | null; note: string | null; vatCents: number | null; voidedAt: string | null }
 interface CatalogItem { id: string; name: string }
-interface ExpensesData { defaultCategory: string; recurring: Recurring[]; entries: ExpenseRow[]; catalog: { categories: CatalogItem[]; accounts: CatalogItem[] } }
+interface ExpensesData { totals: MonthTotals; fixed: { expectedCents: number; bookedCents: number; settledCents: number; pendingCents: number; withoutAmount: number }; defaultCategory: string; recurring: Recurring[]; entries: ExpenseRow[]; catalog: { categories: CatalogItem[]; accounts: CatalogItem[] } }
 
 function Expenses({ month }: { month: string }) {
   const voidRow = useVoid();
@@ -832,18 +921,19 @@ function Expenses({ month }: { month: string }) {
   const fixedCategory = data.defaultCategory;
   const filtered = !!(filter.categoryId || filter.accountId);
   const recurring = data.recurring.filter((r) => r.active);
-  // Totals come from the checklist (never filtered), the movements below may be.
-  const fixedTotal = data.recurring.reduce((n, r) => n + r.paidCents, 0);
   const live = data.entries.filter((e) => !e.voidedAt);
   const variable = live.filter((e) => e.kind === "variable");
-  const variableTotal = variable.reduce((n, e) => n + e.amountCents, 0);
+  // Totals come from the server (never filtered); the movements below may be.
+  const { totals: tt, fixed } = data;
   // Automatic only from its start month; before that it behaves like a manual one.
   const isAuto = (r: Recurring) => !!r.autoFrom && r.autoFrom <= month;
-  const pending = recurring.filter((r) => (!r.paidCents && !isAuto(r) && r.due) || (r.unconfirmedId && r.dueDay));
+  const pending = recurring.filter((r) => r.due && r.settledCents === 0);
   const markPaid = (id: string) => act(() => api(`/admin/finance/expenses/${id}/paid`, { method: "POST", body: {} }), "Marcado como pagado", reload);
   const byCategory = [...variable.reduce((m, e) => m.set(e.category, (m.get(e.category) ?? 0) + e.amountCents), new Map<string, number>())]
     .map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
   const shownTotal = live.reduce((n, e) => n + e.amountCents, 0);
+  const short = { month: "long" } as const;
+  const paidShare = fixed.expectedCents ? Math.min(100, Math.round((fixed.settledCents / fixed.expectedCents) * 100)) : 0;
 
   return (
     <>
@@ -851,36 +941,69 @@ function Expenses({ month }: { month: string }) {
         <button className="primary" onClick={() => setModal({ kind: "expense" })}>Registrar gasto</button>
       </div>
       {!filtered ? (
-        <div className="kpis">
-          <div className="kpi"><span className="tag">Gastos fijos</span><strong>{money(fixedTotal)}</strong><span className="muted">{pending.length ? `${pending.length} por pagar` : "Todos pagados"}</span></div>
-          <div className="kpi"><span className="tag">Gastos de una vez</span><strong>{money(variableTotal)}</strong><span className="muted">{variable.length} {variable.length === 1 ? "compra" : "compras"}</span></div>
-          <div className="kpi feature"><span className="tag">Total del mes</span><strong>{money(fixedTotal + variableTotal)}</strong><span className="muted">Sin sueldos de maestras</span></div>
-        </div>
+        <>
+          <div className="kpis">
+            <div className={tt.result >= 0 ? "kpi feature" : "kpi feature negative"}><span className="tag">Balance del mes</span><strong>{money(tt.result)}</strong><span className="muted">Ingresos menos gastos y nómina</span></div>
+            <div className="kpi"><span className="tag">Gastos fijos</span><strong>{money(tt.expenses.fixed)}</strong><span className="muted">{pending.length ? `${pending.length} por pagar` : "Todos pagados"}</span></div>
+            <div className="kpi"><span className="tag">Gastos variables</span><strong>{money(tt.expenses.variable)}</strong><span className="muted">{plural(variable.length, "compra", "compras")}</span></div>
+            <div className="kpi"><span className="tag">Nómina pagada</span><strong>{money(tt.expenses.teachers)}</strong><span className="muted">Pagos a maestras del mes</span></div>
+          </div>
+
+          <section className="panel statement">
+            <h2>Balance de {monthName(month)}</h2>
+            <div className="statement-scroll" role="region" aria-label="Balance del mes" tabIndex={0}><table className="data statement-table">
+              <tbody>
+                <Line label="Ingresos" cents={tt.income.total} strong />
+                {tt.income.platforms + tt.income.invoices ? <Line label="Plataformas y convenios" cents={tt.income.platforms + tt.income.invoices} indent /> : null}
+                {tt.income.counter ? <Line label="Front Desk" cents={tt.income.counter} indent /> : null}
+                {tt.income.other ? <Line label="Otros ingresos" cents={tt.income.other} indent /> : null}
+                <Line label="Nómina de maestras" cents={-tt.expenses.teachers} strong />
+                <Line label="Gastos fijos" cents={-tt.expenses.fixed} strong />
+                <Line label="Gastos variables" cents={-tt.expenses.variable} strong />
+                <tr className={tt.result >= 0 ? "bottom-line" : "bottom-line negative"}><td>Balance</td><td className="num">{money(tt.result)}</td></tr>
+              </tbody>
+            </table></div>
+            <p className="muted hint">Igual que el Resumen: nómina = lo pagado a maestras en el mes; los fijos automáticos cuentan desde que se registran. Detalle de ingresos en <a href={`/admin/finanzas/ingresos?mes=${month}`}>Ingresos</a>.</p>
+          </section>
+        </>
       ) : null}
 
       <section className="panel">
-        <h2>Gastos fijos de {monthName(month, { month: "long" })}</h2>
+        <h2>Gastos fijos de {monthName(month, short)}</h2>
+        {!filtered && recurring.length ? (
+          <>
+            <div className="mini-stats">
+              <div><span className="tag">Esperado</span><strong>{money(fixed.expectedCents)}</strong></div>
+              <div><span className="tag">Pagado</span><strong>{money(fixed.settledCents)}</strong></div>
+              <div><span className="tag">Por pagar</span><strong className={fixed.pendingCents ? "warn-text" : ""}>{money(fixed.pendingCents)}</strong></div>
+            </div>
+            <div className="meter" role="progressbar" aria-label="Gastos fijos pagados" aria-valuenow={paidShare} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${paidShare}%` }} /></div>
+            {fixed.withoutAmount ? <p className="muted hint">{plural(fixed.withoutAmount, "gasto fijo sin monto de referencia", "gastos fijos sin monto de referencia")}: no suma al esperado hasta registrar su primer pago.</p> : null}
+          </>
+        ) : null}
         {recurring.length === 0 ? <p className="muted">Sin gastos fijos. Regístralos con "Registrar gasto" → Fijo.</p> : (
           <ul className="checklist">
             {recurring.map((r) => {
               const hint = r.expectedCents ?? r.lastCents;
+              const paid = r.settledCents > 0;
               return (
-                <li key={r.id} className={r.paidCents ? "is-paid" : ""}>
-                  <span className="check" aria-hidden>{r.paidCents ? <Check /> : null}</span>
+                <li key={r.id} className={paid ? "is-paid" : ""}>
+                  <span className="check" aria-hidden>{paid ? <Check /> : null}</span>
                   <span className="grow">
-                    <strong>{r.name}</strong>{isAuto(r) ? <span className="chip auto">Automático</span> : r.autoFrom ? <span className="chip auto">Automático desde {monthName(r.autoFrom, { month: "long" })}</span> : null}
+                    <strong>{r.name}</strong>{isAuto(r) ? <span className="chip auto">Automático</span> : r.autoFrom ? <span className="chip auto">Automático desde {monthName(r.autoFrom, short)}</span> : null}
                     <span className="muted block">
-                      {isAuto(r)
-                        ? r.unconfirmedId && r.dueDay ? `${money(r.paidCents)} · vence el día ${r.dueDay}`
-                        : r.paidCents ? `${money(r.paidCents)} · ${r.paidOn ? `pagado el ${dayLabel(r.paidOn)}` : "se registra solo cada mes"}` : `${money(r.expectedCents ?? 0)} · anulado este mes`
-                        : r.paidCents ? `Pagado ${money(r.paidCents)}${r.everyMonths > 1 ? ` · cubre ${r.everyMonths} meses` : ""}`
-                        : !r.due ? `${EVERY[r.everyMonths] ?? `Cada ${r.everyMonths} meses`} · toca en ${monthName(nextDue(month, r), { month: "long" })}`
-                        : hint ? `Normalmente ${money(hint)}` : "Sin monto de referencia"}
+                      {!r.due && !r.paidCents ? `${EVERY[r.everyMonths] ?? `Cada ${r.everyMonths} meses`} · toca en ${monthName(nextDue(month, r), short)}`
+                        : [
+                          hint ? `Esperado ${money(hint)}` : "Sin monto de referencia",
+                          paid ? `pagado ${money(r.settledCents)}${r.paidOn ? ` el ${dayLabel(r.paidOn)}` : ""}` : r.unconfirmedId ? `registrado ${money(r.paidCents)}, falta confirmar el pago` : r.paidCents ? "" : isAuto(r) ? "anulado este mes" : "sin pagar",
+                          r.dueDay && !paid ? `vence el día ${r.dueDay}` : "",
+                          r.everyMonths > 1 && paid ? `cubre ${r.everyMonths} meses` : "",
+                        ].filter(Boolean).join(" · ")}
                       {r.category !== fixedCategory ? ` · ${r.category}` : ""}
                     </span>
                   </span>
                   <button className="link small" onClick={() => setModal({ kind: "adjust", item: r })}>Ajustar</button>
-                  {r.unconfirmedId && r.dueDay ? <button className="small primary" onClick={() => markPaid(r.unconfirmedId!)}>Ya se pagó</button> : null}
+                  {r.unconfirmedId ? <button className="small primary" onClick={() => markPaid(r.unconfirmedId!)}>Ya se pagó</button> : null}
                   {!isAuto(r) ? <button className={r.paidCents || !r.due ? "small ghost" : "small primary"} onClick={() => setModal({ kind: "expense", item: r })}>{r.paidCents ? "Agregar otro" : "Registrar pago"}</button> : null}
                 </li>
               );
@@ -891,13 +1014,13 @@ function Expenses({ month }: { month: string }) {
 
       {byCategory.length && !filtered ? (
         <section className="panel chart-panel">
-          <h2>De una vez, por categoría</h2>
+          <h2>Gastos variables por categoría</h2>
           <HBars rows={byCategory} valueLabel={money} />
         </section>
       ) : null}
 
       <section className="panel">
-        <h2>Movimientos de {monthName(month, { month: "long" })}</h2>
+        <h2>Movimientos de {monthName(month, short)}</h2>
         <div className="filters row expense-filters">
           <select aria-label="Categoría" className="narrow" value={filter.categoryId} onChange={(e) => setFilter({ ...filter, categoryId: e.target.value })}>
             <option value="">Todas las categorías</option>
@@ -912,12 +1035,12 @@ function Expenses({ month }: { month: string }) {
         {data.entries.length === 0 ? <p className="muted">{filtered ? "Ningún gasto con estos filtros este mes." : "Sin gastos registrados."}</p> : (
           <div className="table-wrap">
             <table className="data compact">
-              <thead><tr><th>Día</th><th>Concepto</th><th>Categoría</th><th className="num">Monto</th><th className="num" title="IVA de la factura del gasto, se acredita en Facturas">IVA factura</th><th>Salió de</th><th /></tr></thead>
+              <thead><tr><th>Día</th><th>Concepto</th><th>Tipo</th><th className="num">Monto</th><th className="num" title="IVA de la factura del gasto, se acredita en Facturas">IVA factura</th><th>Salió de</th><th /></tr></thead>
               <tbody>
                 {data.entries.map((r) => (
                   <tr key={r.id} className={r.voidedAt ? "voided" : ""}>
-                    <td>{dayLabel(r.spentOn)}</td><td>{r.concept}{r.note ? <span className="muted block">{r.note}</span> : null}</td>
-                    <td>{r.category}{r.kind === "fixed" && r.category !== fixedCategory ? <span className="muted block">Fijo</span> : null}</td><td className="num">{money(r.amountCents)}</td>
+                    <td>{r.spentOn ? dayLabel(r.spentOn) : r.kind === "fixed" ? "Sin confirmar" : "—"}</td><td>{r.concept}{r.note ? <span className="muted block">{r.note}</span> : null}</td>
+                    <td>{r.kind === "fixed" ? "Fijo" : "Variable"}<span className="muted block">{r.category}</span></td><td className="num">{money(r.amountCents)}</td>
                     <td className="num">{r.voidedAt ? (r.vatCents != null ? money(r.vatCents) : "—") : <button className="link" onClick={() => setVatFor(r)}>{r.vatCents != null ? money(r.vatCents) : "+ factura"}</button>}</td>
                     <td>{r.paidFrom}</td>
                     <td>{r.voidedAt ? <span className="muted">Anulado</span> : <button className="link" onClick={() => voidRow(`/admin/finance/expenses/${r.id}`, "Gasto anulado", reload)}>Anular</button>}</td>

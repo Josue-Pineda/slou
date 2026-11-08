@@ -3,7 +3,7 @@ import type { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { isDate, localToday, tz } from "./util";
-import { autoExpenses, dueIn, OWED_SQL, settledIn, unconfirmedIn, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
+import { autoExpenses, dueIn, monthTotals, OWED_SQL, settledIn, unconfirmedIn, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
 import { STUDIO_BEDS } from "./rules";
 import { now } from "./db";
 import { followUps } from "./messages";
@@ -166,12 +166,6 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
     ];
     const admin = isAdmin
       ? [
-          db.prepare(
-            `SELECT (SELECT COALESCE(SUM(amount_cents), 0) FROM income_entries WHERE voided_at IS NULL AND period = ?1)
-                  + (SELECT COALESCE(SUM(total_cents), 0) FROM sales WHERE voided_at IS NULL AND strftime('%Y-%m', created_at, '${off}') = ?1) AS income,
-                    (SELECT COALESCE(SUM(amount_cents), 0) FROM teacher_payments WHERE voided_at IS NULL AND substr(paid_on, 1, 7) = ?1)
-                  + (SELECT COALESCE(SUM(amount_cents), 0) FROM expenses WHERE voided_at IS NULL AND period = ?1) AS expenses`,
-          ).bind(month),
           db.prepare(`SELECT name, owed FROM (SELECT t.name, ${OWED_SQL} AS owed FROM teachers t WHERE t.active = 1) WHERE owed > 0 ORDER BY owed DESC`),
           db.prepare(
             `SELECT r.name, (SELECT amount_cents FROM expenses e WHERE e.recurring_id = r.id AND e.voided_at IS NULL ORDER BY e.period DESC LIMIT 1) AS lastCents
@@ -210,8 +204,8 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
 
     let finance: { month: string; income: number; expenses: number; result: number; owed: number; fixedPending: { name: string; lastCents: number | null }[] } | null = null;
     if (isAdmin) {
-      const [money, owed, fixed, deadlines, missing] = res.slice(base.length).map((r) => r.results) as [
-        { income: number; expenses: number }[], { name: string; owed: number }[], { name: string; lastCents: number | null }[],
+      const [owed, fixed, deadlines, missing] = res.slice(base.length).map((r) => r.results) as [
+        { name: string; owed: number }[], { name: string; lastCents: number | null }[],
         { name: string; dueDay: number; unconfirmedId: string | null; cents: number | null }[], { name: string }[],
       ];
       const day = Number(today.slice(8));
@@ -230,7 +224,9 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       if (missing.length && day >= 5) alerts.push({ tone: "warn", text: `Sin registrar lo que pagó en el mes pasado: ${missing.map((m) => m.name).join(", ")}`, href: `/admin/finanzas/ingresos?mes=${prev}`, action: "Registrar" });
       const mxn = (cents: number) => (cents / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
       if (owed.length) alerts.push({ tone: "info", text: `Por pagar a maestras: ${list(owed.map((o) => `${o.name} ${mxn(o.owed)}`), 3)}`, href: "/admin/pagos", action: "Pagar" });
-      finance = { month, income: money[0].income, expenses: money[0].expenses, result: money[0].income - money[0].expenses, owed: owed.reduce((n, o) => n + o.owed, 0), fixedPending: fixed };
+      // The same totals as Finanzas (Resumen, Ingresos, Gastos), never a second formula.
+      const t = await monthTotals(c.env.DB, month, off);
+      finance = { month, income: t.income.total, expenses: t.expenses.total, result: t.result, owed: owed.reduce((n, o) => n + o.owed, 0), fixedPending: fixed };
     }
     const insights = isAdmin ? await homeInsights(c.env.DB, today, off, finance!) : null;
     // Packages clients bought online today, and OXXO / SPEI payments still on their way.

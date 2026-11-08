@@ -62,4 +62,10 @@ await call("POST", "/staff/sales", { saleId: crypto.randomUUID(), paymentMethod:
 const pack = (await call("POST", "/staff/catalog", { name: `Paquete anual ilimitado con clases privadas y Koltin ${run}`.slice(0, 60), category: "other", priceCents: 9999999, package: { credits: null, days: 365 } })).product;
 await call("PATCH", `/staff/catalog/${pack.id}`, { sellOnline: true, siteSection: "club", description: "Clases ilimitadas todo el año, con prioridad en la lista de espera y dos clases privadas al mes." });
 
+// Ingresos → Facturación: a big invoice collected with no income (adds to the month), a
+// long customer and concept still open, and a Front Desk day (the sale above).
+const bigInv = await call("POST", "/admin/invoices", { issuedOn: today, period: month, customer: `Aplicaciones Gerontológicas y Bienestar Integral ${run}`, rfc: "AGE180417PU1", kind: "moral", subtotalCents: 99999999, sourceId: "src-koltin", concept: `Clases de pilates reformer para residentes del mes completo ${run}` });
+await call("PATCH", `/admin/invoices/${bigInv.id}`, { paidOn: today });
+await call("POST", "/admin/invoices", { issuedOn: today, period: month, customer: `Plataforma de bienestar corporativo con nombre larguísimo ${run}`, rfc: "FIT150101AB1", kind: "moral", retainsVat: true, subtotalCents: 87654321 });
+
 console.log(`ui-seed ${run}: listo (${today}). Paquete en línea: /staff/productos/${pack.id}. Ahora corre uiAudit() en el navegador.`);

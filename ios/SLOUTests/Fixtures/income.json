@@ -1,5 +1,5 @@
 {
-  "month": "2026-10",
+  "month": "2026-11",
   "sources": [
     {
       "id": "src-fitpass",
@@ -8,6 +8,7 @@
       "visitRateCents": 8000,
       "classRateCents": null,
       "active": 1,
+      "expectedCents": 0,
       "classes": null
     },
     {
@@ -17,6 +18,7 @@
       "visitRateCents": null,
       "classRateCents": null,
       "active": 1,
+      "expectedCents": 0,
       "classes": null
     },
     {
@@ -26,6 +28,7 @@
       "visitRateCents": null,
       "classRateCents": 150000,
       "active": 1,
+      "expectedCents": 150000,
       "classes": 1
     },
     {
@@ -35,6 +38,7 @@
       "visitRateCents": null,
       "classRateCents": null,
       "active": 1,
+      "expectedCents": 0,
       "classes": null
     },
     {
@@ -44,6 +48,7 @@
       "visitRateCents": null,
       "classRateCents": null,
       "active": 1,
+      "expectedCents": 0,
       "classes": null
     },
     {
@@ -53,22 +58,246 @@
       "visitRateCents": null,
       "classRateCents": null,
       "active": 1,
+      "expectedCents": 0,
       "classes": null
     }
   ],
   "entries": [
     {
-      "id": "261a0acf-f18d-45ea-87b5-fb7026e939bb",
+      "id": "f740a765-865d-469b-86c4-acd8191fad4b",
       "sourceId": "src-koltin",
       "source": "Koltin",
       "kind": "platform",
-      "period": "2026-10",
-      "receivedOn": "2026-11-03",
+      "period": "2026-11",
+      "receivedOn": "2026-12-03",
       "amountCents": 2926125,
       "visits": null,
       "note": "Factura SLOU-Prueba",
       "voidedAt": null
+    },
+    {
+      "id": "5220be86-41d9-40a2-8082-87d0ae838323",
+      "sourceId": "src-totalpass",
+      "source": "TotalPass",
+      "kind": "platform",
+      "period": "2026-11",
+      "receivedOn": "2026-11-08",
+      "amountCents": 920701,
+      "visits": null,
+      "note": "Factura",
+      "voidedAt": "2026-11-08T21:39:10.778Z"
     }
   ],
-  "previous": []
+  "previous": [],
+  "invoices": [
+    {
+      "id": "f1e91329-0137-4c98-a383-0089d5807d54",
+      "issuedOn": "2026-11-08",
+      "period": "2026-11",
+      "customer": "Plataforma mw8cuac3",
+      "sourceId": "src-fitpass",
+      "platform": "Fitpass",
+      "concept": null,
+      "uuid": "ABC-123",
+      "paidOn": "2026-11-08",
+      "subtotalCents": 1000000,
+      "vatCents": 160000,
+      "withheldCents": 119167,
+      "totalCents": 1040833,
+      "status": "counted"
+    },
+    {
+      "id": "54408ea3-00a6-4020-bc86-441df8491f83",
+      "issuedOn": "2026-11-08",
+      "period": "2026-11",
+      "customer": "TOTAL PASS",
+      "sourceId": null,
+      "platform": "TOTAL PASS",
+      "concept": null,
+      "uuid": null,
+      "paidOn": null,
+      "subtotalCents": 1273578,
+      "vatCents": 203772,
+      "withheldCents": 15920,
+      "totalCents": 1461430,
+      "status": "open"
+    },
+    {
+      "id": "ed76284d-76f5-4cfc-a3a1-8349e4ed5170",
+      "issuedOn": "2026-11-08",
+      "period": "2026-11",
+      "customer": "FITPASS",
+      "sourceId": null,
+      "platform": "FITPASS",
+      "concept": null,
+      "uuid": null,
+      "paidOn": null,
+      "subtotalCents": 1637069,
+      "vatCents": 261931,
+      "withheldCents": 195084,
+      "totalCents": 1703916,
+      "status": "open"
+    },
+    {
+      "id": "f0c109f1-eee3-4b54-8fa3-3f24fe13968c",
+      "issuedOn": "2026-11-08",
+      "period": "2026-11",
+      "customer": "CLIENTE MW8CUAC3",
+      "sourceId": null,
+      "platform": "CLIENTE MW8CUAC3",
+      "concept": null,
+      "uuid": null,
+      "paidOn": null,
+      "subtotalCents": 100000,
+      "vatCents": 16000,
+      "withheldCents": 11917,
+      "totalCents": 104083,
+      "status": "open"
+    },
+    {
+      "id": "37149a39-57e6-4b7c-9faa-0fa6ccbefef8",
+      "issuedOn": "2026-11-08",
+      "period": "2026-11",
+      "customer": "Aplicaciones Gerontológicas y Bienestar Integral usva",
+      "sourceId": "src-koltin",
+      "platform": "Koltin",
+      "concept": "Clases de pilates reformer para residentes del mes completo usva",
+      "uuid": null,
+      "paidOn": "2026-11-08",
+      "subtotalCents": 99999999,
+      "vatCents": 16000000,
+      "withheldCents": 1250000,
+      "totalCents": 114749999,
+      "status": "counted"
+    },
+    {
+      "id": "89195f9b-de7e-4dcd-ab15-853214f06065",
+      "issuedOn": "2026-11-08",
+      "period": "2026-11",
+      "customer": "Plataforma de bienestar corporativo con nombre larguísimo usva",
+      "sourceId": null,
+      "platform": "Plataforma de bienestar corporativo con nombre larguísimo usva",
+      "concept": null,
+      "uuid": null,
+      "paidOn": null,
+      "subtotalCents": 87654321,
+      "vatCents": 14024691,
+      "withheldCents": 10445502,
+      "totalCents": 91233510,
+      "status": "open"
+    },
+    {
+      "id": "64faf623-e000-44a8-94ee-f48bf249eb90",
+      "issuedOn": "2026-11-08",
+      "period": "2026-11",
+      "customer": "APLICACIONES GERONTOLOGICAS",
+      "sourceId": "src-koltin",
+      "platform": "Koltin",
+      "concept": "SLOU-Prueba",
+      "uuid": "KOL-UUID-1",
+      "paidOn": "2026-12-03",
+      "subtotalCents": 2550000,
+      "vatCents": 408000,
+      "withheldCents": 31875,
+      "totalCents": 2926125,
+      "status": "linked"
+    }
+  ],
+  "billing": [
+    {
+      "platform": "Koltin",
+      "sourceId": "src-koltin",
+      "issuedCents": 117676124,
+      "issued": 2,
+      "collectedCents": 114749999,
+      "collected": 1,
+      "openCents": 0,
+      "open": 0,
+      "lastPaidOn": "2026-11-08"
+    },
+    {
+      "platform": "Plataforma de bienestar corporativo con nombre larguísimo usva",
+      "sourceId": null,
+      "issuedCents": 91233510,
+      "issued": 1,
+      "collectedCents": 0,
+      "collected": 0,
+      "openCents": 91233510,
+      "open": 1,
+      "lastPaidOn": null
+    },
+    {
+      "platform": "Fitpass",
+      "sourceId": "src-fitpass",
+      "issuedCents": 1040833,
+      "issued": 1,
+      "collectedCents": 1040833,
+      "collected": 1,
+      "openCents": 0,
+      "open": 0,
+      "lastPaidOn": "2026-11-08"
+    },
+    {
+      "platform": "FITPASS",
+      "sourceId": null,
+      "issuedCents": 1703916,
+      "issued": 1,
+      "collectedCents": 0,
+      "collected": 0,
+      "openCents": 1703916,
+      "open": 1,
+      "lastPaidOn": null
+    },
+    {
+      "platform": "TOTAL PASS",
+      "sourceId": null,
+      "issuedCents": 1461430,
+      "issued": 1,
+      "collectedCents": 0,
+      "collected": 0,
+      "openCents": 1461430,
+      "open": 1,
+      "lastPaidOn": null
+    },
+    {
+      "platform": "CLIENTE MW8CUAC3",
+      "sourceId": null,
+      "issuedCents": 104083,
+      "issued": 1,
+      "collectedCents": 0,
+      "collected": 0,
+      "openCents": 104083,
+      "open": 1,
+      "lastPaidOn": null
+    }
+  ],
+  "counter": [
+    {
+      "day": "2026-11-08",
+      "sales": 16,
+      "cents": 1319250
+    },
+    {
+      "day": "2026-11-07",
+      "sales": 1,
+      "cents": 8500
+    }
+  ],
+  "totals": {
+    "income": {
+      "platforms": 2926125,
+      "other": 0,
+      "counter": 1327750,
+      "counterSales": 17,
+      "invoices": 115790832,
+      "total": 120044707
+    },
+    "expenses": {
+      "teachers": 999999,
+      "fixed": 102721479,
+      "variable": 100095059,
+      "total": 203816537
+    },
+    "result": -83771830
+  }
 }
