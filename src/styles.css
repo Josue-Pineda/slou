@@ -733,7 +733,11 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .tax-lines .line { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .tax-lines .line .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tax-lines .line.strong { font-weight: 700; border-top: 1px solid var(--line, rgba(0,0,0,.12)); padding-top: 6px; }
-.totalpass-calc { display: flex; flex-direction: column; gap: 8px; }
+.platform-calc { display: flex; flex-direction: column; gap: 8px; }
+/* Finanzas → Facturas: one calculator per platform, side by side when there is room. */
+.calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; margin-bottom: 16px; align-items: start; }
+.calc-grid .calc-card { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.calc-grid .calc-card > button.primary { align-self: flex-start; }
 .inline-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .inline-field input { max-width: 140px; }
 

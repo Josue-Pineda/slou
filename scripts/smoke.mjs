@@ -1156,10 +1156,28 @@ const iv_c = await admin("POST", "/admin/invoices/customers", { name: `Cliente $
 const iv6 = await admin("POST", "/admin/invoices", { customerId: iv_c.body.id, issuedOn: fu_fd(0), period: inv_month, subtotalCents: 100_000 });
 check("a new customer that withholds VAT gets both withholdings", iv6.body?.vatRet === 10_667 && iv6.body.isrRet === 1_250, iv6.body);
 const iv_cs = (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.customers;
-check("each customer says how it hands over the amount", iv_cs.find((x) => x.id === "txc-totalpass")?.amountBasis === "totalpass" && iv_cs.find((x) => x.id === "txc-publico")?.amountBasis === "with_vat" && iv_cs.find((x) => x.id === "txc-koltin")?.amountBasis === "subtotal", iv_cs.map((x) => [x.id, x.amountBasis]));
-check("an unknown amount basis is refused", (await admin("PATCH", `/admin/invoices/customers/${iv_c.body.id}`, { name: "X", kind: "moral", amountBasis: "nope" })).body?.error === "invalid_basis");
-check("a customer's amount basis can be changed", (await admin("PATCH", `/admin/invoices/customers/${iv_c.body.id}`, { name: `Cliente ${run}`, rfc: "ABC010101AB1", kind: "moral", retainsVat: true, amountBasis: "deposit" })).body?.ok === true
-  && (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.customers.find((x) => x.id === iv_c.body.id)?.amountBasis === "deposit");
+const iv_calc = Object.fromEntries(iv_cs.map((x) => [x.id, x.calculator]));
+check("each platform has its calculator", iv_calc["txc-koltin"] === "classes" && iv_calc["txc-fitpass"] === "visits" && iv_calc["txc-totalpass"] === "totalpass" && iv_calc["txc-wellhub"] === "pending" && iv_calc["txc-publico"] === null, iv_calc);
+check("Koltin is invoiced PPD, the rest PUE", iv_cs.find((x) => x.id === "txc-koltin")?.paymentMethod === "PPD" && iv_cs.find((x) => x.id === "txc-fitpass")?.paymentMethod === "PUE", iv_cs.map((x) => [x.id, x.paymentMethod]));
+const iv_fp = iv_cs.find((x) => x.id === "txc-fitpass");
+check("Fitpass has the fiscal data of its CFDI", iv_fp?.regime === "601" && iv_fp.zip === "11000" && iv_fp.productKey === "91101504" && iv_fp.concept === "FITPASS" && iv_fp.sourceName === "Fitpass", iv_fp);
+check("the month brings Koltin's class rate for its calculator", (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.classes.some((k) => k.sourceId === "src-koltin" && k.rateCents === 150_000 && Number.isInteger(k.classes)));
+check("an unknown calculator is refused", (await admin("PATCH", `/admin/invoices/customers/${iv_c.body.id}`, { name: "X", kind: "moral", calculator: "nope" })).body?.error === "invalid_calculator");
+check("a customer's calculator and payment method can be changed", (await admin("PATCH", `/admin/invoices/customers/${iv_c.body.id}`, { name: `Cliente ${run}`, rfc: "ABC010101AB1", kind: "moral", retainsVat: true, calculator: "visits", paymentMethod: "PPD" })).body?.ok === true
+  && (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.customers.find((x) => x.id === iv_c.body.id)?.paymentMethod === "PPD");
+// Fitpass: 243 visits x $80 with VAT = 19,440 -> the web splits it to a subtotal of 16,758.62; CFDI folio 18 (July 2026).
+const iv_fit = await admin("POST", "/admin/invoices", { customerId: "txc-fitpass", issuedOn: fu_fd(0), period: inv_month, subtotalCents: 1_675_862 });
+check("a Fitpass invoice from 243 visits matches its CFDI: 17,442.93", iv_fit.body?.vat === 268_138 && iv_fit.body.vatRet === 178_759 && iv_fit.body.isrRet === 20_948 && iv_fit.body.total === 1_744_293 && iv_fit.body.paymentMethod === "PUE", iv_fit.body);
+check("a PUE invoice takes no CFDI de pago", (await admin("PATCH", `/admin/invoices/${iv_fit.body.id}`, { paymentUuid: "x" })).body?.error === "not_ppd");
+if (iv_fit.body?.id) await admin("POST", `/admin/invoices/${iv_fit.body.id}/void`);
+const iv_ppd = await admin("POST", "/admin/invoices", { customerId: "txc-koltin", issuedOn: fu_fd(0), period: inv_month, subtotalCents: 1_050_000 });
+check("a Koltin invoice is PPD", iv_ppd.body?.paymentMethod === "PPD", iv_ppd.body);
+await admin("PATCH", `/admin/invoices/${iv_ppd.body.id}`, { uuid: "ppd-uuid-1" });
+await admin("PATCH", `/admin/invoices/${iv_ppd.body.id}`, { paidOn: fu_fd(0) });
+check("a collected PPD invoice keeps the folio of its CFDI de pago", (await admin("PATCH", `/admin/invoices/${iv_ppd.body.id}`, { paymentUuid: "pago-uuid-1" })).body?.ok === true
+  && (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.invoices.find((i) => i.id === iv_ppd.body.id)?.paymentUuid === "PAGO-UUID-1");
+check("a stamped invoice cannot change its payment method", (await admin("PATCH", `/admin/invoices/${iv_ppd.body.id}`, { paymentMethod: "PUE" })).body?.error === "already_stamped");
+if (iv_ppd.body?.id) await admin("POST", `/admin/invoices/${iv_ppd.body.id}/void`);
 check("reception cannot edit fiscal customers", (await staff("POST", "/admin/invoices/customers", { name: "X", kind: "general" })).status === 403);
 // TotalPass emails "Total visitas con comisión" ($9,307.30 with VAT) and splits it its own way:
 // subtotal 8,023.53, VAT 1,283.77 (one cent over 16 %), ISR 100.29, deposit 9,207.01.
