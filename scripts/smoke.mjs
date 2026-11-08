@@ -549,6 +549,15 @@ const cst = (await admin("GET", "/admin/stats/classes?days=7")).body;
 check("class statistics: by teacher, hour, weekday and the fullest classes", cst?.beds === 6 && cst.summary?.classes >= 2 && cst.byTeacher?.some((x) => x.label === `Sof ${run}` && x.people >= 6) && cst.byHour?.some((x) => x.label === "21:00")
   && cst.byWeekday?.some((x) => x.wd === weekday) && cst.best?.[0]?.people === 6, cst?.summary);
 check("class statistics: visits by weekday come from every source", Array.isArray(cst?.visitsByWeekday) && cst.visitsByWeekday.every((x) => x.wd >= 1 && x.wd <= 7 && x.visits > 0));
+check("reservation analysis is admin-only", (await staff("GET", "/admin/stats/reservations?days=7")).status === 403);
+const rst = (await admin("GET", "/admin/stats/reservations?days=7")).body;
+const rsum = rst?.summary;
+check("reservation analysis: occupancy and attendance add up across views", rst?.beds === 6 && rsum?.classes >= 1
+  && rsum.reservations === rsum.attended + rsum.noShow + rsum.pending
+  && rsum.occupancy === Math.round((rsum.reservations / (rsum.classes * 6)) * 1000) / 10
+  && (rsum.attended + rsum.noShow === 0 ? rsum.attendance === null : rsum.attendance === Math.round((rsum.attended / (rsum.attended + rsum.noShow)) * 1000) / 10)
+  && ["byWeek", "byWeekday", "byHour", "byTeacher", "byType"].every((k) => rst[k].reduce((n, r) => n + r.classes, 0) === rsum.classes && rst[k].reduce((n, r) => n + r.reservations, 0) === rsum.reservations)
+  && rst.byPlatform.reduce((n, r) => n + r.reservations, 0) === rsum.reservations && rst.classes.length === rsum.classes, rsum);
 const slots = (await admin("GET", "/admin/finance/schedule")).body?.slots?.filter((x) => x.teacherId === meli) ?? [];
 await admin("POST", `/admin/finance/schedule/${slots[0].id}/remove`);
 check("removing a slot keeps it gone from the timetable", (await admin("GET", "/admin/finance/schedule")).body?.slots?.filter((x) => x.teacherId === meli).length === slots.length - 1);

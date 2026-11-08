@@ -824,3 +824,14 @@ details.more .panel { border: 0; padding: 0; background: transparent; box-shadow
 .booking-filters label { min-width:0; flex:1 1 10rem; }
 .booking-filters select { width:100%; min-height:48px; font-size:1rem; }
 .class-detail-image { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; }
+
+/* Reservas: booked vs attended occupancy, two thin bars per row. */
+.hbars.pairs { margin-bottom: 14px; }
+.pair-tracks { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; }
+.pair-tracks .hbar-track { display: block; width: 100%; height: 9px; }
+.hbar-fill.came { background: var(--ink); }
+.pair-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: middle; background: var(--brand-primary); }
+.pair-key.came { background: var(--ink); }
+table.data.static tbody tr { cursor: default; }
+table.data.static tbody tr:hover { background: none; }
+table.data.narrow { min-width: 480px; }

@@ -199,6 +199,12 @@ struct StatsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    // Classes have their own screen: occupancy and who actually came.
+                    NavigationLink { ClassAnalysisView() } label: {
+                        RowLabel(text: "Reservas y asistencia de clases", icon: "person.2.badge.gearshape")
+                            .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
                     if let d = data {
                         monthBar(d)
                         MetricTile(label: "Resultado", value: Money.mxn(d.result), note: d.margin.map { "Margen \($0) %" } ?? "Ingresos menos gastos", dark: true)
