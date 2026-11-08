@@ -25,7 +25,7 @@ export function rulesLabel(r: PackageRules) {
 }
 export function registerPackageRuleRoutes(app: Hono<AppEnv>) {
   app.get("/admin/packages/rules", requireRole("admin"), async (c) => {
-    const { results } = await c.env.DB.prepare("SELECT id, name, active, package_days AS days, package_credits AS credits, booking_rules FROM products WHERE package_days IS NOT NULL ORDER BY active DESC, name").all<{ booking_rules: string } & Record<string, unknown>>();
+    const { results } = await c.env.DB.prepare("SELECT id, name, active, price_cents AS priceCents, package_days AS days, package_credits AS credits, booking_rules FROM products WHERE package_days IS NOT NULL ORDER BY active DESC, name").all<{ booking_rules: string } & Record<string, unknown>>();
     const { results: aliases } = await c.env.DB.prepare("SELECT name, product_id AS productId FROM package_product_aliases ORDER BY name").all();
     return c.json({ packages: results.map(({ booking_rules, ...p }) => ({ ...p, rules: parseRules(booking_rules) })), aliases });
   });

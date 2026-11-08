@@ -25,7 +25,7 @@ struct ClassCatalogManagement: View {
         List {
             if let error { Text(error).foregroundStyle(Color.danger); Button("Reintentar") { Task { await load() } } }
             if let data {
-                Section { NavigationLink("Condiciones de paquetes") { PackageRulesManagement() }; NavigationLink("Cupones y penalizaciones") { CommerceDraftManagement() } }
+                Section { NavigationLink("Paquetes y condiciones") { PackageRulesManagement() }; NavigationLink("Cupones y penalizaciones") { CommerceDraftManagement() } }
                 Section { NavigationLink("Asignar tipos y grupos a las clases") { ClassScheduleAssignments() } }
                 catalogSection("Grupos y convenios", kind: "groups", rows: data.groups, data: data)
                 catalogSection("Tipos de clase", kind: "types", rows: data.types, data: data)
@@ -262,7 +262,13 @@ struct PackageUseRules: Codable {
     var firstPurchaseOnly: Bool?
 }
 private struct PackageRulesData: Decodable {
-    struct Pack: Decodable, Identifiable { let id: String; let name: String; let days: Int; let credits: Int?; let rules: PackageUseRules }
+    struct Pack: Decodable, Identifiable {
+        let id: String; let name: String; let active: Int; let priceCents: Int?; let days: Int; let credits: Int?; let rules: PackageUseRules
+        var summary: String {
+            let classes = credits.map { "\($0) \($0 == 1 ? "clase" : "clases")" } ?? "Ilimitadas"
+            return [active == 0 ? "Oculto" : nil, priceCents.map(Money.mxn), classes, "\(days) días"].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
     let packages: [Pack]
 }
 struct PackageRulesManagement: View {
@@ -272,9 +278,17 @@ struct PackageRulesManagement: View {
         List {
             if let error { Text(error).foregroundStyle(Color.danger); Button("Reintentar") { Task { await load() } } }
             if let data {
-                ForEach(data.packages) { pack in NavigationLink(pack.name) { PackageRulesForm(id: pack.id, name: pack.name, initial: pack.rules, onSaved: load) } }
+                NavigationLink("Agregar paquete") { NewPackageForm(onSaved: load) }
+                ForEach(data.packages) { pack in
+                    NavigationLink { PackageRulesForm(id: pack.id, name: pack.name, initial: pack.rules, onSaved: load) } label: {
+                        VStack(alignment: .leading) {
+                            Text(pack.name)
+                            Text(pack.summary).font(.caption).foregroundStyle(Color.muted)
+                        }
+                    }
+                }
             } else { ProgressView() }
-        }.navigationTitle("Condiciones de paquetes").navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle("Paquetes y condiciones").navigationBarTitleDisplayMode(.inline)
             .scrollContentBackground(.hidden).background(Color.page).task { await load() }
     }
     private func load() async {
@@ -297,6 +311,24 @@ private struct PackageRulesForm: View {
     }
     var body: some View {
         Form {
+            PackageRuleFields(rules: $rules, daily: $daily)
+            if let error { Text(error).foregroundStyle(Color.danger) }
+        }.navigationTitle(name).navigationBarTitleDisplayMode(.inline).scrollContentBackground(.hidden).background(Color.page)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Guardar") { Task { await save() } }.disabled(busy) } }
+    }
+    private struct Change: Encodable { let rules: PackageUseRules }
+    private func save() async {
+        if !daily.isEmpty && (Int(daily) == nil || !(1...20).contains(Int(daily)!)) { error = "Escribe un máximo de 1 a 20 clases."; return }
+        rules.dailyLimit = Int(daily); busy = true; defer { busy = false }
+        do { try await API.shared.patch("/admin/packages/rules/\(id)", body: Change(rules: rules)); await onSaved(); dismiss() }
+        catch { self.error = error.localizedDescription }
+    }
+}
+/// Booking-terms fields shared by the editor and the new-package form; the server validates them.
+private struct PackageRuleFields: View {
+    @Binding var rules: PackageUseRules
+    @Binding var daily: String
+    var body: some View {
             Section("Días permitidos") {
                 ForEach(Array(["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"].enumerated()), id: \.offset) { index, day in
                     Toggle(day, isOn: Binding(get: { (rules.weekdays ?? Array(1...7)).contains(index + 1) }, set: { checked in
@@ -312,16 +344,68 @@ private struct PackageRulesForm: View {
                 TextField("Máximo de clases al día", text: $daily).keyboardType(.numberPad)
                 Toggle("Una compra inicial por clienta", isOn: Binding(get: { rules.firstPurchaseOnly ?? false }, set: { rules.firstPurchaseOnly = $0 }))
             }
+    }
+}
+/// Creates a class package with POST /staff/catalog (same endpoint as Productos),
+/// sending its booking terms in the same request.
+private struct NewPackageForm: View {
+    let onSaved: () async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var price = ""
+    @State private var cost = ""
+    @State private var credits = ""
+    @State private var days = "30"
+    @State private var rules = PackageUseRules()
+    @State private var daily = ""
+    @State private var error: String?
+    @State private var busy = false
+    private struct Pack: Encodable { let credits: Int?; let days: Int }
+    private struct NewPackage: Encodable {
+        let name: String; let category = "other"; let priceCents: Int; let costCents: Int?; let package: Pack; let bookingRules: PackageUseRules
+    }
+    var body: some View {
+        Form {
+            Section("Paquete") {
+                TextField("Nombre (ej. 8 Clases)", text: $name)
+                TextField("Precio de venta (MXN)", text: $price).keyboardType(.decimalPad)
+                TextField("Costo (opcional)", text: $cost).keyboardType(.decimalPad)
+                TextField("Clases (vacío = ilimitado)", text: $credits).keyboardType(.numberPad)
+                TextField("Vigencia en días", text: $days).keyboardType(.numberPad)
+            }
+            PackageRuleFields(rules: $rules, daily: $daily)
+            Section { Text("Al venderlo queda en la ficha de la clienta con estas condiciones. La venta en línea se activa en la web.").font(.caption).foregroundStyle(Color.muted) }
             if let error { Text(error).foregroundStyle(Color.danger) }
-        }.navigationTitle(name).navigationBarTitleDisplayMode(.inline).scrollContentBackground(.hidden).background(Color.page)
+        }.navigationTitle("Agregar paquete").navigationBarTitleDisplayMode(.inline).scrollContentBackground(.hidden).background(Color.page)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Guardar") { Task { await save() } }.disabled(busy) } }
     }
-    private struct Change: Encodable { let rules: PackageUseRules }
+    private func cents(_ text: String) -> Int? {
+        guard let value = Double(text.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "$", with: "").trimmingCharacters(in: .whitespaces)), value >= 0 else { return nil }
+        return Int((value * 100).rounded())
+    }
     private func save() async {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { error = "Escribe el nombre del paquete."; return }
+        guard let priceCents = cents(price) else { error = "Escribe un precio válido."; return }
+        let costCents = cost.trimmingCharacters(in: .whitespaces).isEmpty ? nil : cents(cost)
+        if !cost.trimmingCharacters(in: .whitespaces).isEmpty && costCents == nil { error = "Escribe un costo válido."; return }
+        let credit = credits.isEmpty ? nil : Int(credits)
+        if !credits.isEmpty && (credit == nil || !(1...500).contains(credit!)) { error = "Escribe de 1 a 500 clases, o déjalo vacío para ilimitado."; return }
+        guard let validity = Int(days), (1...366).contains(validity) else { error = "La vigencia va de 1 a 366 días."; return }
         if !daily.isEmpty && (Int(daily) == nil || !(1...20).contains(Int(daily)!)) { error = "Escribe un máximo de 1 a 20 clases."; return }
-        rules.dailyLimit = Int(daily); busy = true; defer { busy = false }
-        do { try await API.shared.patch("/admin/packages/rules/\(id)", body: Change(rules: rules)); await onSaved(); dismiss() }
-        catch { self.error = error.localizedDescription }
+        if rules.weekdays?.isEmpty == true { error = "Elige al menos un día permitido."; return }
+        var clean = rules
+        clean.dailyLimit = Int(daily)
+        if clean.weekdays?.count == 7 { clean.weekdays = nil }
+        if clean.firstPurchaseOnly == false { clean.firstPurchaseOnly = nil }
+        busy = true; defer { busy = false }
+        do {
+            try await API.shared.post("/staff/catalog", body: NewPackage(name: trimmed, priceCents: priceCents, costCents: costCents, package: Pack(credits: credit, days: validity), bookingRules: clean))
+            await onSaved(); dismiss()
+        } catch let e as APIError {
+            // Staff-only codes stay here: APIError.messages must match the Android client app.
+            self.error = ["product_exists": "Ya hay un producto con ese nombre.", "invalid_package": "Revisa el paquete: vigencia (1 a 366 días), clases y condiciones.", "invalid_price": "Escribe un precio válido."][e.code] ?? e.localizedDescription
+        } catch { self.error = error.localizedDescription }
     }
 }
 

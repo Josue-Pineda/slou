@@ -4,6 +4,7 @@ import { requireRole } from "./auth";
 import { now } from "./db";
 import { isEventId, loyaltyEnabled } from "./rules";
 import { localToday, tz } from "./util";
+import { validRules } from "./package-rules";
 
 export interface ProductRow {
   id: string;
@@ -112,7 +113,7 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
   });
 
   app.post("/staff/catalog", requireRole("staff"), async (c) => {
-    const b = await c.req.json<{ name?: string; category?: string; group?: string; priceCents?: number; costCents?: number | null; trackStock?: boolean; initialStock?: number; package?: { credits?: number | null; days?: number } | null }>();
+    const b = await c.req.json<{ name?: string; category?: string; group?: string; priceCents?: number; costCents?: number | null; trackStock?: boolean; initialStock?: number; package?: { credits?: number | null; days?: number } | null; bookingRules?: unknown }>();
     const name = cleanText(b.name, 60);
     const category = CATEGORIES.find((k) => k === b.category);
     if (!name) return c.json({ error: "invalid_product_name" }, 400);
@@ -122,6 +123,13 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
     const pack = b.package ?? null;
     if (pack && (category !== "other" || !isCount(pack.days, 366) || (pack.credits != null && !isCount(pack.credits, 500)))) return c.json({ error: "invalid_package" }, 400);
     if (b.costCents != null && !isMoney(b.costCents)) return c.json({ error: "invalid_cost" }, 400);
+    // Booking terms are set from Configuración by an admin, with the same checks
+    // as PATCH /admin/packages/rules/:id, so the package is born with them.
+    if (b.bookingRules !== undefined) {
+      if (c.get("user").role !== "admin") return c.json({ error: "forbidden" }, 403);
+      if (!pack || !validRules(b.bookingRules)) return c.json({ error: "invalid_package" }, 400);
+    }
+    const rules = b.bookingRules !== undefined ? JSON.stringify(b.bookingRules) : "{}";
     const group = category === "smoothie" ? null : pack ? PACKAGE_GROUP : b.group ? cleanText(b.group, 40) : null;
     if (b.group && category !== "smoothie" && !group) return c.json({ error: "invalid_group" }, 400);
     const dup = await c.env.DB.prepare("SELECT 1 FROM products WHERE LOWER(name) = LOWER(?)").bind(name).first();
@@ -132,12 +140,13 @@ export function registerProductRoutes(app: Hono<AppEnv>) {
     const user = c.get("user");
     const stmts = [
       c.env.DB.prepare(
-        `INSERT INTO products (id, name, category, group_name, price_cents, cost_cents, earns_stamp, track_stock, package_credits, package_days, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(id, name, category, group, b.priceCents, b.costCents ?? null, category === "smoothie" ? 1 : 0, trackStock ? 1 : 0, pack ? pack.credits ?? null : null, pack ? pack.days : null, user.id, now()),
+        `INSERT INTO products (id, name, category, group_name, price_cents, cost_cents, earns_stamp, track_stock, package_credits, package_days, booking_rules, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(id, name, category, group, b.priceCents, b.costCents ?? null, category === "smoothie" ? 1 : 0, trackStock ? 1 : 0, pack ? pack.credits ?? null : null, pack ? pack.days : null, rules, user.id, now()),
       c.env.DB.prepare("INSERT INTO product_changes (id, product_id, field, old_value, new_value, staff_id, created_at) VALUES (?, ?, 'created', NULL, ?, ?, ?)")
         .bind(crypto.randomUUID(), id, name, user.id, now()),
     ];
+    if (rules !== "{}") stmts.push(c.env.DB.prepare("INSERT INTO product_changes (id, product_id, field, old_value, new_value, staff_id, created_at) VALUES (?, ?, 'booking_rules', '{}', ?, ?, ?)").bind(crypto.randomUUID(), id, rules, user.id, now()));
     if (trackStock && Number.isInteger(b.initialStock) && b.initialStock! > 0) {
       stmts.push(
         c.env.DB.prepare(

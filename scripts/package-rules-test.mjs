@@ -8,6 +8,13 @@ await anon('GET','/admin/packages/rules',undefined,401);await staff('GET','/admi
 const tag=Date.now().toString(36),today=(await admin('GET','/staff/classes/catalogs')).today;
 const pack=(await admin('POST','/staff/catalog',{name:'Reglas QA '+tag,category:'other',priceCents:90000,package:{days:30,credits:null}})).product;
 const rules={weekdays:[1,2,3,4,5],startsAt:'07:00',endsAt:'11:00',dailyLimit:1};
+const born=(await admin('POST','/staff/catalog',{name:'Alta QA '+tag,category:'other',priceCents:120000,package:{days:30,credits:8},bookingRules:{weekdays:[6,7],dailyLimit:1}})).product;
+const listed=(await admin('GET','/admin/packages/rules')).packages.find(p=>p.id===born.id);
+check('package created from Configuración keeps its terms and price',listed&&listed.rules.dailyLimit===1&&listed.rules.weekdays.join()==='6,7'&&listed.priceCents===120000&&listed.credits===8);
+await admin('POST','/staff/catalog',{name:'Alta mala QA '+tag,category:'other',priceCents:1,package:{days:30},bookingRules:{weekdays:[]}},400);
+await admin('POST','/staff/catalog',{name:'Alta merch QA '+tag,category:'merch',priceCents:1,bookingRules:{}},400);
+await staff('POST','/staff/catalog',{name:'Alta staff QA '+tag,category:'other',priceCents:1,package:{days:30},bookingRules:{}},403);
+check('new-package terms are validated and admin-only',!(await admin('GET','/admin/packages/rules')).packages.some(p=>p.name.includes('mala QA '+tag)||p.name.includes('staff QA '+tag)));
 await admin('PATCH',`/admin/packages/rules/${pack.id}`,{rules});
 await admin('PATCH',`/admin/packages/rules/${pack.id}`,{rules:{weekdays:[0]}},400);
 await admin('PATCH',`/admin/packages/rules/${pack.id}`,{rules:{startsAt:'11:00',endsAt:'07:00'}},400);
