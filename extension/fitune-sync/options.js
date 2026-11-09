@@ -5,7 +5,7 @@ function show(s) {
   const when = new Date(s.at).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" });
   $("status").className = s.ok ? "" : "bad";
   $("status").textContent = s.ok
-    ? `Última vez: ${when}\n${s.classes} clases, ${s.rows} reservas${s.cancelled ? `, ${s.cancelled} canceladas` : ""}.${s.issues?.length ? `\nAvisos: ${s.issues.slice(0, 3).join("; ")}` : ""}`
+    ? `Última vez: ${when}\n${s.classes} clases, ${s.rows} reservas${s.cancelled ? `, ${s.cancelled} canceladas` : ""}.${s.issues?.length ? `\nAvisos: ${s.issues.slice(0, 3).join("; ")}` : ""}${s.note ? `\n${s.note}` : ""}`
     : `Última vez: ${when}\n${s.error}`;
 }
 

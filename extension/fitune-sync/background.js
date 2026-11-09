@@ -25,7 +25,7 @@ async function nightly() {
 function platforms(due) {
   const today = localParts(new Date()).date;
   const d = due ?? { from: addDays(today, -(SYNC_DAYS - 1)), to: today };
-  platformRun ??= syncPlatforms(d.from, d.to).finally(() => { platformRun = null; });
+  platformRun ??= exclusive(() => syncPlatforms(d.from, d.to)).finally(() => { platformRun = null; });
   return platformRun;
 }
 
@@ -60,9 +60,18 @@ async function save(status) {
   return status;
 }
 
+// One job at a time: the Fitune read and the platform portals each open hidden
+// tabs, and run together they slowed Fitune past the bridge's 150 s (11:14, 9-nov).
+let queue = Promise.resolve();
+function exclusive(job) {
+  const next = queue.then(job, job);
+  queue = next.catch(() => {});
+  return next;
+}
+
 let running = null;
 function sync(manual) {
-  running ??= run(manual).finally(() => { running = null; });
+  running ??= exclusive(() => run(manual)).finally(() => { running = null; });
   return running;
 }
 
@@ -97,5 +106,6 @@ async function run(manual) {
   const body = await r.json().catch(() => null);
   if (!r.ok) return save({ ok: false, error: r.status === 401 ? "Slou rechazó el token." : `Slou: ${body?.error ?? r.status}` });
   if (p.full) await chrome.storage.local.set({ lastFullDate: p.date });
-  return save({ ok: true, days, classes: res.scanned.length, rows: res.rows.length, cancelled: body.cancelled, issues: body.result?.issues ?? [] });
+  return save({ ok: true, days, classes: res.scanned.length, rows: res.rows.length, cancelled: body.cancelled, issues: body.result?.issues ?? [],
+    ...(res.partial ? { note: `Fitune lento: se leyeron ${res.scanned.length} de ${res.classes} clases; el resto en la siguiente vuelta.` } : {}) });
 }

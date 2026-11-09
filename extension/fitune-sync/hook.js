@@ -34,6 +34,8 @@
   }
 
   const BACK_DAYS = 3;
+  // Answer well before the bridge gives up (150 s), even if Fitune is slow.
+  const DEADLINE_MS = 100_000;
   const pad = (n) => String(n).padStart(2, "0");
   // "2026-10-29 13:00:00" (UTC, as Fitune sends it) → studio date and time.
   function local(startAt) {
@@ -73,11 +75,24 @@
       if (page >= (r.data.branchSchedules.metadata?.totalPages ?? 1)) break;
     }
 
+    // Bookings are read BATCH classes at a time. Past the deadline no new batch
+    // starts and what was read goes back as is (partial): Slou only touches the
+    // classes listed in "scanned", so the rest wait for the next round.
     const rows = [], scanned = [];
-    for (const k of classes) {
+    const BATCH = 4, deadline = Date.now() + DEADLINE_MS;
+    let partial = false;
+    for (let i = 0; i < classes.length; i += BATCH) {
+      if (Date.now() > deadline) { partial = true; break; }
+      const batch = classes.slice(i, i + BATCH);
+      const answers = await Promise.all(batch.map((k) => client.query({ query: BOOKINGS, variables: { id: Number(k.id) }, fetchPolicy: "network-only" })));
+      batch.forEach((k, j) => read(k, answers[j]));
+      await new Promise((ok) => setTimeout(ok, 200)); // gentle on Fitune
+    }
+    return { rows, scanned, classes: classes.length, partial };
+
+    function read(k, r) {
       const { date, time } = local(k.startAt);
       const started = new Date(k.startAt.replace(" ", "T") + "Z").getTime() <= Date.now();
-      const r = await client.query({ query: BOOKINGS, variables: { id: Number(k.id) }, fetchPolicy: "network-only" });
       for (const b of r.data.bookings.collection) {
         const st = String(b.status || "");
         const status = /cancel/.test(st) ? "cancelled"
@@ -98,9 +113,7 @@
         });
       }
       scanned.push(`${date} ${time}`);
-      await new Promise((ok) => setTimeout(ok, 150)); // gentle on Fitune
     }
-    return { rows, scanned, classes: classes.length };
   }
 
   window.addEventListener("message", async (e) => {
