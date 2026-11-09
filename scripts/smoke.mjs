@@ -1147,6 +1147,27 @@ const pc_again = await admin("POST", "/admin/finance/platform-checkins", { platf
 check("loading the same range again replaces it", pc_again.body?.checkins === 1 && pc_again.body.matched === 1 && pc_again.body.changed === 0, pc_again.body);
 check("a platform without check-ins is refused", (await admin("POST", "/admin/finance/platform-checkins", { platform: "koltin", from: lv_day, to: lv_day, text: "" })).body?.error === "invalid_platform");
 
+// The extension's nightly sync of each portal (same token as /fitune/live).
+const ps_day = fu_fd(3), ps_month = ps_day.slice(0, 7);
+const ps_post = (body, token) => fetch(`${BASE}/api/fitune/platform-checkins`, { method: "POST", headers: { "Content-Type": "application/json", Origin: "chrome-extension://slou", Authorization: `Bearer ${token ?? "dev-fitune-token"}` }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+const ps_two = [{ date: ps_day, name: null }, { date: ps_day, name: null }];
+check("the nightly sync needs the extension's token", (await ps_post({ platform: "wellhub", from: ps_day, to: ps_day, rows: ps_two }, "wrong")).status === 401);
+const ps1 = await ps_post({ platform: "wellhub", from: ps_day, to: ps_day, rows: ps_two });
+const ps_sync = async () => (await admin("GET", `/admin/finance/platforms?month=${ps_month}`)).body;
+const ps_a = await ps_sync();
+check("the nightly sync loads the range and Finanzas shows when", ps1.status === 200 && ps1.body.checkins === 2
+  && ps_a?.sync?.wellhub?.rows === 2 && ps_a.sync.wellhub.error === null && ps_a.sync.wellhub.okAt && ps_a.platforms.find((p) => p.key === "wellhub")?.checkins >= 2, { ps1: ps1.body, sync: ps_a?.sync });
+const ps_empty = await ps_post({ platform: "wellhub", from: ps_day, to: ps_day, rows: [] });
+const ps_b = await ps_sync();
+check("an empty report does not erase what was loaded, and is shown as a failure", ps_empty.status === 409 && ps_b?.sync?.wellhub?.error === "empty_report"
+  && ps_b.sync.wellhub.okAt === ps_a.sync.wellhub.okAt && ps_b.platforms.find((p) => p.key === "wellhub")?.checkins === ps_a.platforms.find((p) => p.key === "wellhub")?.checkins, { ps_empty: ps_empty.body, sync: ps_b?.sync });
+const ps2 = await ps_post({ platform: "wellhub", from: ps_day, to: ps_day, rows: ps_two.slice(1) });
+check("the next night replaces the range", ps2.status === 200 && ps2.body.checkins === 1 && (await ps_sync())?.sync?.wellhub?.rows === 1, ps2.body);
+const ps_err = await ps_post({ platform: "totalpass", error: "not_logged_in" });
+const ps_c = await ps_sync();
+check("a portal that could not be read is recorded per platform", ps_err.status === 200 && ps_c?.sync?.totalpass?.error === "not_logged_in" && ps_c.sync.totalpass.okAt === null && ps_c.sync.wellhub.error === null, ps_c?.sync);
+check("the nightly sync refuses a platform it does not know", (await ps_post({ platform: "koltin", from: ps_day, to: ps_day, rows: [] })).body?.error === "invalid_platform");
+
 // ---------- Invoices (RESICO) ----------
 check("reception cannot see invoices", (await staff("GET", "/admin/invoices")).status === 403);
 const inv_month = fu_fd(0).slice(0, 7);

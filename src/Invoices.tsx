@@ -546,7 +546,7 @@ function IssuerForm({ issuer, onClose, onSaved }: { issuer: Issuer | null; onClo
 // ---------------------------------------------------------------- Platforms
 
 export function Platforms({ month }: { month: string }) {
-  const { data, error, reload } = useLoad<{ platforms: Platform[]; withoutPayment: number }>(`/admin/finance/platforms?month=${month}`);
+  const { data, error, reload } = useLoad<{ platforms: Platform[]; withoutPayment: number; sync?: Record<string, SyncStatus> }>(`/admin/finance/platforms?month=${month}`);
   const [open, setOpen] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   if (error) return <p className="error">{error}</p>;
@@ -569,6 +569,7 @@ export function Platforms({ month }: { month: string }) {
           </button>
         ))}
       </div>
+      <SyncLine sync={data.sync ?? {}} />
       <p><button type="button" onClick={() => setLoading(true)}>Cargar check-ins de una plataforma</button></p>
       {open ? (() => {
         const p = data.platforms.find((x) => x.key === open)!;
@@ -593,6 +594,33 @@ export function Platforms({ month }: { month: string }) {
   );
 }
 
+
+// The extension's nightly sync of each portal (last 7 days): when each platform
+// was last brought and whether the last attempt failed.
+interface SyncStatus { at: string; okAt: string | null; from?: string; to?: string; rows: number | null; error: string | null }
+const SYNC_ERRORS: Record<string, string> = {
+  not_logged_in: "la sesión del portal está cerrada en Chrome",
+  empty_report: "el portal respondió vacío",
+};
+const stamp = (iso: string) => new Date(iso).toLocaleString("es-MX", { timeZone: "America/Mexico_City", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function SyncLine({ sync }: { sync: Record<string, SyncStatus> }) {
+  return (
+    <ul className="changes">
+      {CHECKIN_PLATFORMS.map(([key, name]) => {
+        const s = sync[key];
+        if (!s) return <li key={key}><strong>{name}</strong> · sin actualización automática todavía</li>;
+        return (
+          <li key={key}>
+            <strong>{name}</strong> · {s.okAt ? `actualizado ${stamp(s.okAt)}` : "nunca actualizado"}
+            {!s.error && s.rows != null ? ` (${s.rows} check-ins del ${dayLabel(s.from!)} al ${dayLabel(s.to!)})` : ""}
+            {s.error ? <span className="block neg">Falló {stamp(s.at)}: {SYNC_ERRORS[s.error] ?? s.error}</span> : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 // Pastes a platform's check-in report; the server matches each line to the
 // visit of that day and person, which then counts as attended with the platform.

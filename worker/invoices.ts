@@ -6,6 +6,7 @@ import { isMonth, shiftMonth } from "./finance";
 import { classGroupRateSQL } from "./class-catalogs";
 import { invoiceMath, monthTaxes, ratesFor, vatWithinRounding, type InvoiceKind } from "./tax";
 import { isDate, localToday, tz } from "./util";
+import { syncStatus } from "./platform-checkins";
 
 // Finanzas → Facturas (invoices the studio issued, with their taxes) and
 // Finanzas → Plataformas (visits per platform against what each one paid).
@@ -339,6 +340,6 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
         people: (people.results as P[]).filter((p) => p.platform === key).map(({ id, name, visits: n }) => ({ id, name: name || "Clienta", visits: n })),
       };
     }).sort((a, b) => b.visits - a.visits);
-    return c.json({ month, platforms, withoutPayment: (unknown.results[0] as { n: number }).n });
+    return c.json({ month, platforms, withoutPayment: (unknown.results[0] as { n: number }).n, sync: await syncStatus(db) });
   });
 }

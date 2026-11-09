@@ -9,11 +9,28 @@ function show(s) {
     : `Última vez: ${when}\n${s.error}`;
 }
 
-chrome.storage.local.get(["token", "base", "status"]).then(({ token, base, status }) => {
+const NAMES = { fitpass: "Fitpass", totalpass: "TotalPass", wellhub: "Wellhub" };
+const ERRORS = { not_logged_in: "inicia sesión en su portal en Chrome", empty_report: "el portal respondió vacío" };
+function showPlatforms(s) {
+  if (!s?.result) { if (s?.error) { $("pstatus").className = "bad"; $("pstatus").textContent = s.error; } return; }
+  const when = new Date(s.at ?? Date.now()).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" });
+  $("pstatus").className = Object.values(s.result).every((x) => x.ok) ? "" : "bad";
+  $("pstatus").textContent = `Última vez: ${when} (${s.from} a ${s.to})\n` + Object.entries(s.result)
+    .map(([k, x]) => `${NAMES[k]}: ${x.ok ? `${x.rows} check-ins` : ERRORS[x.error] ?? x.error}`).join("\n");
+}
+
+chrome.storage.local.get(["token", "base", "status", "platformsStatus"]).then(({ token, base, status, platformsStatus }) => {
   $("token").value = token ?? "";
   $("base").value = base ?? "";
   show(status);
+  showPlatforms(platformsStatus);
 });
+
+$("platforms").onclick = async () => {
+  $("pstatus").className = "";
+  $("pstatus").textContent = "Leyendo los portales… (puede tardar unos minutos)";
+  showPlatforms(await chrome.runtime.sendMessage({ type: "sync-platforms" }));
+};
 
 $("save").onclick = async () => {
   await chrome.storage.local.set({ token: $("token").value.trim(), base: $("base").value.trim().replace(/\/$/, "") });

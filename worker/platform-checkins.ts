@@ -4,6 +4,7 @@ import { requireRole } from "./auth";
 import { now } from "./db";
 import { isMonth } from "./finance";
 import { isDate } from "./util";
+import { extensionAuth } from "./messages";
 
 // Finanzas → Plataformas: the check-ins each platform validated in its portal
 // (migration 0048). Loading a platform's report for a range replaces what was
@@ -129,6 +130,30 @@ export function parseCheckins(text: string): CheckinRow[] {
   return rows;
 }
 
+function cleanRows(raw: unknown, from: string, to: string): CheckinRow[] {
+  return (Array.isArray(raw) ? (raw as CheckinRow[]) : [])
+    .filter((r) => r && isDate(r.date) && r.date >= from && r.date <= to)
+    .map((r) => ({ date: r.date, time: typeof r.time === "string" && /^\d{2}:\d{2}$/.test(r.time) ? r.time : null, name: typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 120) : null }));
+}
+
+// Last nightly sync per platform, kept in studio_settings('platform_sync') as
+// { fitpass: { at, from, to, rows, matched, error }, ... }. A failure keeps the
+// last good sync's date in okAt, so Finanzas can say how old the data is.
+export interface SyncStatus { at: string; okAt: string | null; from?: string; to?: string; rows: number | null; matched?: number; error: string | null }
+export async function syncStatus(db: D1Database): Promise<Partial<Record<Platform, SyncStatus>>> {
+  const r = await db.prepare("SELECT value FROM studio_settings WHERE key = 'platform_sync'").first<{ value: string }>();
+  try { return r ? JSON.parse(r.value) : {}; } catch { return {}; }
+}
+async function saveSync(c: Ctx, platform: Platform, s: Omit<SyncStatus, "at" | "okAt">) {
+  const all = await syncStatus(c.env.DB);
+  const at = now();
+  const status: SyncStatus = { ...s, at, okAt: s.error ? all[platform]?.okAt ?? null : at };
+  all[platform] = status;
+  await c.env.DB.prepare("INSERT INTO studio_settings (key, value) VALUES ('platform_sync', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+    .bind(JSON.stringify(all)).run();
+  return { platform, ...status };
+}
+
 export function registerPlatformCheckinRoutes(app: Hono<AppEnv>) {
   const admin = requireRole("admin");
 
@@ -138,11 +163,38 @@ export function registerPlatformCheckinRoutes(app: Hono<AppEnv>) {
     const platform = b.platform as Platform;
     if (!CHECKIN_PLATFORMS.includes(platform)) return c.json({ error: "invalid_platform" }, 400);
     if (!isDate(b.from) || !isDate(b.to) || b.from > b.to) return c.json({ error: "invalid_range" }, 400);
-    const rows = (typeof b.text === "string" ? parseCheckins(b.text) : Array.isArray(b.rows) ? b.rows : [])
-      .filter((r) => r && isDate(r.date) && r.date >= b.from! && r.date <= b.to!)
-      .map((r) => ({ date: r.date, time: typeof r.time === "string" && /^\d{2}:\d{2}$/.test(r.time) ? r.time : null, name: typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 120) : null }));
+    const rows = cleanRows(typeof b.text === "string" ? parseCheckins(b.text) : b.rows, b.from, b.to);
     if (rows.length > 2000) return c.json({ error: "too_many" }, 400);
     return c.json(await loadCheckins(c, platform, b.from, b.to, rows));
+  });
+
+  // The Chrome extension's nightly sync: the last days of each portal, read with
+  // the sessions already open in Chrome. { platform, from, to, rows } replaces that
+  // range like a manual load; { platform, error } only records that it failed.
+  app.post("/fitune/platform-checkins", async (c) => {
+    const denied = await extensionAuth(c);
+    if (denied) return denied;
+    const b = await c.req.json<{ platform?: string; from?: string; to?: string; rows?: unknown; error?: string }>().catch(() => ({} as Record<string, never>));
+    const platform = b.platform as Platform;
+    if (!CHECKIN_PLATFORMS.includes(platform)) return c.json({ error: "invalid_platform" }, 400);
+    const range = isDate(b.from) && isDate(b.to) && b.from <= b.to ? { from: b.from, to: b.to } : null;
+    if (typeof b.error === "string" && b.error.trim()) {
+      return c.json(await saveSync(c, platform, { ...range, rows: null, error: b.error.trim().slice(0, 300) }));
+    }
+    if (!range) return c.json({ error: "invalid_range" }, 400);
+    if ((Date.parse(range.to) - Date.parse(range.from)) / 86_400_000 > 92) return c.json({ error: "range_too_long" }, 400);
+    if (!Array.isArray(b.rows)) return c.json({ error: "invalid_rows" }, 400);
+    const rows = cleanRows(b.rows, range.from, range.to);
+    if (rows.length > 2000) return c.json({ error: "too_many" }, 400);
+    // A portal that answers empty (an expired session) must not erase what was loaded.
+    if (!rows.length) {
+      const had = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM platform_checkins WHERE platform = ?1 AND check_date BETWEEN ?2 AND ?3")
+        .bind(platform, range.from, range.to).first<{ n: number }>();
+      if (had?.n) return c.json(await saveSync(c, platform, { ...range, rows: 0, error: "empty_report" }), 409);
+    }
+    const result = await loadCheckins(c, platform, range.from, range.to, rows);
+    await saveSync(c, platform, { ...range, rows: result.checkins, matched: result.matched, error: null });
+    return c.json(result);
   });
 
   // What was loaded for a month, with whom each check-in was matched.

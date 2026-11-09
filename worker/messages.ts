@@ -346,6 +346,22 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
   return summary;
 }
 
+// The Chrome extension (Fitune bookings, platform check-ins) signs with
+// FITUNE_SYNC_TOKEN and acts as the studio owner: the first admin account. The
+// imports record who brought the rows; only the id is read. Returns a response
+// when the request may not go on.
+export async function extensionAuth(c: Context<AppEnv>): Promise<Response | null> {
+  const want = c.env.FITUNE_SYNC_TOKEN;
+  const got = (c.req.header("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!want || !got || (await sha256(got)) !== (await sha256(want))) return c.json({ error: "not_authenticated" }, 401);
+  const admins = c.env.ADMIN_EMAILS.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  const owner = await c.env.DB.prepare("SELECT id FROM users WHERE lower(email) IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL ORDER BY created_at LIMIT 1")
+    .bind(JSON.stringify(admins)).first<{ id: string }>();
+  if (!owner) return c.json({ error: "no_admin" }, 500);
+  c.set("user", { id: owner.id } as SessionUser);
+  return null;
+}
+
 export function registerMessageRoutes(app: Hono<AppEnv>) {
   const staff = requireRole("staff");
   const admin = requireRole("admin");
@@ -482,18 +498,11 @@ export function registerMessageRoutes(app: Hono<AppEnv>) {
   // report later only confirms them. Classes it read whose Fitune booking is gone
   // (moved or deleted) are cancelled here too.
   app.post("/fitune/live", async (c) => {
-    const want = c.env.FITUNE_SYNC_TOKEN;
-    const got = (c.req.header("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-    if (!want || !got || (await sha256(got)) !== (await sha256(want))) return c.json({ error: "not_authenticated" }, 401);
+    const denied = await extensionAuth(c);
+    if (denied) return denied;
     const b = await c.req.json<{ rows?: unknown[]; scanned?: unknown[] }>().catch(() => ({}) as { rows?: unknown[]; scanned?: unknown[] });
     if (!Array.isArray(b.rows) || !Array.isArray(b.scanned)) return bad(c, "empty_import");
     if (b.rows.length > MAX_ROWS) return bad(c, "import_too_large");
-    const admins = c.env.ADMIN_EMAILS.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-    const owner = await c.env.DB.prepare("SELECT id FROM users WHERE lower(email) IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL ORDER BY created_at LIMIT 1")
-      .bind(JSON.stringify(admins)).first<{ id: string }>();
-    if (!owner) return c.json({ error: "no_admin" }, 500);
-    // The import records who brought the rows; only the id is read.
-    c.set("user", { id: owner.id } as SessionUser);
 
     // Someone Fitune shows without an email (a platform user) still takes a bed:
     // a generic contact per Fitune account until the report says who she is.

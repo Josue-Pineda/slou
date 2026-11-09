@@ -24,7 +24,8 @@
     "test:teachers": "node scripts/teacher-attendance-test.mjs",
     "test:teacher-pay": "node scripts/teacher-pay-test.mjs",
     "test:kiosk": "node scripts/kiosk-test.mjs",
-    "test:loyalty-pause": "node scripts/loyalty-pause-test.mjs"
+    "test:loyalty-pause": "node scripts/loyalty-pause-test.mjs",
+    "test:extension": "node scripts/extension-platforms-test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "5.3.0",

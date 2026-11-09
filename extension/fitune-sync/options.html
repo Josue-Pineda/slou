@@ -10,8 +10,8 @@
   input { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #ccc; border-radius: 6px; }
   button { margin-top: 12px; padding: 7px 12px; border: 0; border-radius: 6px; background: #222; color: #fff; cursor: pointer; }
   button.secondary { background: #eee; color: #222; }
-  #status { margin-top: 14px; padding: 8px; border-radius: 6px; background: #f4f4f4; white-space: pre-wrap; }
-  #status.bad { background: #fdecea; color: #b3261e; }
+  #status, #pstatus { margin-top: 14px; padding: 8px; border-radius: 6px; background: #f4f4f4; white-space: pre-wrap; }
+  #status.bad, #pstatus.bad { background: #fdecea; color: #b3261e; }
   small { color: #666; }
 </style>
 </head>
@@ -25,6 +25,9 @@
   <button id="save">Guardar</button>
   <button id="now" class="secondary">Sincronizar ahora</button>
   <div id="status">Sin sincronizar todavía.</div>
+  <small style="display:block;margin-top:14px">Cada noche (después de las 11 pm) lee los últimos 7 días de check-ins de Fitpass, TotalPass y Wellhub con las sesiones abiertas en Chrome y los manda a Finanzas → Plataformas.</small>
+  <button id="platforms" class="secondary">Traer check-ins ahora</button>
+  <div id="pstatus">Sin check-ins traídos todavía.</div>
   <script src="options.js"></script>
 </body>
 </html>

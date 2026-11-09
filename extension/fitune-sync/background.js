@@ -1,6 +1,6 @@
 // Reads today's and tomorrow's classes in Fitune's admin and posts their
 // bookings to Slou; when.js decides how often (by class hours, week on Sunday).
-importScripts("when.js");
+importScripts("when.js", "platforms.js");
 const DEFAULT_BASE = "https://slou.jpblabs.workers.dev";
 const ADMIN_URL = "https://admin.fitune.io/admin/app/calendar";
 const EVERY_MIN = 10;
@@ -8,10 +8,26 @@ const EVERY_MIN = 10;
 const schedule = () => chrome.alarms.create("sync", { periodInMinutes: EVERY_MIN, delayInMinutes: 1 });
 chrome.runtime.onInstalled.addListener(schedule);
 chrome.runtime.onStartup.addListener(schedule);
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === "sync") sync(false); });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === "sync") { sync(false); nightly(); } });
 chrome.runtime.onMessage.addListener((m, _s, send) => {
   if (m?.type === "sync-now") { sync(true).then(send); return true; } // two days, right away
+  if (m?.type === "sync-platforms") { platforms(null).then(send); return true; }
 });
+
+// Fitpass, TotalPass and Wellhub check-ins, once a night (platforms.js).
+let platformRun = null;
+async function nightly() {
+  const { lastPlatformsDate = "" } = await chrome.storage.local.get("lastPlatformsDate");
+  const due = platformsDue(new Date(), lastPlatformsDate);
+  // Counted on every attempt: a closed portal session waits for the next night.
+  if (due) { await chrome.storage.local.set({ lastPlatformsDate: due.date }); platforms(due); }
+}
+function platforms(due) {
+  const today = localParts(new Date()).date;
+  const d = due ?? { from: addDays(today, -(SYNC_DAYS - 1)), to: today };
+  platformRun ??= syncPlatforms(d.from, d.to).finally(() => { platformRun = null; });
+  return platformRun;
+}
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
