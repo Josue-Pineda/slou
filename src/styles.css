@@ -347,12 +347,22 @@ select.narrow { width: auto; min-width: 200px; }
 .toggle input { width: 18px; height: 18px; accent-color: var(--ink); }
 .seg.kind { grid-auto-columns: 1fr; max-width: 420px; }
 .product-list a.product-name { text-decoration: none; color: inherit; }
+/* Whole row opens the product; actions and the restock form stay clickable above it. */
+.product-list li { position: relative; }
+.product-list a.product-name::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.product-list .product-actions, .product-list .stock-form { position: relative; z-index: 1; align-items: center; }
+.product-list li:has(a.product-name:hover), .product-list li:has(a.product-name:focus-visible), .product-list li:has(a.edit:hover) { background: var(--card-2); }
+.product-list li { padding-inline: 8px; margin-inline: -8px; border-radius: 12px; }
+.product-list a.product-name strong { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.product-list a.icon-btn.edit { width: 36px; height: 36px; min-height: 36px; text-decoration: none; }
+.product-list a.icon-btn.edit svg { width: 18px; height: 18px; }
 .product-list li { grid-template-columns: minmax(0, 1fr) 110px 90px auto; }
 .menu-search { max-width: 420px; }
 .stock-panel .search { flex-wrap: wrap; }
 .stock-panel .search input { flex: 1; min-width: 180px; }
 @media (max-width: 560px) {
   .product-list li { grid-template-columns: 1fr auto; }
+  .product-list .product-actions { grid-column: auto; justify-content: flex-end; }
 }
 .customer-form label.check { flex-direction: row; align-items: center; gap: 10px; font-size: 0.875rem; }
 .customer-form label.check input { width: 20px; height: 20px; accent-color: var(--ink); }

@@ -31,7 +31,7 @@ struct StaffTabs: View {
     var body: some View {
         TabView(selection: $staff.tab) {
             if isAdmin { SummaryView().tabItem { Label("Resumen", systemImage: "chart.bar") }.tag("resumen") }
-            AgendaView().tabItem { Label("Clases", systemImage: "calendar") }.tag("agenda")
+            AgendaView().tabItem { Label { Text("Clases") } icon: { Image(uiImage: PilatesSymbol.booking.image).renderingMode(.template) } }.tag("agenda")
             if isAdmin { PayrollView().tabItem { Label("Nómina", systemImage: "banknote") }.tag("nomina") }
             NewSaleView().tabItem { Label("Venta", systemImage: "cart") }.tag("venta")
             if isAdmin {

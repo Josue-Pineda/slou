@@ -673,15 +673,26 @@ struct ProductsAdminView: View {
                 Section(name) {
                     ForEach(list) { p in
                         HStack {
+                            // The pencil shows the row is editable without having to tap it first.
                             Button { editing = p } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(p.name).foregroundStyle(p.active ? Color.ink : Color.muted)
-                                    Text(Money.mxn(p.priceCents) + (p.active ? "" : " · oculto")).font(.caption).foregroundStyle(Color.muted)
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(p.name).foregroundStyle(p.active ? Color.ink : Color.muted)
+                                        Text(Money.mxn(p.priceCents) + (p.active ? "" : " · oculto")).font(.caption).foregroundStyle(Color.muted)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    Image(systemName: "pencil")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Color.ink)
+                                        .frame(width: 32, height: 32)
+                                        .background(Circle().fill(Color.page))
+                                        .accessibilityHidden(true)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Editar \(p.name)")
+                            .accessibilityHint("Cambia el precio")
                             Toggle("Visible", isOn: Binding(get: { p.active }, set: { on in Task { await save(p, ActiveBody(active: on)) } }))
                                 .labelsHidden().tint(Color.ink)
                         }

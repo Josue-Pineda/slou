@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Pencil } from "lucide-react";
 import { api, errorText, mxn, pesos, type Category, type Product, type User } from "./api";
 import { Empty, Loading, staffNav, useToast, WorkBar } from "./ui";
 
@@ -143,6 +144,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
           <ul className="product-list">
             {items.map((p) => (
               <li key={p.id} className={p.active ? "" : "inactive"}>
+                {/* The name's link covers the whole row (CSS); the pencil makes "editable" visible without hover. */}
                 <a className="product-name" href={`/staff/productos/${p.id}`}>
                   <strong>{p.name}</strong>
                   {!p.active ? <span className="chip">Oculto</span> : null}
@@ -153,6 +155,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
                 ) : <span className="muted small">{p.package ? `${p.package.credits ?? "Ilimitadas"} ${p.package.credits === 1 ? "clase" : "clases"} · ${p.package.days} días` : "Sin inventario"}</span>}
                 <span className="product-actions">
                   {p.trackStock ? <button className="link" onClick={() => setRestockFor({ id: p.id, qty: "" })}>Entrada</button> : null}
+                  <a className="icon-btn edit" href={`/staff/productos/${p.id}`} title={`Editar ${p.name}`} aria-label={`Editar ${p.name}`}><Pencil aria-hidden /></a>
                 </span>
                 {restockFor?.id === p.id ? (
                   <form className="stock-form" onSubmit={restock}>
