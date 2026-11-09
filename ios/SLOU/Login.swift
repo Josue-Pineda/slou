@@ -112,10 +112,8 @@ struct EntrarView: View {
             Section {
                 if resetPassword { Text("Confirma tu correo con un código para crear o recuperar tu contraseña. Se cerrarán las otras sesiones.").foregroundStyle(Color.bodyText) }
                 if !resetPassword && doors?.email == true && doors?.phone != nil {
-                    Picker("Recibir el código por", selection: $channel) {
-                        Text("Correo").tag("email")
-                        Text("Celular").tag("phone")
-                    }.pickerStyle(.segmented).onChange(of: channel) { to = "" }
+                    PillSwitch(selection: $channel, options: [("email", "Correo"), ("phone", "Celular")], label: "Recibir el código por")
+                        .onChange(of: channel) { to = "" }
                 }
                 if channel == "email" {
                     TextField("tu@correo.com", text: $to).keyboardType(.emailAddress).textContentType(.emailAddress)

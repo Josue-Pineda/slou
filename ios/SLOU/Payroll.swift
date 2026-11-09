@@ -54,11 +54,7 @@ enum PayDate {
 private struct ModePicker: View {
     @Binding var mode: String
     var body: some View {
-        Picker("Vista", selection: $mode) {
-            Text("Semana").tag("semana")
-            Text("Mes").tag("mes")
-        }
-        .pickerStyle(.segmented)
+        PillSwitch(selection: $mode, options: [("semana", "Semana"), ("mes", "Mes")], label: "Vista")
     }
 }
 
@@ -250,11 +246,8 @@ struct PayrollWeekView: View {
                     if let credit = t.creditCents, credit > 0 { Text("\(Money.mxn(credit)) a favor (se le pagó de más)").font(.subheadline).foregroundStyle(Color.ok) }
                 }
                 if t.due > 0 {
-                    Picker("Forma de pago", selection: Binding(get: { methodOf(t) }, set: { method[t.id] = $0 })) {
-                        Text("Transferencia").tag("transfer")
-                        Text("Efectivo").tag("cash")
-                    }
-                    .pickerStyle(.segmented)
+                    PillSwitch(selection: Binding(get: { methodOf(t) }, set: { method[t.id] = $0 }),
+                               options: [("transfer", "Transferencia"), ("cash", "Efectivo")], label: "Forma de pago")
                     Button {
                         Task { await pay([(t, t.due, methodOf(t), t.lastPaidFrom)]) }
                     } label: {
@@ -394,10 +387,7 @@ private struct OtherAmountSheet: View {
                 } header: { Text("Monto") } footer: {
                     Text("Semana \(Money.mxn(teacher.pendingCents))\(teacher.earlierCents > 0 ? " + \(Money.mxn(teacher.earlierCents)) anterior" : "")")
                 }
-                Picker("Forma de pago", selection: $method) {
-                    Text("Transferencia").tag("transfer")
-                    Text("Efectivo").tag("cash")
-                }.pickerStyle(.segmented)
+                PillSwitch(selection: $method, options: [("transfer", "Transferencia"), ("cash", "Efectivo")], label: "Forma de pago")
                 DatePicker("Día", selection: $date, in: ...Fmt.day(today), displayedComponents: .date)
                 TextField("Salió de", text: $paidFrom).autocorrectionDisabled()
                 Button(cents > 0 ? "Registrar \(Money.mxn(cents))" : "Escribe el monto") {

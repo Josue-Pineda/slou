@@ -244,11 +244,10 @@ struct NewSaleView: View {
                     LabeledContent("Total") { Text(Money.mxn(total)).contentTransition(.numericText(value: Double(total))) }.font(.headline)
                         .animation(Motion.snappy, value: total)
                     if total > 0 {
-                        Picker("Pago", selection: $pay) {
-                            Text("Tarjeta").tag("card")
-                            Text("Efectivo").tag("cash")
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Forma de pago").font(Font.tag).foregroundStyle(Color.muted)
+                            PillSwitch(selection: $pay, options: [("card", "Tarjeta"), ("cash", "Efectivo")], label: "Forma de pago")
                         }
-                        .pickerStyle(.segmented)
                     }
                     Button(busy ? "Cobrando…" : "Cobrar \(Money.mxn(total))") { Task { await charge() } }
                         .font(.headline)

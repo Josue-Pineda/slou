@@ -391,11 +391,7 @@ struct ExpenseForm: View {
     var body: some View {
         Form {
             Section {
-                Picker("Tipo", selection: $fixed) {
-                    Text("De una sola vez").tag(false)
-                    Text("Fijo (cada mes)").tag(true)
-                }
-                .pickerStyle(.segmented)
+                PillSwitch(selection: $fixed, options: [(false, "De una sola vez"), (true, "Fijo (cada mes)")], label: "Tipo")
                 .onChange(of: fixed) { pickCategoryForKind() }
                 if fixed {
                     Picker("Gasto fijo", selection: $recurringId) {

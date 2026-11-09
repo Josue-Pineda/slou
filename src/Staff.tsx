@@ -206,8 +206,9 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
             {member && lines.some((l) => l.product.package) ? <p className="muted hint">El paquete queda en la ficha de {member.name?.split(" ")[0] ?? "la clienta"} con sus clases y su vencimiento.</p> : null}
             {needsPayment ? (
               <>
-                <div className="two seg" role="radiogroup" aria-label="Forma de pago">
-                  <button role="radio" aria-checked={pay === "card"} className={pay === "card" ? "on" : ""} onClick={() => setPay("card")}>Tarjeta (terminal)</button>
+                <span className="tag pay-label" id="pay-label">Forma de pago</span>
+                <div className="two seg" role="radiogroup" aria-labelledby="pay-label">
+                  <button role="radio" aria-checked={pay === "card"} className={pay === "card" ? "on" : ""} onClick={() => setPay("card")}>Tarjeta</button>
                   <button role="radio" aria-checked={pay === "cash"} className={pay === "cash" ? "on" : ""} onClick={() => setPay("cash")}>Efectivo</button>
                 </div>
                 {pay === "cash" ? (

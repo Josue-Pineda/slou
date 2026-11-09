@@ -197,8 +197,22 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 .work input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .work select, .work textarea {
   border-radius: var(--r-md); border-color: var(--edge); background-color: var(--card); } /* color only: the select's chevron is a background image */
 .work input:focus-visible, .work select:focus-visible, .work textarea:focus-visible { outline: 3px solid rgb(183 158 129 / 40%); outline-offset: 0; border-color: var(--ink); }
-.work .seg { background: rgb(40 35 19 / 6%); border-radius: 999px; padding: 4px; } /* reads on the canvas and on a card */
-.work .seg button { border-radius: 999px; }
+/* Option switches (.seg): every option is an outlined button, the chosen one is filled with ink.
+   Same look on the canvas, on a card and in a dialog, so it always reads as "pick one". */
+.seg { background: transparent; padding: 0; gap: 8px; border-radius: 0; }
+.seg > button { background: var(--card); color: var(--ink); border: 1.5px solid var(--edge-strong); border-radius: 999px; font-weight: 600; min-height: 44px; }
+.seg > button:hover:not(.on):not(:disabled) { background: var(--card-2); border-color: rgb(40 35 19 / 45%); }
+.seg > button.on { background: var(--ink); border-color: var(--ink); color: var(--card); font-weight: 700; }
+.seg > button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.seg.compact > button { min-height: 40px; }
+/* a check on the chosen option tells it apart from the dark action buttons nearby (Cobrar, Guardar) */
+.seg:not(.compact) > button.on::before { content: ""; display: inline-block; width: 1em; height: 1em; margin-right: 6px; vertical-align: -0.15em;
+  background: currentColor; -webkit-mask: var(--check) center / contain no-repeat; mask: var(--check) center / contain no-repeat;
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E"); }
+.pay-label { display: block; margin-bottom: 8px; }
+.work button.chip { border-color: var(--edge-strong); }
+.work button.chip:hover:not(.on):not(:disabled) { background: var(--card-2); }
+.work button.chip:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .work .chip { background: var(--card); border-color: var(--edge); }
 .work .chip.on { background: var(--ink); border-color: var(--ink); color: var(--card); }
 .work .chip.reward, .work .chip.warn { background: #f7e7d3; border-color: transparent; color: #6b4320; }
@@ -423,8 +437,9 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
 
 /* Switches: the dark pill slides (motion.ts draws it under the options). */
 .seg { position: relative; }
-.seg > button { position: relative; z-index: 1; transition: color 0.2s ease, background-color 0.2s ease; }
-.seg.sliding > button.on { background: transparent; }
+.seg > button { position: relative; z-index: 1; transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease; }
+.seg.sliding > button { background: transparent; }
+.seg.sliding > button.on { border-color: transparent; }
 .seg-pill { position: absolute; z-index: 0; pointer-events: none; }
 
 /* A tap answers right away; a new ticket line slides in. */

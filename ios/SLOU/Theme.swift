@@ -88,26 +88,39 @@ extension View {
 struct PillSwitch<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
-    // The dark pill slides to the tapped option (as on the web) with a light tick.
+    /// Spoken name of the group ("Forma de pago"); optional when a visible title sits above.
+    var label: String? = nil
+    // Every option is an outlined capsule so it reads as "pick one"; the chosen one is
+    // filled with ink and carries a check (as on the web). The dark pill slides with a light tick.
     @Namespace private var pill
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         layout {
-            ForEach(options, id: \.0) { value, label in
+            ForEach(options, id: \.0) { value, text in
+                let on = selection == value
                 Button { withAnimation(Motion.snappy) { selection = value } } label: {
-                    Text(label).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
-                        .foregroundStyle(selection == value ? Color.surface : Color.ink)
-                        .padding(.horizontal, 14).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 44)
-                        .background {
-                            if selection == value { Capsule().fill(Color.ink).matchedGeometryEffect(id: "on", in: pill) }
+                    HStack(spacing: 6) {
+                        if on { Image(systemName: "checkmark").font(.caption.weight(.bold)).accessibilityHidden(true) }
+                        Text(text).font(.subheadline.weight(on ? .bold : .semibold)).multilineTextAlignment(.center)
+                    }
+                    .foregroundStyle(on ? Color.surface : Color.ink)
+                    .padding(.horizontal, 14).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 44)
+                    .background {
+                        if on {
+                            Capsule().fill(Color.ink).matchedGeometryEffect(id: "on", in: pill)
+                        } else {
+                            Capsule().fill(Color.surface).overlay(Capsule().strokeBorder(Color.ink.opacity(0.26), lineWidth: 1.5))
                         }
+                    }
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(selection == value ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
         }
-        .padding(3)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label ?? "")
         .sensoryFeedback(.selection, trigger: selection)
     }
 }
