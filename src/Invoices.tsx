@@ -214,7 +214,7 @@ export function Invoices({ month }: { month: string }) {
       </section>
 
       {toStamp || globalMissing || toComplement ? (
-        <div className="notices">
+        <div className="notices invoice-notices">
           {toComplement ? <p className="notice">{toComplement === 1 ? "1 factura PPD cobrada no tiene" : `${toComplement} facturas PPD cobradas no tienen`} su CFDI de pago (complemento): emítelo en el portal del SAT citando el folio de la factura y pega aquí su folio.</p> : null}
           {toStamp ? <p className="notice">{toStamp === 1 ? "1 factura está" : `${toStamp} facturas están`} por timbrar: ábrela, cópiala al portal del SAT y pega aquí el folio fiscal.</p> : null}
           {globalMissing ? (
