@@ -2,7 +2,7 @@
 // slides up under whichever column ends first, still read left to right.
 // Works on any grid listed in GRIDS (CSS sets the 4px rows once `masonry`
 // is on); re-measures when a card's content or the width changes.
-const GRIDS = ".chart-grid, .teacher-grid, .source-grid, .slot-grid";
+const GRIDS = ".chart-grid, .teacher-grid, .source-grid, .slot-grid, .calc-grid";
 const ROW = 4;
 
 const sized = new WeakSet<Element>();

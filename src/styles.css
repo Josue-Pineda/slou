@@ -745,8 +745,10 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .tax-lines .line.strong { font-weight: 700; border-top: 1px solid var(--line, rgba(0,0,0,.12)); padding-top: 6px; }
 .platform-calc { display: flex; flex-direction: column; gap: 8px; }
 /* Finanzas → Facturas: one calculator per platform, side by side when there is room. */
-.calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; margin-bottom: 16px; align-items: start; }
-.calc-grid .calc-card { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin-top: 14px; align-items: start; }
+.calc-panel { margin-bottom: 16px; }
+.calc-grid .calc-card { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 16px; border-radius: 16px; background: var(--card-2); }
+.calc-grid .calc-card h3 { margin: 0; font-size: 1.05rem; }
 .calc-grid .calc-card > button.primary { align-self: flex-start; }
 /* Facturas' to-do notices sit on the page background, so they take the card surface and a brand accent to stand out. */
 .invoice-notices { margin-bottom: 16px; }
