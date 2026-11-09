@@ -33,6 +33,7 @@
     return null;
   }
 
+  const BACK_DAYS = 3;
   const pad = (n) => String(n).padStart(2, "0");
   // "2026-10-29 13:00:00" (UTC, as Fitune sends it) → studio date and time.
   function local(startAt) {
@@ -47,7 +48,7 @@
     return d;
   }
   const fmt = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
-  const PLATFORM = /fitpass|wellhub|gympass|total\s*pass|classpass/i;
+  const PLATFORM = /fitpass|wellhub|gym[\s_]*pass|total[\s_]*pass|classpass/i; // Fitune's integration says "total_pass"
 
   async function collect(days) {
     const t = findTools();
@@ -61,7 +62,9 @@
         id status attendance paymentMethod
         user { id fullname email partnersCustomer { personalDetails { phoneNumber } } }
         sourceable { __typename ... on TrainerUserSubscriptionType { providerPlan { name } } } } } }`;
-    const from = fmt(dayStartUtc(0)), to = fmt(new Date(dayStartUtc(days).getTime() - 1000));
+    // The last BACK_DAYS too: reception often marks attendance after the class, and
+    // only a later read brings that mark (and a no-show turned attended) to Slou.
+    const from = fmt(dayStartUtc(-BACK_DAYS)), to = fmt(new Date(dayStartUtc(days).getTime() - 1000));
 
     const classes = [];
     for (let page = 1; page <= 10; page++) {

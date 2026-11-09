@@ -275,7 +275,7 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
   app.get("/admin/finance/platforms", admin, async (c) => {
     const month = monthOf(c);
     const db = c.env.DB;
-    const [visits, people, income, unknown] = await db.batch([
+    const [visits, people, income, unknown, checks] = await db.batch([
       db.prepare(
         `SELECT platform, SUM(status = 'attended') AS visits, SUM(status = 'no_show') AS noShows, COUNT(DISTINCT CASE WHEN status = 'attended' THEN user_id END) AS clients
          FROM client_visits WHERE platform IS NOT NULL AND substr(class_date, 1, 7) = ? GROUP BY platform`,
@@ -293,17 +293,29 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
       ).bind(month),
       // Fitune visits imported before the payment option was kept: re-import to fill them.
       db.prepare(`SELECT COUNT(*) AS n FROM client_visits WHERE source = 'fitune' AND payment IS NULL AND status = 'attended' AND substr(class_date, 1, 7) = ?`).bind(month),
+      // Check-ins loaded from each platform's portal (0048); the ones nobody in SLOU
+      // matched are visits the platform still pays.
+      db.prepare(
+        `SELECT k.platform, COUNT(*) AS checkins, SUM(k.visit_id IS NULL) AS unmatched,
+                json_group_array(CASE WHEN k.visit_id IS NULL THEN json_object('date', k.check_date, 'name', k.name) END) AS loose
+         FROM platform_checkins k WHERE substr(k.check_date, 1, 7) = ? GROUP BY k.platform`,
+      ).bind(month),
     ]);
     type V = { platform: string; visits: number; noShows: number; clients: number };
     type P = { platform: string; id: string; name: string; visits: number };
     type I = { id: string; name: string; visitRateCents: number | null; incomeCents: number; reportedVisits: number | null };
+    type K = { platform: string; checkins: number; unmatched: number; loose: string };
     const byName = new Map((income.results as I[]).map((s) => [s.name.toLowerCase().replace(/\s+/g, ""), s]));
     const keys = new Set([...Object.keys(PLATFORM_NAMES).filter((k) => byName.has(k)), ...(visits.results as V[]).map((v) => v.platform)]);
     const platforms = [...keys].filter((k) => k !== "courtesy").map((key) => {
       const v = (visits.results as V[]).find((x) => x.platform === key);
       const src = byName.get(key);
-      const count = v?.visits ?? 0;
+      const k = (checks.results as K[]).find((x) => x.platform === key);
+      const loose = k ? (JSON.parse(k.loose) as ({ date: string; name: string | null } | null)[]).filter((x) => x != null) : [];
+      // Attended in SLOU (platform-confirmed ones included) plus the check-ins nobody matched.
+      const count = (v?.visits ?? 0) + (k?.unmatched ?? 0);
       return {
+        checkins: k?.checkins ?? null, unmatched: loose,
         key, name: PLATFORM_NAMES[key] ?? key, sourceId: src?.id ?? null,
         visits: count, noShows: v?.noShows ?? 0, clients: v?.clients ?? 0,
         incomeCents: src?.incomeCents ?? 0, reportedVisits: src?.reportedVisits ?? null,

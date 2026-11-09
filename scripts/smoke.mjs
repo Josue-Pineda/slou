@@ -1122,6 +1122,24 @@ const pl = (await admin("GET", `/admin/finance/platforms?month=${pl_month}`)).bo
 const pl_wh = pl?.platforms?.find((p) => p.key === "wellhub");
 check("visits per platform with who took them", pl_wh?.visits >= 1 && pl_wh.people.some((x) => x.name === `Fitune B${run}`) && pl.platforms.some((p) => p.key === "fitpass"), pl);
 
+// The platform's own check-ins win over Fitune's mark (0048).
+const pc_day = fu_fd(2);
+const pc_row = { email: `pc-a-${run}@slou.test`, name: `Vivo A${run}`, classDate: pc_day, classTime: "20:00", className: "Pulse", status: "no_show", payment: "fitpass" };
+await lv_post({ rows: [pc_row], scanned: [] });
+const pc_month = pc_day.slice(0, 7);
+const pc_before = (await admin("GET", `/admin/finance/platforms?month=${pc_month}`)).body?.platforms?.find((p) => p.key === "fitpass")?.visits ?? 0;
+check("reception cannot load platform check-ins", (await staff("POST", "/admin/finance/platform-checkins", { platform: "fitpass", from: pc_day, to: pc_day, text: "" })).status === 403);
+const pc = await admin("POST", "/admin/finance/platform-checkins", { platform: "fitpass", from: pc_day, to: pc_day, text: `${pc_day} 20:00 Vivo A${run}\n${pc_day.split("-").reverse().join("/")} 08:00 p.m. Nadie Aqui${run}\nno es un check-in` });
+check("a check-in is matched to that day's visit and turns it attended; one nobody booked stays loose",
+  pc.status === 200 && pc.body.checkins === 2 && pc.body.matched === 1 && pc.body.changed === 1 && pc.body.unmatched.length === 1 && pc.body.unmatched[0].time === "20:00", pc.body);
+await lv_post({ rows: [pc_row], scanned: [] });
+const pc_pl = (await admin("GET", `/admin/finance/platforms?month=${pc_month}`)).body?.platforms?.find((p) => p.key === "fitpass");
+check("Fitune cannot undo a validated check-in, and the loose one is a paid visit",
+  pc_pl?.visits === pc_before + 2 && pc_pl.checkins === 2 && pc_pl.people.some((x) => x.name === `Vivo A${run}`) && pc_pl.unmatched.length === 1, pc_pl);
+const pc_again = await admin("POST", "/admin/finance/platform-checkins", { platform: "fitpass", from: pc_day, to: pc_day, text: `${pc_day} 20:00 Vivo A${run}` });
+check("loading the same range again replaces it", pc_again.body?.checkins === 1 && pc_again.body.matched === 1 && pc_again.body.changed === 0, pc_again.body);
+check("a platform without check-ins is refused", (await admin("POST", "/admin/finance/platform-checkins", { platform: "koltin", from: lv_day, to: lv_day, text: "" })).body?.error === "invalid_platform");
+
 // ---------- Invoices (RESICO) ----------
 check("reception cannot see invoices", (await staff("GET", "/admin/invoices")).status === 403);
 const inv_month = fu_fd(0).slice(0, 7);

@@ -12,7 +12,7 @@ import { Loading, Modal, useToast } from "./ui";
 
 type PaymentMethod = "PUE" | "PPD";
 interface Invoice { id: string; issuedOn: string; period: string; customerId: string | null; incomeEntryId: string | null; customer: string; rfc: string | null; kind: InvoiceKind; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number; paymentMethod: PaymentMethod; paymentUuid: string | null; sourceId: string | null; source: string | null; concept: string | null; subtotalCents: number; uuid: string | null; paidOn: string | null; voidedAt: string | null }
-interface Platform { key: string; name: string; sourceId: string | null; visits: number; noShows: number; clients: number; incomeCents: number; reportedVisits: number | null; visitRateCents: number | null; expectedCents: number | null; perVisitCents: number | null; people: { id: string; name: string; visits: number }[] }
+interface Platform { key: string; name: string; sourceId: string | null; visits: number; noShows: number; clients: number; incomeCents: number; reportedVisits: number | null; visitRateCents: number | null; expectedCents: number | null; perVisitCents: number | null; people: { id: string; name: string; visits: number }[]; checkins?: number | null; unmatched?: { date: string; name: string | null }[] }
 
 const KIND: Record<InvoiceKind, string> = { moral: "Empresa (retiene)", general: "Persona o público" };
 const FROM = { subtotal: "Subtotal (sin IVA)", deposit: "Lo que depositaron", with_vat: "Precio con IVA incluido" } as const;
@@ -546,8 +546,9 @@ function IssuerForm({ issuer, onClose, onSaved }: { issuer: Issuer | null; onClo
 // ---------------------------------------------------------------- Platforms
 
 export function Platforms({ month }: { month: string }) {
-  const { data, error } = useLoad<{ platforms: Platform[]; withoutPayment: number }>(`/admin/finance/platforms?month=${month}`);
+  const { data, error, reload } = useLoad<{ platforms: Platform[]; withoutPayment: number }>(`/admin/finance/platforms?month=${month}`);
   const [open, setOpen] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   if (error) return <p className="error">{error}</p>;
   if (!data) return <Loading />;
   return (
@@ -568,18 +569,77 @@ export function Platforms({ month }: { month: string }) {
           </button>
         ))}
       </div>
+      <p><button type="button" onClick={() => setLoading(true)}>Cargar check-ins de una plataforma</button></p>
       {open ? (() => {
         const p = data.platforms.find((x) => x.key === open)!;
         return (
           <section className="panel">
             <h2>Clientas de {p.name} en {monthName(month, { month: "long" })}</h2>
+            {p.checkins != null ? <p className="muted">{p.name} validó {p.checkins} check-ins este mes{p.unmatched?.length ? `; ${p.unmatched.length} sin reserva en SLOU (cuentan como visita pagada)` : "; todos ligados a una clienta"}.</p> : <p className="muted">Sin check-ins cargados de {p.name}: las visitas salen de las asistencias de Fitune y de SLOU.</p>}
             {p.people.length === 0 ? <p className="muted">Nadie tomó clase con {p.name} este mes.</p> : (
               <ul className="changes">{p.people.map((x) => <li key={x.id}><strong>{x.name}</strong> · {x.visits} {x.visits === 1 ? "clase" : "clases"}</li>)}</ul>
             )}
+            {p.unmatched?.length ? (
+              <>
+                <h3>Check-ins sin reserva en SLOU</h3>
+                <ul className="changes">{p.unmatched.map((x, i) => <li key={i}><strong>{x.name ?? "Sin nombre"}</strong> · {dayLabel(x.date)}</li>)}</ul>
+              </>
+            ) : null}
           </section>
         );
       })() : null}
+      {loading ? <CheckinsForm month={month} onClose={() => setLoading(false)} onSaved={reload} /> : null}
     </>
   );
 }
 
+
+// Pastes a platform's check-in report; the server matches each line to the
+// visit of that day and person, which then counts as attended with the platform.
+const CHECKIN_PLATFORMS = [["fitpass", "Fitpass"], ["totalpass", "TotalPass"], ["wellhub", "Wellhub"]] as const;
+interface CheckinResult { checkins: number; matched: number; changed: number; unmatched: { date: string; time: string | null; name: string | null }[] }
+
+function CheckinsForm({ month, onClose, onSaved }: { month: string; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const last = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
+  const [f, setF] = useState({ platform: "fitpass", from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}`, text: "" });
+  const [result, setResult] = useState<CheckinResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await api<CheckinResult>("/admin/finance/platform-checkins", { method: "POST", body: f });
+      setResult(r);
+      onSaved();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "No se pudo cargar", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Cargar check-ins de una plataforma" onClose={onClose}>
+      <form onSubmit={submit}>
+        <p className="muted">Copia del portal de la plataforma los check-ins validados del periodo, uno por línea: fecha, hora y nombre (por ejemplo «08/11/2026 08:53 Diana Ruiz»). De Wellhub, que no da nombres, basta la fecha y cuántos llegaron («2026-11-08 2»). Lo que cargues reemplaza lo cargado antes para esa plataforma y esas fechas.</p>
+        <label>Plataforma
+          <select value={f.platform} onChange={(e) => setF({ ...f, platform: e.target.value })}>
+            {CHECKIN_PLATFORMS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+          </select>
+        </label>
+        <div className="row">
+          <label>Desde<input type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} required /></label>
+          <label>Hasta<input type="date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} required /></label>
+        </div>
+        <label>Check-ins<textarea rows={8} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} required /></label>
+        {result ? (
+          <div className="notice">
+            <p><strong>{result.checkins} check-ins cargados.</strong> {result.matched} ligados a una clienta ({result.changed} se corrigieron a «asistió» con la plataforma); {result.unmatched.length} sin reserva en SLOU.</p>
+            {result.unmatched.length ? <ul className="changes">{result.unmatched.map((x, i) => <li key={i}>{dayLabel(x.date)} {x.time ?? ""} · {x.name ?? "Sin nombre"}</li>)}</ul> : null}
+          </div>
+        ) : null}
+        <button type="submit" className="primary" disabled={busy}>{busy ? "Cargando…" : "Cargar"}</button>
+      </form>
+    </Modal>
+  );
+}

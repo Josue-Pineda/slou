@@ -136,8 +136,14 @@ export async function platformIncome(db: D1Database, from: string, to: string) {
        WHERE k.voided_at IS NULL AND substr(k.class_date, 1, 7) BETWEEN ? AND ? GROUP BY s.id, month`,
     ).bind(from, to),
     db.prepare(
-      `SELECT platform, substr(class_date, 1, 7) AS month, COUNT(*) AS visits FROM client_visits
-       WHERE platform IS NOT NULL AND status = 'attended' AND substr(class_date, 1, 7) BETWEEN ? AND ? GROUP BY platform, month`,
+      // Attended visits plus the platform's own check-ins nobody in SLOU matched (0048).
+      `SELECT platform, month, COUNT(*) AS visits FROM (
+         SELECT platform, substr(class_date, 1, 7) AS month FROM client_visits
+         WHERE platform IS NOT NULL AND status = 'attended' AND substr(class_date, 1, 7) BETWEEN ?1 AND ?2
+         UNION ALL
+         SELECT platform, substr(check_date, 1, 7) FROM platform_checkins
+         WHERE visit_id IS NULL AND substr(check_date, 1, 7) BETWEEN ?1 AND ?2)
+       GROUP BY platform, month`,
     ).bind(from, to),
     db.prepare(
       `SELECT source_id AS sourceId, period AS month, SUM(amount_cents) AS cents FROM income_entries

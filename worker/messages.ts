@@ -108,15 +108,15 @@ interface PackRow { email: string; name?: string; membership: string; purchasedO
 interface VisitRow { email: string; name?: string; phone?: string; classDate: string; classTime?: string; className?: string; status: string; payment?: string; seq?: string }
 
 const STATUSES = ["attended", "booked", "cancelled", "no_show"] as const;
-const PLATFORMS = /fitpass|total\s*pass|wellhub|gympass|classpass|koltin|cortes[ií]a|free|gratis/i;
+const PLATFORMS = /fitpass|total[\s_]*pass|wellhub|gym[\s_]*pass|classpass|koltin|cortes[ií]a|free|gratis/i;
 const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 // The platform behind a Fitune payment option; null for a studio package.
 export function platformOf(payment: string | undefined): string | null {
   const p = (payment ?? "").toLowerCase();
   if (/fitpass/.test(p)) return "fitpass";
-  if (/total\s*pass/.test(p)) return "totalpass";
-  if (/wellhub|gympass/.test(p)) return "wellhub";
+  if (/total[\s_]*pass/.test(p)) return "totalpass";  // Fitune's integration says "total_pass"
+  if (/wellhub|gym[\s_]*pass/.test(p)) return "wellhub";
   if (/classpass/.test(p)) return "classpass";
   if (/koltin/.test(p)) return "koltin";
   if (/cortes[ií]a|free|gratis/.test(p)) return "courtesy";
@@ -310,8 +310,10 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
       `INSERT INTO client_visits (id, user_id, package_id, source, external_id, class_date, class_time, class_name, status, payment, platform, created_at)
        SELECT j.value ->> 'id', j.value ->> 'userId', j.value ->> 'packageId', 'fitune', j.value ->> 'ext', j.value ->> 'date',
               j.value ->> 'time', j.value ->> 'className', j.value ->> 'status', j.value ->> 'payment', j.value ->> 'platform', ? FROM json_each(?) j WHERE true
-       ON CONFLICT DO UPDATE SET status = excluded.status, package_id = COALESCE(excluded.package_id, client_visits.package_id),
-              payment = COALESCE(excluded.payment, client_visits.payment), platform = COALESCE(excluded.platform, client_visits.platform)`,
+       ON CONFLICT DO UPDATE SET package_id = COALESCE(excluded.package_id, client_visits.package_id), payment = COALESCE(excluded.payment, client_visits.payment),
+              -- A visit the platform validated (0048) stays attended with that platform.
+              status = CASE WHEN client_visits.platform_checkin_at IS NULL THEN excluded.status ELSE client_visits.status END,
+              platform = CASE WHEN client_visits.platform_checkin_at IS NULL THEN COALESCE(excluded.platform, client_visits.platform) ELSE client_visits.platform END`,
     ).bind(at, JSON.stringify(newVisits)),
     // Every imported class and package belongs to the client with the email in its
     // Fitune id. Undoes earlier merges of two accounts that shared a phone. Only the
@@ -330,7 +332,14 @@ async function importFitune(c: Ctx, kind: "packs" | "attendance" | "contacts", r
   ]);
   if (kind === "attendance") {
     // A class that already happened and was booked from Fitune: its booking takes Fitune's outcome.
-    const past = newVisits.map((v) => ({ ext: v.ext, userId: v.userId, date: v.date, time: v.time ?? "", status: v.status, platform: v.platform, packageId: v.packageId, past: true }));
+    const { results: confirmed } = await db.prepare(
+      "SELECT external_id AS ext, platform FROM client_visits WHERE source = 'fitune' AND platform_checkin_at IS NOT NULL AND external_id IN (SELECT value FROM json_each(?))",
+    ).bind(JSON.stringify(newVisits.map((v) => v.ext))).all<{ ext: string; platform: string }>();
+    const byPlatform = new Map(confirmed.map((r) => [r.ext, r.platform]));
+    const past = newVisits.map((v) => {
+      const p = byPlatform.get(v.ext);
+      return { ext: v.ext, userId: v.userId, date: v.date, time: v.time ?? "", status: p ? "attended" : v.status, platform: p ?? v.platform, packageId: v.packageId, past: true };
+    });
     const sync = await syncFituneBookings(c, [...bookings, ...past], staffId);
     return { ...summary, bookings: sync.created, bookingsUpdated: sync.updated, issues: [...summary.issues, ...sync.issues].slice(0, 20), issueCount: summary.issueCount + sync.issues.length };
   }
