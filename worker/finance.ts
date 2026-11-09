@@ -122,17 +122,19 @@ export type MonthInvoice = ReturnType<typeof shapeInvoice>;
 // Until something is collected, the month carries an estimate, marked as such:
 // the open invoices for that period, else the platform's own rule — classes ×
 // class rate (Koltin, a subtotal) or attended visits × visit rate (Fitpass, $80
-// with VAT). A platform without a rate (TotalPass, Wellhub) shows its check-ins
-// and no money until it is invoiced or collected: amounts are never averaged
-// or guessed. The estimate is the deposit, as Facturas books it on collection:
-// subtotal + VAT − the withholdings of the platform's fiscal customer.
+// with VAT). A platform without a rate shows its check-ins and no money until
+// it is invoiced or collected: amounts are never averaged or guessed. The
+// estimate is the deposit, as Facturas books it on collection: subtotal + VAT −
+// the withholdings of the platform's fiscal customer — or, when the platform
+// keeps a commission, visits × its net rate per visit (visit_net_cents, 0051),
+// read from its own payment reports.
 // Each row also carries the gross (subtotal + VAT, before withholdings): the
 // figure the reception spreadsheet writes down, next to the net deposit.
 export type PlatformBasis = "collected" | "invoiced" | "classes" | "visits" | "none";
 const platformKey = (name: string) => name.toLowerCase().replace(/\s+/g, "");
 export async function platformIncome(db: D1Database, from: string, to: string) {
   const [sources, classes, visits, entries, invoices, customers] = await db.batch([
-    db.prepare("SELECT id, name, visit_rate_cents AS visitRateCents, class_rate_cents IS NOT NULL AS perClass FROM income_sources WHERE kind = 'platform' AND active = 1 ORDER BY name"),
+    db.prepare("SELECT id, name, visit_rate_cents AS visitRateCents, visit_net_cents AS visitNetCents, class_rate_cents IS NOT NULL AS perClass FROM income_sources WHERE kind = 'platform' AND active = 1 ORDER BY name"),
     db.prepare(
       `SELECT s.id AS sourceId, substr(k.class_date, 1, 7) AS month, SUM(1 - k.cancelled) AS classes,
               COALESCE(SUM(CASE WHEN k.cancelled = 0 THEN COALESCE(${CLASS_GROUP_RATE_SQL}, 0) ELSE 0 END), 0) AS cents
@@ -159,7 +161,7 @@ export async function platformIncome(db: D1Database, from: string, to: string) {
     db.prepare(`${INVOICE_SQL} AND i.period BETWEEN ? AND ?`).bind(from, to),
     db.prepare("SELECT source_id AS sourceId, kind, retains_vat AS retainsVat FROM tax_customers WHERE source_id IS NOT NULL AND active = 1"),
   ]);
-  type Src = { id: string; name: string; visitRateCents: number | null; perClass: number };
+  type Src = { id: string; name: string; visitRateCents: number | null; visitNetCents: number | null; perClass: number };
   const key = (a: string | null, m: string) => `${a}|${m}`;
   const sumBy = <T,>(rows: T[], k: (r: T) => string, v: (r: T) => number) => rows.reduce((m, r) => m.set(k(r), (m.get(k(r)) ?? 0) + v(r)), new Map<string, number>());
   const shaped = (invoices.results as InvoiceRow[]).map(shapeInvoice);
@@ -191,9 +193,14 @@ export async function platformIncome(db: D1Database, from: string, to: string) {
     if (collectedCents > 0) basis = "collected";
     else if (open.get(k)) { basis = "invoiced"; estimateCents = open.get(k)!; estimateGrossCents = openGross.get(k) ?? 0; }
     else if (src.perClass && cls?.cents) { basis = "classes"; estimateCents = deposit(cls.cents); estimateGrossCents = cls.cents + invoiceMath(cls.cents, r).vat; }
+    else if (src.visitNetCents && nVisits) {
+      // The platform's own net per visit is the deposit; the gross comes from its rate, else is worked back.
+      basis = "visits"; estimateCents = src.visitNetCents * nVisits;
+      estimateGrossCents = src.visitRateCents ? src.visitRateCents * nVisits : grossOf(estimateCents);
+    }
     else if (src.visitRateCents && nVisits) { basis = "visits"; estimateCents = deposit(splitWithVat(src.visitRateCents * nVisits, r.vat).subtotal); estimateGrossCents = src.visitRateCents * nVisits; }
     return {
-      month, sourceId: src.id, name: src.name, visits: nVisits, classes: cls?.classes ?? 0, visitRateCents: src.visitRateCents,
+      month, sourceId: src.id, name: src.name, visits: nVisits, classes: cls?.classes ?? 0, visitRateCents: src.visitRateCents, visitNetCents: src.visitNetCents,
       collectedCents, collectedGrossCents, openInvoiceCents: open.get(k) ?? 0, estimateCents, estimateGrossCents, basis,
     };
   }));
@@ -804,7 +811,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const db = c.env.DB;
     const [sources, entries, prev, inv, counterDays] = await db.batch([
       db.prepare(
-        `SELECT s.id, s.name, s.kind, s.visit_rate_cents AS visitRateCents, CASE WHEN s.class_rate_cents IS NOT NULL THEN COALESCE(${classGroupRateSQL("?2")}, 0) END AS classRateCents, s.active,
+        `SELECT s.id, s.name, s.kind, s.visit_rate_cents AS visitRateCents, s.visit_net_cents AS visitNetCents, CASE WHEN s.class_rate_cents IS NOT NULL THEN COALESCE(${classGroupRateSQL("?2")}, 0) END AS classRateCents, s.active,
                 (SELECT COALESCE(SUM(CASE WHEN k.cancelled = 0 THEN COALESCE(${CLASS_GROUP_RATE_SQL}, 0) ELSE 0 END), 0) FROM teacher_classes k WHERE k.source_id = s.id AND k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ?1) AS expectedCents,
                 CASE WHEN s.class_rate_cents IS NOT NULL THEN (SELECT COUNT(*) FROM teacher_classes k
                   WHERE k.source_id = s.id AND k.voided_at IS NULL AND k.cancelled = 0 AND substr(k.class_date, 1, 7) = ?1) END AS classes
@@ -867,20 +874,46 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     return c.json({ id });
   });
 
+  // Per-visit rates: gross (with VAT, what the platform reports) and net (what it deposits).
+  const visitRates = (b: { visitRateCents?: number | null; visitNetCents?: number | null }) => {
+    for (const v of [b.visitRateCents, b.visitNetCents]) if (v !== undefined && v !== null && !isCents(v, 1)) return "invalid_rate";
+    if (b.visitRateCents != null && b.visitNetCents != null && b.visitNetCents > b.visitRateCents) return "net_above_rate";
+    return null;
+  };
+
   app.post("/admin/finance/sources", admin, async (c) => {
-    const b = await c.req.json<{ name?: string; kind?: string; visitRateCents?: number | null; classRateCents?: number | null }>();
+    const b = await c.req.json<{ name?: string; kind?: string; visitRateCents?: number | null; visitNetCents?: number | null; classRateCents?: number | null }>();
     if (b.classRateCents !== undefined && b.classRateCents !== null && !isCents(b.classRateCents, 1)) return bad(c, "invalid_rate");
     const name = text(b.name, 40);
     if (!name) return bad(c, "invalid_name");
     if (b.kind !== "platform" && b.kind !== "other") return bad(c, "invalid_kind");
-    if (b.visitRateCents !== undefined && b.visitRateCents !== null && !isCents(b.visitRateCents, 1)) return bad(c, "invalid_rate");
+    const rateError = visitRates(b);
+    if (rateError) return bad(c, rateError);
     const id = crypto.randomUUID();
-    const res = await c.env.DB.prepare("INSERT INTO income_sources (id, name, kind, visit_rate_cents, class_rate_cents, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
-      .bind(id, name, b.kind, b.visitRateCents ?? null, b.classRateCents ?? null, now())
+    const res = await c.env.DB.prepare("INSERT INTO income_sources (id, name, kind, visit_rate_cents, visit_net_cents, class_rate_cents, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+      .bind(id, name, b.kind, b.visitRateCents ?? null, b.visitNetCents ?? null, b.classRateCents ?? null, now())
       .run();
     if (!res.meta.changes) return bad(c, "source_exists", 409);
     if (b.classRateCents != null) await c.env.DB.prepare("INSERT INTO class_group_rates (source_id, starts_on, rate_cents) VALUES (?, '0000-01-01', ?)").bind(id, b.classRateCents).run();
     return c.json({ id });
+  });
+
+  // Change a source's per-visit rates (null clears one). Only the estimate of
+  // months not yet collected moves: recorded income keeps its amounts.
+  app.patch("/admin/finance/sources/:id", admin, async (c) => {
+    const b = await c.req.json<{ visitRateCents?: number | null; visitNetCents?: number | null }>();
+    const cur = await c.env.DB.prepare("SELECT visit_rate_cents AS visitRateCents, visit_net_cents AS visitNetCents FROM income_sources WHERE id = ?")
+      .bind(c.req.param("id")).first<{ visitRateCents: number | null; visitNetCents: number | null }>();
+    if (!cur) return bad(c, "source_not_found", 404);
+    const next = {
+      visitRateCents: b.visitRateCents === undefined ? cur.visitRateCents : b.visitRateCents,
+      visitNetCents: b.visitNetCents === undefined ? cur.visitNetCents : b.visitNetCents,
+    };
+    const rateError = visitRates(next);
+    if (rateError) return bad(c, rateError);
+    await c.env.DB.prepare("UPDATE income_sources SET visit_rate_cents = ?, visit_net_cents = ? WHERE id = ?")
+      .bind(next.visitRateCents, next.visitNetCents, c.req.param("id")).run();
+    return c.json({ ok: true });
   });
 
   // ---------- expenses ----------

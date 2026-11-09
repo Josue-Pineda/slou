@@ -1233,6 +1233,18 @@ const est_in = (await admin("GET", `/admin/finance/income?month=${est_month}`)).
 const est_fp = est_in.totals.platforms.find((p) => p.sourceId === "src-fitpass");
 // 3 x $80 = $240 with VAT -> subtotal 206.90; deposit = 206.90 + 33.10 - 2.59 ISR - 22.07 VAT withheld = 215.34.
 check("Fitpass with visits and nothing collected is estimated as its deposit (3 x $80 -> $215.34)", est_fp?.basis === "visits" && est_fp.visits === 3 && est_fp.estimateCents === 21534, est_fp);
+// A platform that keeps a commission: its net per visit (0051) is the deposit; the gross stays rate x visits.
+const net_set = await admin("PATCH", "/admin/finance/sources/src-fitpass", { visitNetCents: 7000 });
+const est_net = (await admin("GET", `/admin/finance/income?month=${est_month}`)).body;
+const est_fpn = est_net.totals.platforms.find((p) => p.sourceId === "src-fitpass");
+check("a net rate per visit sets the estimate (3 x $70 = $210) and keeps the gross (3 x $80)", net_set.body?.ok && est_fpn?.basis === "visits" && est_fpn.estimateCents === 21000 && est_fpn.estimateGrossCents === 24000
+  && est_net.sources.find((x) => x.id === "src-fitpass")?.visitNetCents === 7000, est_fpn);
+const net_bad = await admin("PATCH", "/admin/finance/sources/src-fitpass", { visitNetCents: 9000 });
+const net_404 = await admin("PATCH", "/admin/finance/sources/nope", { visitNetCents: 100 });
+const net_clear = await admin("PATCH", "/admin/finance/sources/src-fitpass", { visitNetCents: null });
+const est_fpc = (await admin("GET", `/admin/finance/income?month=${est_month}`)).body.totals.platforms.find((p) => p.sourceId === "src-fitpass");
+check("a net above the gross rate and an unknown source are refused; clearing the net goes back to rate minus withholdings", net_bad.body?.error === "net_above_rate" && net_404.status === 404
+  && net_clear.body?.ok && est_fpc?.estimateCents === 21534 && est_fpc.visitRateCents === 8000, { net_bad: net_bad.body, net_404: net_404.status, est_fpc });
 const est_sum = (await admin("GET", `/admin/finance/summary?month=${est_month}`)).body;
 check("the estimate goes into the income statement, marked, and the trend", est_sum.income.estimated >= 21534 && est_sum.income.total === est_in.totals.income.total
   && est_sum.income.estimated_detail.some((r) => r.name === "Fitpass" && r.basis === "visits" && r.cents === 21534) && est_sum.trend.at(-1).result === est_sum.result, est_sum.income);

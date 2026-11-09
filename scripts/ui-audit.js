@@ -36,7 +36,10 @@ const FORM_BUTTONS = ["Registrar clase", "Agregar maestra", "Tarifa por asistenc
   "Ordenar"];
 
 // Openers found by selector, for sheets whose button text changes (a summary line).
-const OPENERS = [".line-open", '.line-open[data-kind="general"]'];
+// A platform card in Ingresos opens its income form, whose "Cambiar tarifa" opens the rates form.
+const OPENERS = [".line-open", '.line-open[data-kind="general"]', ".source-grid .panel.source"];
+// Buttons inside an opened sheet that open a second form (nothing is saved by clicking them).
+const INNER_FORMS = ["Corregir", "Cambiar tarifa"];
 
 // Every page of the work area (staffNav in src/ui.tsx, plus the ones reached from it).
 // A page added to the menu should be added here too; links on the current page are
@@ -91,12 +94,13 @@ async function uiAudit({ widths = [390, 820, 1440], wait = 1500, paths, dialogs 
           if (!modal) continue;
           for (const i of auditDocument(win, modal)) issues.push({ width, path: `${path} › ${selector}`, ...i });
           checked.push(`${width} ${path} › ${selector}`);
-          const fix = [...modal.querySelectorAll("button")].find((b) => b.textContent.trim() === "Corregir");
+          const fix = [...modal.querySelectorAll("button")].find((b) => INNER_FORMS.includes(b.textContent.trim()));
           if (fix) {
+            const name = fix.textContent.trim();
             fix.click();
             await new Promise((ok) => setTimeout(ok, 300));
-            for (const i of auditDocument(win, win.document.querySelector(".modal"))) issues.push({ width, path: `${path} › ${selector} › Corregir`, ...i });
-            checked.push(`${width} ${path} › ${selector} › Corregir`);
+            for (const i of auditDocument(win, win.document.querySelector(".modal"))) issues.push({ width, path: `${path} › ${selector} › ${name}`, ...i });
+            checked.push(`${width} ${path} › ${selector} › ${name}`);
           }
           win.document.querySelector('.modal [aria-label="Cerrar"]')?.click();
           await new Promise((ok) => setTimeout(ok, 300));

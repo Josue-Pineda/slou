@@ -768,7 +768,7 @@ function TiersForm({ tiers, onClose, onSaved }: { tiers: Tier[]; onClose: () => 
 
 // ---------------------------------------------------------------- Ingresos
 
-interface Source { id: string; name: string; kind: "platform" | "other"; visitRateCents: number | null; classRateCents: number | null; expectedCents: number; classes: number | null; active: number }
+interface Source { id: string; name: string; kind: "platform" | "other"; visitRateCents: number | null; visitNetCents: number | null; classRateCents: number | null; expectedCents: number; classes: number | null; active: number }
 interface IncomeRow { id: string; sourceId: string; source: string; kind: string; period: string; receivedOn: string | null; amountCents: number; visits: number | null; note: string | null; voidedAt: string | null }
 
 // The month's totals, shared by Ingresos, Gastos, Resumen and Inicio (server: monthTotals).
@@ -779,13 +779,13 @@ interface MonthTotals {
   platforms: PlatformIncome[];
 }
 type PlatformBasis = "collected" | "invoiced" | "classes" | "visits" | "none";
-interface PlatformIncome { sourceId: string; name: string; visits: number; classes: number; visitRateCents: number | null; collectedCents: number; openInvoiceCents: number; estimateCents: number; basis: PlatformBasis}
+interface PlatformIncome { sourceId: string; name: string; visits: number; classes: number; visitRateCents: number | null; visitNetCents: number | null; collectedCents: number; openInvoiceCents: number; estimateCents: number; basis: PlatformBasis}
 // Where a platform's month comes from: collected, or how the estimate was worked out.
 const basisLabel = (p: PlatformIncome) => ({
   collected: "Cobrado",
   invoiced: "Estimado: factura por cobrar",
   classes: `Estimado: ${plural(p.classes, "clase", "clases")} × tarifa`,
-  visits: `Estimado: ${plural(p.visits, "visita", "visitas")} × ${p.visitRateCents ? money(p.visitRateCents) : "tarifa"}`,
+  visits: `Estimado: ${plural(p.visits, "visita", "visitas")} × ${p.visitNetCents ? `${money(p.visitNetCents)} neto` : p.visitRateCents ? money(p.visitRateCents) : "tarifa"}`,
   none: p.visits ? "Sin tarifa para estimar" : "Sin visitas ni cobro",
 })[p.basis];
 type InvoiceStatus = "open" | "linked" | "same_day" | "counted";
@@ -802,7 +802,7 @@ const INVOICE_STATUS: Record<InvoiceStatus, { label: string; cls: string; title:
 function Income({ month }: { month: string }) {
   const voidRow = useVoid();
   const { data, error, reload } = useLoad<IncomeData>(`/admin/finance/income?month=${month}`);
-  const [modal, setModal] = useState<null | { kind: "entry"; source?: Source } | { kind: "source" }>(null);
+  const [modal, setModal] = useState<null | { kind: "entry"; source?: Source } | { kind: "source"; source?: Source }>(null);
   const bySource = useMemo(() => {
     const m = new Map<string, { cents: number; visits: number }>();
     data?.entries.filter((e) => !e.voidedAt).forEach((e) => {
@@ -962,18 +962,20 @@ function Income({ month }: { month: string }) {
         )}
       </section>
 
-      {modal?.kind === "entry" ? <IncomeForm month={month} sources={sources} initial={modal.source} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
-      {modal?.kind === "source" ? <SourceForm onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
+      {modal?.kind === "entry" ? <IncomeForm month={month} sources={sources} initial={modal.source} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} onRates={(x) => setModal({ kind: "source", source: x })} /> : null}
+      {modal?.kind === "source" ? <SourceForm source={modal.source} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
     </>
   );
 }
 
-function IncomeForm({ month, sources, initial, onClose, onSaved }: { month: string; sources: Source[]; initial?: Source; onClose: () => void; onSaved: () => void }) {
+function IncomeForm({ month, sources, initial, onClose, onSaved, onRates }: { month: string; sources: Source[]; initial?: Source; onClose: () => void; onSaved: () => void; onRates: (x: Source) => void }) {
   const act = useAction();
   const expected = (x?: Source) => (x?.classRateCents && x.classes ? String(x.expectedCents / 100) : "");
   const [f, setF] = useState({ sourceId: initial?.id ?? sources[0]?.id ?? "", amount: expected(initial), visits: "", receivedOn: "", note: "" });
   const source = sources.find((x) => x.id === f.sourceId);
-  const setVisits = (v: string) => setF((cur) => ({ ...cur, visits: v, amount: source?.visitRateCents && v ? String((Number(v) * source.visitRateCents) / 100) : cur.amount }));
+  // What lands in the bank per visit: the net rate when the platform keeps a commission, else the rate.
+  const perVisit = source?.visitNetCents ?? source?.visitRateCents ?? null;
+  const setVisits = (v: string) => setF((cur) => ({ ...cur, visits: v, amount: perVisit && v ? String((Number(v) * perVisit) / 100) : cur.amount }));
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     act(() => api("/admin/finance/income", { method: "POST", body: { sourceId: f.sourceId, period: month, amountCents: pesos(f.amount), visits: f.visits ? Number(f.visits) : null, receivedOn: f.receivedOn || null, note: f.note || null } }), "Ingreso registrado", onSaved);
@@ -988,7 +990,12 @@ function IncomeForm({ month, sources, initial, onClose, onSaved }: { month: stri
           <label><span className="tag">Visitas <span className="muted">(opcional)</span></span><input type="number" min={0} value={f.visits} onChange={(e) => setVisits(e.target.value)} /></label>
           <label><span className="tag">Monto</span><input required inputMode="decimal" placeholder="$" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
         </div>
-        {source?.visitRateCents ? <p className="muted hint">{source.name} paga {money(source.visitRateCents)} por visita: escribe las visitas y el monto se calcula solo.</p> : null}
+        {source?.kind === "platform" ? (
+          <p className="muted hint">
+            {perVisit ? <>{source.name} deposita {money(perVisit)} por visita{source.visitNetCents && source.visitRateCents ? <> ({money(source.visitRateCents)} con IVA, menos su comisión)</> : null}: escribe las visitas y el monto se calcula solo. </> : <>{source.name} no tiene tarifa por visita. </>}
+            <button type="button" className="link" onClick={() => onRates(source)}>Cambiar tarifa</button>
+          </p>
+        ) : null}
         <label><span className="tag">Día que llegó el dinero <span className="muted">(opcional)</span></span><input type="date" value={f.receivedOn} onChange={(e) => setF({ ...f, receivedOn: e.target.value })} /></label>
         <label><span className="tag">Nota <span className="muted">(opcional)</span></span><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
         <p className="muted hint">Se cuenta en {monthName(month)} aunque la plataforma pague después.</p>
@@ -998,23 +1005,34 @@ function IncomeForm({ month, sources, initial, onClose, onSaved }: { month: stri
   );
 }
 
-function SourceForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function SourceForm({ source, onClose, onSaved }: { source?: Source; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const [f, setF] = useState({ name: "", kind: "platform", rate: "" });
+  const pesosOf = (c: number | null | undefined) => (c != null ? String(c / 100) : "");
+  const [f, setF] = useState({ name: source?.name ?? "", kind: source?.kind ?? "platform", rate: pesosOf(source?.visitRateCents), net: pesosOf(source?.visitNetCents) });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    act(() => api("/admin/finance/sources", { method: "POST", body: { name: f.name, kind: f.kind, visitRateCents: centsOrNull(f.rate) } }), "Origen agregado", onSaved);
+    const rates = { visitRateCents: centsOrNull(f.rate), visitNetCents: f.kind === "platform" ? centsOrNull(f.net) : null };
+    if (source) act(() => api(`/admin/finance/sources/${source.id}`, { method: "PATCH", body: rates }), "Tarifa guardada", onSaved);
+    else act(() => api("/admin/finance/sources", { method: "POST", body: { name: f.name, kind: f.kind, ...rates } }), "Origen agregado", onSaved);
   };
   return (
-    <Modal title="Agregar origen de ingreso" onClose={onClose}>
+    <Modal title={source ? `Tarifa de ${source.name}` : "Agregar origen de ingreso"} onClose={onClose}>
       <form className="product-form" onSubmit={submit}>
-        <label><span className="tag">Nombre</span><input required autoFocus value={f.name} placeholder="Ej. ClassPass" onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
-        <div className="seg kind" role="radiogroup" aria-label="Tipo">
-          <button type="button" role="radio" aria-checked={f.kind === "platform"} className={f.kind === "platform" ? "on" : ""} onClick={() => setF({ ...f, kind: "platform" })}>Plataforma</button>
-          <button type="button" role="radio" aria-checked={f.kind === "other"} className={f.kind === "other" ? "on" : ""} onClick={() => setF({ ...f, kind: "other" })}>Otro ingreso</button>
+        {source ? null : (
+          <>
+            <label><span className="tag">Nombre</span><input required autoFocus value={f.name} placeholder="Ej. ClassPass" onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+            <div className="seg kind" role="radiogroup" aria-label="Tipo">
+              <button type="button" role="radio" aria-checked={f.kind === "platform"} className={f.kind === "platform" ? "on" : ""} onClick={() => setF({ ...f, kind: "platform" })}>Plataforma</button>
+              <button type="button" role="radio" aria-checked={f.kind === "other"} className={f.kind === "other" ? "on" : ""} onClick={() => setF({ ...f, kind: "other" })}>Otro ingreso</button>
+            </div>
+          </>
+        )}
+        <div className="form-row">
+          <label><span className="tag">Pago por visita, con IVA <span className="muted">(opcional)</span></span><input autoFocus={!!source} inputMode="decimal" placeholder="$" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} /></label>
+          {f.kind === "platform" ? <label><span className="tag">Neto que deposita <span className="muted">(opcional)</span></span><input inputMode="decimal" placeholder="$" value={f.net} onChange={(e) => setF({ ...f, net: e.target.value })} /></label> : null}
         </div>
-        <label><span className="tag">Pago por visita <span className="muted">(opcional)</span></span><input inputMode="decimal" placeholder="$" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} /></label>
-        <button type="submit" className="primary">Agregar</button>
+        {f.kind === "platform" ? <p className="muted hint">Llena el neto si la plataforma cobra comisión: el estimado del mes usa visitas × neto. Sin neto, se calcula con la tarifa menos las retenciones de su cliente fiscal. Los ingresos ya registrados no cambian.</p> : null}
+        <button type="submit" className="primary">{source ? "Guardar tarifa" : "Agregar"}</button>
       </form>
     </Modal>
   );

@@ -164,6 +164,7 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_qty: "Revisa la cantidad.",
   invalid_scheme: "Elige cómo se le paga.",
   invalid_rate: "Escribe el monto de la tarifa.",
+  net_above_rate: "El neto por visita no puede ser mayor que la tarifa con IVA.",
   teacher_exists: "Ya hay una maestra con ese nombre.",
   teacher_email_has_staff_access: "Ese correo ya tiene acceso a recepción o administración. Usa un correo exclusivo para el maestro.",
   teacher_email_in_use: "Ese correo ya está asignado a otro maestro.",
