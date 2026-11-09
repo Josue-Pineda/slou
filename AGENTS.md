@@ -12,7 +12,7 @@ Read it first; open the agent in `~/Documents/Slou` when you can.
 | `worker/` | Cloudflare Worker (Hono) + D1: every business rule lives here |
 | `migrations/` | D1 migrations, applied by CI when `main` is pushed |
 | `ios/` | Native SwiftUI app (iOS 17); the reference for the Android screens |
-| `android/` | Native Kotlin + Jetpack Compose app (branch `android-base`); see `android/README.md` |
+| `android/` | Native Kotlin + Jetpack Compose app, **clients only** since 3-Nov-2026 (staff features go to iOS); see `android/README.md` |
 | `scripts/` | smoke, fixtures (`ios-fixtures.mjs`, shared by iOS and Android tests), local state |
 
 ## Rules
@@ -28,5 +28,8 @@ Read it first; open the agent in `~/Documents/Slou` when you can.
   `ios/SLOU.xcodeproj/project.pbxproj`. No stash/reset/branch switching in a
   checkout another session may use.
 - Do not invent endpoints or rules: the clients only show what `worker/` decides.
-- Android: port one iOS screen at a time, copy its Spanish text verbatim,
+- Work in a worktree (`git worktree add ../app-<topic>`) and remove it once
+  merged; keep this checkout on `main` (Chrome loads `extension/fitune-sync`
+  from here).
+- Android: client screens only; port one iOS screen at a time, copy its Spanish text verbatim,
   reuse `Api`, the models and `ui/components`; Lucide stays at 1.1.0.

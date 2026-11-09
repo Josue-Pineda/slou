@@ -92,11 +92,18 @@ adb shell am start -n mx.com.sloustudio.app/.MainActivity --es SLOU_DEV_LOGIN ad
 the dev server hands back), `SLOU_CLEAR_SESSION=1`, `SLOU_TAB=<tab id>`,
 `SLOU_SCREEN=entrar|register`.
 
-## Not yet (see the phase plan)
+## Scope and what is left
 
-Remaining staff tabs are paused (phase 3; Venta, Clientas and Resumen are implemented).
-Phase 4 is implemented and tested locally; Play signing, recognized Integrity and physical-device validation remain.
-Play listing and distribution follow in phase 5.
+Since 3-Nov-2026 Android is **for clients only**; staff features are built in iOS.
+The staff screens already in `ui/staff/` (Venta, Clientas, Resumen) stay but are
+not extended. The unfinished Agenda, Nómina and Estadísticas tabs were never
+merged; they are archived in the local branch `android-staff-pausado` for
+reference only.
+
+Phase 4 (FCM, Integrity on the server, reminders, Google) is in `main` and
+version 0.1.9 (10) is active in Play internal testing. Left: a physical-device
+test, recognized Integrity and App Links with the Play signing key, and the
+closed test (12 testers × 14 days) before production.
 
 ## Entrar con huella o rostro
 
