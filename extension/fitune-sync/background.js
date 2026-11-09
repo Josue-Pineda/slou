@@ -54,10 +54,12 @@ async function ask(tabId, days) {
 }
 
 async function save(status) {
-  await chrome.storage.local.set({ status: { ...status, at: new Date().toISOString() } });
+  // Returned with its time too: "Sincronizar ahora" shows this answer directly.
+  const stamped = { ...status, at: new Date().toISOString() };
+  await chrome.storage.local.set({ status: stamped });
   await chrome.action.setBadgeText({ text: status.ok ? "" : "!" });
   await chrome.action.setBadgeBackgroundColor({ color: "#b3261e" });
-  return status;
+  return stamped;
 }
 
 // One job at a time: the Fitune read and the platform portals each open hidden
