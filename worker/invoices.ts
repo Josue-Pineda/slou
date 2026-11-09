@@ -275,7 +275,7 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
   app.get("/admin/finance/platforms", admin, async (c) => {
     const month = monthOf(c);
     const db = c.env.DB;
-    const [visits, people, income, unknown, checks] = await db.batch([
+    const [visits, people, income, unknown, counted, checks] = await db.batch([
       db.prepare(
         `SELECT platform, SUM(status = 'attended') AS visits, SUM(status = 'no_show') AS noShows, COUNT(DISTINCT CASE WHEN status = 'attended' THEN user_id END) AS clients
          FROM client_visits WHERE platform IS NOT NULL AND substr(class_date, 1, 7) = ? GROUP BY platform`,
@@ -295,6 +295,20 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
       db.prepare(`SELECT COUNT(*) AS n FROM client_visits WHERE source = 'fitune' AND payment IS NULL AND status = 'attended' AND substr(class_date, 1, 7) = ?`).bind(month),
       // Check-ins loaded from each platform's portal (0048); the ones nobody in SLOU
       // matched are visits the platform still pays.
+      // Visits per platform: on a day with the platform's check-ins loaded, those are
+      // the count (SLOU attended visits it did not validate are flagged, not added);
+      // on any other day, SLOU's attended visits.
+      db.prepare(
+        `WITH k AS (SELECT platform, check_date AS d, COUNT(*) AS n FROM platform_checkins WHERE substr(check_date, 1, 7) = ?1 GROUP BY platform, check_date),
+              v AS (SELECT platform, class_date AS d, SUM(status = 'attended') AS att, SUM(status = 'attended' AND platform_checkin_at IS NULL) AS unconf
+                    FROM client_visits WHERE platform IS NOT NULL AND substr(class_date, 1, 7) = ?1 GROUP BY platform, class_date)
+         SELECT platform, SUM(visits) AS visits, SUM(unconf) AS unconfirmed FROM (
+           SELECT v.platform, COALESCE(k.n, v.att) AS visits, CASE WHEN k.n IS NULL THEN 0 ELSE v.unconf END AS unconf
+           FROM v LEFT JOIN k ON k.platform = v.platform AND k.d = v.d
+           UNION ALL
+           SELECT k.platform, k.n, 0 FROM k WHERE NOT EXISTS (SELECT 1 FROM v WHERE v.platform = k.platform AND v.d = k.d))
+         GROUP BY platform`,
+      ).bind(month),
       db.prepare(
         `SELECT k.platform, COUNT(*) AS checkins, SUM(k.visit_id IS NULL) AS unmatched,
                 json_group_array(CASE WHEN k.visit_id IS NULL THEN json_object('date', k.check_date, 'name', k.name) END) AS loose
@@ -306,16 +320,16 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
     type I = { id: string; name: string; visitRateCents: number | null; incomeCents: number; reportedVisits: number | null };
     type K = { platform: string; checkins: number; unmatched: number; loose: string };
     const byName = new Map((income.results as I[]).map((s) => [s.name.toLowerCase().replace(/\s+/g, ""), s]));
-    const keys = new Set([...Object.keys(PLATFORM_NAMES).filter((k) => byName.has(k)), ...(visits.results as V[]).map((v) => v.platform)]);
+    const keys = new Set([...Object.keys(PLATFORM_NAMES).filter((k) => byName.has(k)), ...(visits.results as V[]).map((v) => v.platform), ...(checks.results as K[]).map((k) => k.platform)]);
     const platforms = [...keys].filter((k) => k !== "courtesy").map((key) => {
       const v = (visits.results as V[]).find((x) => x.platform === key);
       const src = byName.get(key);
       const k = (checks.results as K[]).find((x) => x.platform === key);
       const loose = k ? (JSON.parse(k.loose) as ({ date: string; name: string | null } | null)[]).filter((x) => x != null) : [];
-      // Attended in SLOU (platform-confirmed ones included) plus the check-ins nobody matched.
-      const count = (v?.visits ?? 0) + (k?.unmatched ?? 0);
+      const n = (counted.results as { platform: string; visits: number; unconfirmed: number }[]).find((x) => x.platform === key);
+      const count = n?.visits ?? 0;
       return {
-        checkins: k?.checkins ?? null, unmatched: loose,
+        checkins: k?.checkins ?? null, unmatched: loose, unconfirmed: n?.unconfirmed ?? 0,
         key, name: PLATFORM_NAMES[key] ?? key, sourceId: src?.id ?? null,
         visits: count, noShows: v?.noShows ?? 0, clients: v?.clients ?? 0,
         incomeCents: src?.incomeCents ?? 0, reportedVisits: src?.reportedVisits ?? null,

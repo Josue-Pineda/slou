@@ -12,7 +12,7 @@ import { Loading, Modal, useToast } from "./ui";
 
 type PaymentMethod = "PUE" | "PPD";
 interface Invoice { id: string; issuedOn: string; period: string; customerId: string | null; incomeEntryId: string | null; customer: string; rfc: string | null; kind: InvoiceKind; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number; paymentMethod: PaymentMethod; paymentUuid: string | null; sourceId: string | null; source: string | null; concept: string | null; subtotalCents: number; uuid: string | null; paidOn: string | null; voidedAt: string | null }
-interface Platform { key: string; name: string; sourceId: string | null; visits: number; noShows: number; clients: number; incomeCents: number; reportedVisits: number | null; visitRateCents: number | null; expectedCents: number | null; perVisitCents: number | null; people: { id: string; name: string; visits: number }[]; checkins?: number | null; unmatched?: { date: string; name: string | null }[] }
+interface Platform { key: string; name: string; sourceId: string | null; visits: number; noShows: number; clients: number; incomeCents: number; reportedVisits: number | null; visitRateCents: number | null; expectedCents: number | null; perVisitCents: number | null; people: { id: string; name: string; visits: number }[]; checkins?: number | null; unconfirmed?: number; unmatched?: { date: string; name: string | null }[] }
 
 const KIND: Record<InvoiceKind, string> = { moral: "Empresa (retiene)", general: "Persona o público" };
 const FROM = { subtotal: "Subtotal (sin IVA)", deposit: "Lo que depositaron", with_vat: "Precio con IVA incluido" } as const;
@@ -575,7 +575,7 @@ export function Platforms({ month }: { month: string }) {
         return (
           <section className="panel">
             <h2>Clientas de {p.name} en {monthName(month, { month: "long" })}</h2>
-            {p.checkins != null ? <p className="muted">{p.name} validó {p.checkins} check-ins este mes{p.unmatched?.length ? `; ${p.unmatched.length} sin reserva en SLOU (cuentan como visita pagada)` : "; todos ligados a una clienta"}.</p> : <p className="muted">Sin check-ins cargados de {p.name}: las visitas salen de las asistencias de Fitune y de SLOU.</p>}
+            {p.checkins != null ? <p className="muted">{p.name} validó {p.checkins} check-ins este mes{p.unmatched?.length ? `; ${p.unmatched.length} sin reserva en SLOU (cuentan como visita pagada)` : "; todos ligados a una clienta"}.{p.unconfirmed ? ` ${p.unconfirmed} asistencias en SLOU con ${p.name} no aparecen en su reporte esos días: revisa si es la misma persona con otro nombre.` : ""}</p> : <p className="muted">Sin check-ins cargados de {p.name}: las visitas salen de las asistencias de Fitune y de SLOU.</p>}
             {p.people.length === 0 ? <p className="muted">Nadie tomó clase con {p.name} este mes.</p> : (
               <ul className="changes">{p.people.map((x) => <li key={x.id}><strong>{x.name}</strong> · {x.visits} {x.visits === 1 ? "clase" : "clases"}</li>)}</ul>
             )}

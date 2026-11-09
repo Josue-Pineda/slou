@@ -1134,8 +1134,8 @@ check("a check-in is matched to that day's visit and turns it attended; one nobo
   pc.status === 200 && pc.body.checkins === 2 && pc.body.matched === 1 && pc.body.changed === 1 && pc.body.unmatched.length === 1 && pc.body.unmatched[0].time === "20:00", pc.body);
 await lv_post({ rows: [pc_row], scanned: [] });
 const pc_pl = (await admin("GET", `/admin/finance/platforms?month=${pc_month}`)).body?.platforms?.find((p) => p.key === "fitpass");
-check("Fitune cannot undo a validated check-in, and the loose one is a paid visit",
-  pc_pl?.visits === pc_before + 2 && pc_pl.checkins === 2 && pc_pl.people.some((x) => x.name === `Vivo A${run}`) && pc_pl.unmatched.length === 1, pc_pl);
+check("Fitune cannot undo a validated check-in, and on that day the platform's count rules",
+  pc_pl?.visits === pc_before - pc_pl.unconfirmed + 2 && pc_pl.checkins === 2 && pc_pl.people.some((x) => x.name === `Vivo A${run}`) && pc_pl.unmatched.length === 1, pc_pl);
 const pc_again = await admin("POST", "/admin/finance/platform-checkins", { platform: "fitpass", from: pc_day, to: pc_day, text: `${pc_day} 20:00 Vivo A${run}` });
 check("loading the same range again replaces it", pc_again.body?.checkins === 1 && pc_again.body.matched === 1 && pc_again.body.changed === 0, pc_again.body);
 check("a platform without check-ins is refused", (await admin("POST", "/admin/finance/platform-checkins", { platform: "koltin", from: lv_day, to: lv_day, text: "" })).body?.error === "invalid_platform");

@@ -136,13 +136,16 @@ export async function platformIncome(db: D1Database, from: string, to: string) {
        WHERE k.voided_at IS NULL AND substr(k.class_date, 1, 7) BETWEEN ? AND ? GROUP BY s.id, month`,
     ).bind(from, to),
     db.prepare(
-      // Attended visits plus the platform's own check-ins nobody in SLOU matched (0048).
-      `SELECT platform, month, COUNT(*) AS visits FROM (
-         SELECT platform, substr(class_date, 1, 7) AS month FROM client_visits
-         WHERE platform IS NOT NULL AND status = 'attended' AND substr(class_date, 1, 7) BETWEEN ?1 AND ?2
+      // A day with the platform's check-ins loaded (0048) counts those; any other
+      // day, the attended visits (the rule of Finanzas → Plataformas).
+      `WITH k AS (SELECT platform, check_date AS d, COUNT(*) AS n FROM platform_checkins
+                  WHERE substr(check_date, 1, 7) BETWEEN ?1 AND ?2 GROUP BY platform, check_date),
+            v AS (SELECT platform, class_date AS d, COUNT(*) AS n FROM client_visits
+                  WHERE platform IS NOT NULL AND status = 'attended' AND substr(class_date, 1, 7) BETWEEN ?1 AND ?2 GROUP BY platform, class_date)
+       SELECT platform, substr(d, 1, 7) AS month, SUM(n) AS visits FROM (
+         SELECT platform, d, n FROM k
          UNION ALL
-         SELECT platform, substr(check_date, 1, 7) FROM platform_checkins
-         WHERE visit_id IS NULL AND substr(check_date, 1, 7) BETWEEN ?1 AND ?2)
+         SELECT platform, d, n FROM v WHERE NOT EXISTS (SELECT 1 FROM k WHERE k.platform = v.platform AND k.d = v.d))
        GROUP BY platform, month`,
     ).bind(from, to),
     db.prepare(
