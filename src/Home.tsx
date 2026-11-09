@@ -165,9 +165,8 @@ function Shortcuts() {
   return (
     <nav className="shortcuts" aria-label="Accesos directos">
       {SHORTCUTS.map(({ href, label, hint, icon: Icon }) => (
-        <a key={href} className="shortcut" href={href}>
-          <Icon aria-hidden />
-          <span><strong>{label}</strong><span className="muted">{hint}</span></span>
+        <a key={href} className="shortcut" href={href} title={hint}>
+          <Icon aria-hidden />{label}
         </a>
       ))}
     </nav>
@@ -245,10 +244,10 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
       {d ? (
         <div className="home-grid">
           <div className="home-main">
-            <Shortcuts />
             {d.alerts.length ? <h2 className="tag section-title urgent-head">Acciones urgentes · {d.alerts.length}</h2> : null}
             <Alerts alerts={d.alerts} onDone={load} />
             {!d.alerts.length ? <p className="all-clear"><CircleCheck className="inline-icon" aria-hidden /> Todo al día: no hay pendientes.</p> : null}
+            <Shortcuts />
 
             <h2 className="tag section-title">Hoy</h2>
             <div className="kpis">
