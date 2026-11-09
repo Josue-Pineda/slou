@@ -6,7 +6,7 @@ import { now } from "./db";
 import { isDate, localToday, normalizeTime, tz } from "./util";
 import { settleClass } from "./bookings";
 import { STUDIO_BEDS } from "./rules";
-import { invoiceMath } from "./tax";
+import { invoiceMath, ratesFor, splitWithVat, type InvoiceKind } from "./tax";
 
 // Studio bookkeeping (admin-only): teachers and their pay, income by platform,
 // fixed and variable expenses, and the month's income statement.
@@ -115,12 +115,78 @@ function shapeInvoice(r: InvoiceRow) {
   };
 }
 export type MonthInvoice = ReturnType<typeof shapeInvoice>;
-// What collected invoices add to income in each month (by the day they were paid).
-const invoiceIncomeByMonth = (rows: MonthInvoice[]) =>
-  rows.reduce((m, r) => (r.status === "counted" ? m.set(r.paidOn!.slice(0, 7), (m.get(r.paidOn!.slice(0, 7)) ?? 0) + r.totalCents) : m), new Map<string, number>());
+// ---------- income per platform: collected, or estimated until it is ----------
+//
+// Per platform and service month: what is collected = income entries of that
+// period + invoices of that period counted above (collected, not in Ingresos).
+// Until something is collected, the month carries an estimate, marked as such:
+// the open invoices for that period, else the platform's own rule — classes ×
+// class rate (Koltin, a subtotal) or attended visits × visit rate (Fitpass, $80
+// with VAT). The estimate is the deposit, as Facturas books it on collection:
+// subtotal + VAT − the withholdings of the platform's fiscal customer.
+export type PlatformBasis = "collected" | "invoiced" | "classes" | "visits" | "none";
+const platformKey = (name: string) => name.toLowerCase().replace(/\s+/g, "");
+export async function platformIncome(db: D1Database, from: string, to: string) {
+  const [sources, classes, visits, entries, invoices, customers] = await db.batch([
+    db.prepare("SELECT id, name, visit_rate_cents AS visitRateCents, class_rate_cents IS NOT NULL AS perClass FROM income_sources WHERE kind = 'platform' AND active = 1 ORDER BY name"),
+    db.prepare(
+      `SELECT s.id AS sourceId, substr(k.class_date, 1, 7) AS month, SUM(1 - k.cancelled) AS classes,
+              COALESCE(SUM(CASE WHEN k.cancelled = 0 THEN COALESCE(${CLASS_GROUP_RATE_SQL}, 0) ELSE 0 END), 0) AS cents
+       FROM teacher_classes k JOIN income_sources s ON s.id = k.source_id
+       WHERE k.voided_at IS NULL AND substr(k.class_date, 1, 7) BETWEEN ? AND ? GROUP BY s.id, month`,
+    ).bind(from, to),
+    db.prepare(
+      `SELECT platform, substr(class_date, 1, 7) AS month, COUNT(*) AS visits FROM client_visits
+       WHERE platform IS NOT NULL AND status = 'attended' AND substr(class_date, 1, 7) BETWEEN ? AND ? GROUP BY platform, month`,
+    ).bind(from, to),
+    db.prepare(
+      `SELECT source_id AS sourceId, period AS month, SUM(amount_cents) AS cents FROM income_entries
+       WHERE voided_at IS NULL AND period BETWEEN ? AND ? GROUP BY source_id, period`,
+    ).bind(from, to),
+    db.prepare(`${INVOICE_SQL} AND i.period BETWEEN ? AND ?`).bind(from, to),
+    db.prepare("SELECT source_id AS sourceId, kind, retains_vat AS retainsVat FROM tax_customers WHERE source_id IS NOT NULL AND active = 1"),
+  ]);
+  type Src = { id: string; name: string; visitRateCents: number | null; perClass: number };
+  const key = (a: string | null, m: string) => `${a}|${m}`;
+  const sumBy = <T,>(rows: T[], k: (r: T) => string, v: (r: T) => number) => rows.reduce((m, r) => m.set(k(r), (m.get(k(r)) ?? 0) + v(r)), new Map<string, number>());
+  const shaped = (invoices.results as InvoiceRow[]).map(shapeInvoice);
+  const counted = sumBy(shaped.filter((r) => r.status === "counted"), (r) => key(r.sourceId, r.period), (r) => r.totalCents);
+  const open = sumBy(shaped.filter((r) => r.status === "open"), (r) => key(r.sourceId, r.period), (r) => r.totalCents);
+  const recorded = sumBy(entries.results as { sourceId: string; month: string; cents: number }[], (r) => key(r.sourceId, r.month), (r) => r.cents);
+  const classRows = new Map((classes.results as { sourceId: string; month: string; classes: number; cents: number }[]).map((r) => [key(r.sourceId, r.month), r]));
+  const visitRows = sumBy(visits.results as { platform: string; month: string; visits: number }[], (r) => key(r.platform, r.month), (r) => r.visits);
+  const rates = new Map((customers.results as { sourceId: string; kind: InvoiceKind; retainsVat: number }[]).map((r) => [r.sourceId, ratesFor(r.kind, !!r.retainsVat)]));
+  const months: string[] = [];
+  for (let m = from; m <= to; m = shiftMonth(m, 1)) months.push(m);
+  const rows = months.flatMap((month) => (sources.results as Src[]).map((src) => {
+    const r = rates.get(src.id) ?? ratesFor("general");
+    const k = key(src.id, month);
+    const cls = classRows.get(k);
+    const nVisits = visitRows.get(key(platformKey(src.name), month)) ?? 0;
+    const collectedCents = (recorded.get(k) ?? 0) + (counted.get(k) ?? 0);
+    const deposit = (subtotal: number) => invoiceMath(subtotal, r).total;
+    let basis: PlatformBasis = "none";
+    let estimateCents = 0;
+    if (collectedCents > 0) basis = "collected";
+    else if (open.get(k)) { basis = "invoiced"; estimateCents = open.get(k)!; }
+    else if (src.perClass && cls?.cents) { basis = "classes"; estimateCents = deposit(cls.cents); }
+    else if (src.visitRateCents && nVisits) { basis = "visits"; estimateCents = deposit(splitWithVat(src.visitRateCents * nVisits, r.vat).subtotal); }
+    return {
+      month, sourceId: src.id, name: src.name, visits: nVisits, classes: cls?.classes ?? 0, visitRateCents: src.visitRateCents,
+      collectedCents, openInvoiceCents: open.get(k) ?? 0, estimateCents, basis,
+    };
+  }));
+  return { rows, counted, months };
+}
+export type PlatformIncome = Awaited<ReturnType<typeof platformIncome>>["rows"][number];
+// What the month adds on top of Ingresos: collected invoices not recorded there, and estimates.
+const monthExtras = (p: Awaited<ReturnType<typeof platformIncome>>, month: string) => ({
+  invoices: [...p.counted].filter(([k]) => k.endsWith(`|${month}`)).reduce((n, [, v]) => n + v, 0),
+  estimated: p.rows.filter((r) => r.month === month).reduce((n, r) => n + r.estimateCents, 0),
+});
 
 export async function monthTotals(db: D1Database, month: string, off: string) {
-  const [byKind, counter, teachers, spend, invoices] = await db.batch([
+  const [byKind, counter, teachers, spend] = await db.batch([
     db.prepare(
       `SELECT s.kind, COALESCE(SUM(e.amount_cents), 0) AS cents FROM income_entries e JOIN income_sources s ON s.id = e.source_id
        WHERE e.voided_at IS NULL AND e.period = ? GROUP BY s.kind`,
@@ -131,8 +197,9 @@ export async function monthTotals(db: D1Database, month: string, off: string) {
     ).bind(month),
     db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM teacher_payments WHERE voided_at IS NULL AND substr(paid_on, 1, 7) = ?").bind(month),
     db.prepare("SELECT kind, COALESCE(SUM(amount_cents), 0) AS cents FROM expenses WHERE voided_at IS NULL AND period = ? GROUP BY kind").bind(month),
-    db.prepare(`${INVOICE_SQL} AND substr(i.paid_on, 1, 7) = ?`).bind(month),
   ]);
+  const platforms = await platformIncome(db, month, month);
+  const extras = monthExtras(platforms, month);
   const kind = (rows: unknown[], k: string) => (rows as { kind: string; cents: number }[]).find((r) => r.kind === k)?.cents ?? 0;
   const ct = counter.results[0] as { cents: number; n: number };
   const income = {
@@ -140,12 +207,14 @@ export async function monthTotals(db: D1Database, month: string, off: string) {
     other: kind(byKind.results, "other"),
     counter: ct.cents,
     counterSales: ct.n,
-    invoices: invoiceIncomeByMonth((invoices.results as InvoiceRow[]).map(shapeInvoice)).get(month) ?? 0,
+    invoices: extras.invoices,
+    // Not collected yet: visits, classes or open invoices of platforms with nothing recorded for the month.
+    estimated: extras.estimated,
   };
   const expenses = { teachers: (teachers.results[0] as { cents: number }).cents, fixed: kind(spend.results, "fixed"), variable: kind(spend.results, "variable") };
-  const totalIn = income.platforms + income.other + income.counter + income.invoices;
+  const totalIn = income.platforms + income.other + income.counter + income.invoices + income.estimated;
   const totalOut = expenses.teachers + expenses.fixed + expenses.variable;
-  return { income: { ...income, total: totalIn }, expenses: { ...expenses, total: totalOut }, result: totalIn - totalOut };
+  return { income: { ...income, total: totalIn }, expenses: { ...expenses, total: totalOut }, result: totalIn - totalOut, platforms: platforms.rows };
 }
 export type MonthTotals = Awaited<ReturnType<typeof monthTotals>>;
 
@@ -1064,7 +1133,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const off = tz(c.env);
     const db = c.env.DB;
     const saleMonth = `strftime('%Y-%m', s.created_at, '${off}')`;
-    const [platforms, counter, teacherPay, earned, expenses, fromAccounts, trendIn, trendSales, trendOut, owed, saved, groups, clients, trendInvoices] = await db.batch([
+    const [platforms, counter, teacherPay, earned, expenses, fromAccounts, trendIn, trendSales, trendOut, owed, saved, groups, clients] = await db.batch([
       db.prepare(
         `SELECT s.name, s.kind, COALESCE(SUM(e.amount_cents), 0) AS cents, SUM(e.visits) AS visits
          FROM income_entries e JOIN income_sources s ON s.id = e.source_id
@@ -1136,7 +1205,6 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
          LEFT JOIN teacher_classes k ON k.source_id = s.id AND k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ?1
          WHERE s.class_rate_cents IS NOT NULL GROUP BY s.id`,
       ).bind(month, localToday(c.env)),
-      db.prepare(`${INVOICE_SQL} AND substr(i.paid_on, 1, 7) BETWEEN ? AND ?`).bind(first, month),
     ]);
 
     const otherRows = (platforms.results as { kind: string }[]).filter((r) => r.kind === "other");
@@ -1145,23 +1213,25 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     // The totals are the shared definition (monthTotals); the rows above only break them down.
     const totals = await monthTotals(db, month, off);
     const { counterSales: _sales, total: totalIn, ...income } = totals.income;
+    const byPlatform = await platformIncome(db, first, month);
     const { total: totalOut, ...spend } = totals.expenses;
-    const collected = invoiceIncomeByMonth((trendInvoices.results as InvoiceRow[]).map(shapeInvoice));
 
     const byMonth = (rows: unknown[]) => new Map((rows as { month: string }[]).map((r) => [r.month, r as unknown as Record<string, number>]));
     const ins = byMonth(trendIn.results), sales = byMonth(trendSales.results), outs = byMonth(trendOut.results);
     const trend = Array.from({ length: 12 }, (_, i) => {
       const m = shiftMonth(first, i);
       const a = ins.get(m), s = sales.get(m), o = outs.get(m);
-      const invoices = collected.get(m) ?? 0;
-      const inc = (a?.platforms ?? 0) + (a?.other ?? 0) + (s?.sales ?? 0) + invoices;
+      const { invoices, estimated } = monthExtras(byPlatform, m);
+      const inc = (a?.platforms ?? 0) + (a?.other ?? 0) + (s?.sales ?? 0) + invoices + estimated;
       const out = (o?.teachers ?? 0) + (o?.fixed ?? 0) + (o?.variable ?? 0);
-      return { month: m, platforms: a?.platforms ?? 0, other: a?.other ?? 0, counter: s?.sales ?? 0, invoices, teachers: o?.teachers ?? 0, fixed: o?.fixed ?? 0, variable: o?.variable ?? 0, income: inc, expenses: out, result: inc - out };
+      return { month: m, platforms: a?.platforms ?? 0, other: a?.other ?? 0, counter: s?.sales ?? 0, invoices, estimated, teachers: o?.teachers ?? 0, fixed: o?.fixed ?? 0, variable: o?.variable ?? 0, income: inc, expenses: out, result: inc - out };
     });
 
     return c.json({
       month,
-      income: { ...income, total: totalIn, platforms_detail: platforms.results.filter((r) => (r as { kind: string }).kind === "platform"), other_detail: otherRows, counter_detail: counter.results },
+      income: { ...income, total: totalIn, platforms_detail: platforms.results.filter((r) => (r as { kind: string }).kind === "platform"), other_detail: otherRows, counter_detail: counter.results,
+        // Platforms with nothing collected for the month: their estimate, and what it comes from.
+        estimated_detail: totals.platforms.filter((r) => r.estimateCents > 0).map((r) => ({ name: r.name, cents: r.estimateCents, basis: r.basis, visits: r.visits, classes: r.classes })) },
       expenses: { ...spend, total: totalOut, teachers_detail: teacherPay.results, fixed_detail: fixedRows, variable_detail: variableRows },
       result: totals.result,
       margin: totalIn ? Math.round((totals.result / totalIn) * 100) : null,

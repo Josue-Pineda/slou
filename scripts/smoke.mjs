@@ -1161,10 +1161,29 @@ const fin_in = (await admin("GET", `/admin/finance/income?month=${inv_month}`)).
 const fin_st = Object.fromEntries((fin_in?.invoices ?? []).map((i) => [i.id, i.status]));
 check("Ingresos: a collected invoice with no income adds to the month; a linked one counts once; a void one is gone", fin_st[iv.body.id] === "counted" && fin_st[iv5.body.id] === "linked" && !(iv2.body.id in fin_st)
   && fin_in.totals.income.invoices >= 1_040_833 && fin_in.billing.some((b) => b.platform === "Fitpass" && b.collectedCents >= 1_040_833), { fin_st, billing: fin_in?.billing, totals: fin_in?.totals });
+const fin_fp = fin_in.totals.platforms.find((p) => p.sourceId === "src-fitpass");
+check("a platform with something collected in the month carries no estimate", fin_fp?.basis === "collected" && fin_fp.estimateCents === 0 && fin_fp.collectedCents >= 1_040_833, fin_fp);
+// A month with visits and nothing collected: Fitpass is estimated at visits x $80 with VAT, as its deposit.
+const est_month = "2031-03";
+await admin("POST", "/admin/finance/sources", { name: `Plataforma ${run}`, kind: "platform", visitRateCents: 11600 });
+const est_src = (await admin("GET", `/admin/finance/income?month=${est_month}`)).body.totals.platforms.find((p) => p.name === `Plataforma ${run}`);
+check("a platform with no visits and nothing collected adds nothing", est_src?.basis === "none" && est_src.estimateCents === 0, est_src);
+await admin("POST", "/admin/fitune/import", { kind: "attendance", commit: true, rows: [1, 2, 3].map((n) => ({ email: `est${n}-${run}@slou.test`, name: `Est${n} V${run}`, phone: "", classDate: `${est_month}-1${n}`, classTime: "08:00", className: "Pulse", status: "attended", payment: "fitpass" })) });
+const est_in = (await admin("GET", `/admin/finance/income?month=${est_month}`)).body;
+const est_fp = est_in.totals.platforms.find((p) => p.sourceId === "src-fitpass");
+// 3 x $80 = $240 with VAT -> subtotal 206.90; deposit = 206.90 + 33.10 - 2.59 ISR - 22.07 VAT withheld = 215.34.
+check("Fitpass with visits and nothing collected is estimated as its deposit (3 x $80 -> $215.34)", est_fp?.basis === "visits" && est_fp.visits === 3 && est_fp.estimateCents === 21534, est_fp);
+const est_sum = (await admin("GET", `/admin/finance/summary?month=${est_month}`)).body;
+check("the estimate goes into the income statement, marked, and the trend", est_sum.income.estimated >= 21534 && est_sum.income.total === est_in.totals.income.total
+  && est_sum.income.estimated_detail.some((r) => r.name === "Fitpass" && r.basis === "visits" && r.cents === 21534) && est_sum.trend.at(-1).result === est_sum.result, est_sum.income);
+await admin("POST", "/admin/finance/income", { sourceId: "src-fitpass", period: est_month, amountCents: 20000 });
+const est_fp2 = (await admin("GET", `/admin/finance/income?month=${est_month}`)).body.totals.platforms.find((p) => p.sourceId === "src-fitpass");
+check("once the deposit is recorded, the estimate is gone (never counted twice)", est_fp2?.basis === "collected" && est_fp2.estimateCents === 0 && est_fp2.collectedCents === 20000, est_fp2);
 const fin_sum = (await admin("GET", `/admin/finance/summary?month=${inv_month}`)).body;
 const fin_exp = (await admin("GET", `/admin/finance/expenses?month=${inv_month}`)).body;
 check("Ingresos, Gastos, Resumen and its trend agree on the month's income and balance", fin_sum.income.total === fin_in.totals.income.total && fin_sum.income.invoices === fin_in.totals.income.invoices
-  && fin_sum.result === fin_in.totals.result && fin_exp.totals.result === fin_sum.result && fin_sum.trend.at(-1).invoices === fin_sum.income.invoices, { sum: fin_sum.income, totals: fin_in.totals });
+  && fin_sum.result === fin_in.totals.result && fin_exp.totals.result === fin_sum.result && fin_sum.trend.at(-1).invoices === fin_sum.income.invoices
+  && fin_sum.trend.at(-1).estimated === fin_sum.income.estimated && fin_sum.trend.at(-1).result === fin_sum.result && fin_sum.income.estimated === fin_in.totals.income.estimated, { sum: fin_sum.income, totals: fin_in.totals });
 const iv_m0b = (await admin("GET", `/admin/invoices?month=${inv_month}`)).body;
 check("a month's taxes only count what was collected in it", iv_m0b.taxes.subtotal === iv_m0.taxes.subtotal, { before: iv_m0.taxes, after: iv_m0b.taxes });
 const iv_exp = await admin("POST", "/admin/finance/expenses", { category: "Insumos smoothies", concept: `Factura ${run}`, period: iv_next, spentOn: `${iv_next}-04`, amountCents: 116_000, paidFrom: "SLOU", vatCents: 16_000 });

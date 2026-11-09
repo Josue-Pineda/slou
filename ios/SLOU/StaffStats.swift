@@ -12,6 +12,8 @@ struct FinanceSummary: Decodable {
         let platforms: Int; let counter: Int; let other: Int; let total: Int
         /// Invoices collected in the month that Ingresos does not have yet (servers before 2026-11 omit it).
         let invoices: Int?
+        /// Platforms with nothing collected yet: visits, classes or open invoices (estimate).
+        let estimated: Int?
         let platforms_detail: [Line]; let other_detail: [Line]; let counter_detail: [Line]
     }
     struct Expenses: Decodable {
@@ -288,6 +290,7 @@ struct StatsView: View {
         var s = (d.income.platforms_detail + d.income.other_detail).map { ChartSlice(label: $0.name ?? "Otro", value: Double($0.cents)) }
         if d.income.counter > 0 { s.append(ChartSlice(label: "Front Desk", value: Double(d.income.counter))) }
         if let inv = d.income.invoices, inv > 0 { s.append(ChartSlice(label: "Facturas cobradas", value: Double(inv))) }
+        if let est = d.income.estimated, est > 0 { s.append(ChartSlice(label: "Plataformas (estimado)", value: Double(est))) }
         return s.sorted { $0.value > $1.value }
     }
 
@@ -329,7 +332,7 @@ struct ExpenseOptions: Decodable {
 
 /// The month's totals as the server defines them (monthTotals): the same numbers in Resumen, Ingresos, Gastos and Inicio.
 struct MonthTotals: Decodable {
-    struct Income: Decodable { let platforms: Int; let other: Int; let counter: Int; let invoices: Int; let total: Int }
+    struct Income: Decodable { let platforms: Int; let other: Int; let counter: Int; let invoices: Int; let estimated: Int?; let total: Int }
     struct Expenses: Decodable { let teachers: Int; let fixed: Int; let variable: Int; let total: Int }
     let income: Income
     let expenses: Expenses
@@ -563,7 +566,9 @@ struct FinanceEntriesView: View {
             if let t = expenses?.totals {
                 Section("Balance del mes") {
                     line("Ingresos", t.income.total, bold: true)
-                    if t.income.platforms + t.income.invoices > 0 { line("Plataformas y convenios", t.income.platforms + t.income.invoices) }
+                    let platforms = t.income.platforms + t.income.invoices + (t.income.estimated ?? 0)
+                    if platforms > 0 { line("Plataformas y convenios", platforms) }
+                    if let est = t.income.estimated, est > 0 { line("de ello, estimado (aún sin cobrar)", est) }
                     if t.income.counter > 0 { line("Front Desk", t.income.counter) }
                     if t.income.other > 0 { line("Otros ingresos", t.income.other) }
                     line("Nómina de maestras", -t.expenses.teachers)

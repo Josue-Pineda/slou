@@ -121,7 +121,7 @@ export default function Finance({ user, onLogout, section }: { user: User; onLog
 // ---------------------------------------------------------------- Resumen
 
 interface SummaryData {
-  income: { platforms: number; counter: number; other: number; invoices: number; total: number; platforms_detail: { name: string; cents: number; visits: number | null }[]; other_detail: { name: string; cents: number }[]; counter_detail: { category: string; cents: number; units: number }[] };
+  income: { platforms: number; counter: number; other: number; invoices: number; estimated: number; estimated_detail: { name: string; cents: number; basis: PlatformBasis; visits: number; classes: number }[]; total: number; platforms_detail: { name: string; cents: number; visits: number | null }[]; other_detail: { name: string; cents: number }[]; counter_detail: { category: string; cents: number; units: number }[] };
   expenses: { teachers: number; fixed: number; variable: number; total: number; teachers_detail: { name: string; cents: number }[]; fixed_detail: { concept: string; cents: number }[]; variable_detail: { category: string; cents: number }[] };
   result: number;
   margin: number | null;
@@ -131,7 +131,7 @@ interface SummaryData {
   groups: { grp: string; classes: number; people: number; cents: number }[];
   clients: { id: string; name: string; rateCents: number; classes: number; people: number; teacherCents: number; receivedCents: number; expectedCents: number; marginCents: number }[];
   paidFrom: { account: string; cents: number }[];
-  trend: { month: string; platforms: number; invoices: number; counter: number; other: number; teachers: number; fixed: number; variable: number; income: number; expenses: number; result: number }[];
+  trend: { month: string; platforms: number; invoices: number; estimated: number; counter: number; other: number; teachers: number; fixed: number; variable: number; income: number; expenses: number; result: number }[];
 }
 
 const COUNTER_LABEL: Record<string, string> = { smoothie: "Smoothies", merch: "Tienda", other: "Otros" };
@@ -162,7 +162,7 @@ function Summary({ month }: { month: string }) {
           <strong>{money(d.result)}</strong>
           <span className="muted">{d.margin === null ? "Sin ingresos registrados" : `${d.margin}% de los ingresos`}</span>
         </div>
-        <div className="kpi"><span className="tag">Ingresos</span><strong>{money(d.income.total)}</strong><span className="muted">{pctOf(d.income.platforms + d.income.invoices, d.income.total)} de plataformas</span></div>
+        <div className="kpi"><span className="tag">Ingresos</span><strong>{money(d.income.total)}</strong><span className="muted">{pctOf(d.income.platforms + d.income.invoices + d.income.estimated, d.income.total)} de plataformas{d.income.estimated ? ` · ${money(d.income.estimated)} estimado` : ""}</span></div>
         <div className="kpi"><span className="tag">Gastos</span><strong>{money(d.expenses.total)}</strong><span className="muted">{pctOf(d.expenses.teachers, d.expenses.total)} en maestras</span></div>
         <div className="kpi"><span className="tag">Por pagar a maestras</span><strong>{money(Math.max(0, d.teachersOwedCents))}</strong><span className="muted">Clases dadas que aún no se pagan</span></div>
       </div>
@@ -181,6 +181,7 @@ function Summary({ month }: { month: string }) {
               {d.income.counter_detail.map((r) => <Line key={r.category} label={`Front Desk · ${COUNTER_LABEL[r.category] ?? r.category}`} cents={r.cents} note={`${r.units} pzas`} />)}
               {d.income.other_detail.map((r) => <Line key={r.name} label={r.name} cents={r.cents} />)}
               {d.income.invoices ? <Line label="Facturas cobradas sin ingreso registrado" cents={d.income.invoices} /> : null}
+              {d.income.estimated_detail.map((r) => <Line key={`est-${r.name}`} label={`${r.name} · estimado`} cents={r.cents} note={r.basis === "visits" ? plural(r.visits, "visita", "visitas") : r.basis === "classes" ? plural(r.classes, "clase", "clases") : "factura por cobrar"} />)}
               <tr className="subtotal"><td>Total ingresos</td><td className="num">{money(d.income.total)}</td></tr>
 
               <tr className="group"><th colSpan={2}>Gastos</th></tr>
@@ -247,7 +248,7 @@ function Summary({ month }: { month: string }) {
       <div className="chart-grid two">
         <section className="panel chart-panel">
           <div className="chart-head"><h2>Ingresos por mes</h2><Legend series={IN_SERIES} /></div>
-          <BarChart ariaLabel="Ingresos por mes" data={pesosOf(trend.map((t) => ({ ...t, platforms: t.platforms + (t.invoices ?? 0) })), ["platforms", "counter", "other"])} series={IN_SERIES} format={pesosAxis} height={190} />
+          <BarChart ariaLabel="Ingresos por mes" data={pesosOf(trend.map((t) => ({ ...t, platforms: t.platforms + (t.invoices ?? 0) + (t.estimated ?? 0) })), ["platforms", "counter", "other"])} series={IN_SERIES} format={pesosAxis} height={190} />
         </section>
         <section className="panel chart-panel">
           <div className="chart-head"><h2>Gastos por mes</h2><Legend series={OUT_SERIES} /></div>
@@ -685,10 +686,21 @@ interface IncomeRow { id: string; sourceId: string; source: string; kind: string
 
 // The month's totals, shared by Ingresos, Gastos, Resumen and Inicio (server: monthTotals).
 interface MonthTotals {
-  income: { platforms: number; other: number; counter: number; counterSales: number; invoices: number; total: number };
+  income: { platforms: number; other: number; counter: number; counterSales: number; invoices: number; estimated: number; total: number };
   expenses: { teachers: number; fixed: number; variable: number; total: number };
   result: number;
+  platforms: PlatformIncome[];
 }
+type PlatformBasis = "collected" | "invoiced" | "classes" | "visits" | "none";
+interface PlatformIncome { sourceId: string; name: string; visits: number; classes: number; visitRateCents: number | null; collectedCents: number; openInvoiceCents: number; estimateCents: number; basis: PlatformBasis }
+// Where a platform's month comes from: collected, or how the estimate was worked out.
+const basisLabel = (p: PlatformIncome) => ({
+  collected: "Cobrado",
+  invoiced: "Estimado: factura por cobrar",
+  classes: `Estimado: ${plural(p.classes, "clase", "clases")} × tarifa`,
+  visits: `Estimado: ${plural(p.visits, "visita", "visitas")} × ${p.visitRateCents ? money(p.visitRateCents) : "tarifa"}`,
+  none: p.visits ? "Sin tarifa para estimar" : "Sin visitas ni cobro",
+})[p.basis];
 type InvoiceStatus = "open" | "linked" | "same_day" | "counted";
 interface MonthInvoice { id: string; issuedOn: string; period: string; customer: string; platform: string; concept: string | null; uuid: string | null; paidOn: string | null; subtotalCents: number; withheldCents: number; totalCents: number; status: InvoiceStatus }
 interface Billing { platform: string; issuedCents: number; issued: number; collectedCents: number; collected: number; openCents: number; open: number; lastPaidOn: string | null }
@@ -730,11 +742,32 @@ function Income({ month }: { month: string }) {
       </div>
       <div className="kpis">
         <div className="kpi feature"><span className="tag">Ingresos del mes</span><strong>{money(t.total)}</strong><span className="muted">Lo que cuenta el balance</span></div>
-        <div className="kpi"><span className="tag">Plataformas y convenios</span><strong>{money(t.platforms + t.invoices)}</strong>
-          <span className="muted">{t.invoices ? `incluye ${money(t.invoices)} de facturas cobradas sin registrar` : "Registrado en Ingresos"}</span></div>
+        <div className="kpi"><span className="tag">Plataformas y convenios</span><strong>{money(t.platforms + t.invoices + t.estimated)}</strong>
+          <span className="muted">{t.estimated ? `incluye ${money(t.estimated)} estimado, aún sin cobrar` : t.invoices ? `incluye ${money(t.invoices)} de facturas cobradas sin registrar` : "Todo cobrado"}</span></div>
         <div className="kpi"><span className="tag">Front Desk</span><strong>{money(t.counter)}</strong><span className="muted">{plural(t.counterSales, "venta", "ventas")} · se suma solo</span></div>
         <div className="kpi"><span className="tag">Otros ingresos</span><strong>{money(t.other)}</strong><span className="muted">Clases privadas y demás</span></div>
       </div>
+
+      <section className="panel">
+        <h2>Ingreso por plataforma · {monthName(month, short)}</h2>
+        <div className="table-wrap">
+          <table className="data compact">
+            <thead><tr><th>Plataforma</th><th className="num">Visitas</th><th className="num">Cobrado</th><th className="num">Estimado</th><th>De dónde sale</th></tr></thead>
+            <tbody>
+              {data.totals.platforms.map((p) => (
+                <tr key={p.sourceId}>
+                  <td>{p.name}</td>
+                  <td className="num">{p.classes ? plural(p.classes, "clase", "clases") : p.visits || "—"}</td>
+                  <td className="num">{p.collectedCents ? money(p.collectedCents) : "—"}</td>
+                  <td className="num">{p.estimateCents ? money(p.estimateCents) : "—"}</td>
+                  <td><span className={p.basis === "collected" ? "chip state-ok" : p.basis === "none" ? "chip" : "chip state-open"}>{basisLabel(p)}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="muted hint">Mientras una plataforma no tenga cobro registrado en el mes, el estado de resultados lleva su estimado y se actualiza solo con cada visita o clase: factura por cobrar si ya se emitió; si no, clases × tarifa del convenio o visitas × tarifa (con IVA). El estimado es el depósito: con IVA y menos las retenciones de esa plataforma. En cuanto se registra el ingreso o se cobra la factura, se usa lo cobrado y el estimado desaparece.</p>
+      </section>
 
       <section className="panel">
         <div className="panel-head-row">
@@ -782,7 +815,7 @@ function Income({ month }: { month: string }) {
                 </tbody>
               </table>
             </div>
-            <p className="muted hint">Total = lo que deposita la plataforma (con IVA y menos retenciones). Una factura cobrada cuenta en el mes de su fecha de pago y una sola vez: si está ligada a un ingreso, o hay un depósito de esa plataforma ese mismo día, se cuenta el ingreso.</p>
+            <p className="muted hint">Total = lo que deposita la plataforma (con IVA y menos retenciones). Una factura cobrada cuenta en el mes al que corresponde (como el ingreso que crea al cobrarse) y una sola vez: si está ligada a un ingreso, o hay un depósito de esa plataforma ese mismo día, se cuenta el ingreso.</p>
           </>
         )}
       </section>
@@ -954,7 +987,7 @@ function Expenses({ month }: { month: string }) {
             <div className="statement-scroll" role="region" aria-label="Balance del mes" tabIndex={0}><table className="data statement-table">
               <tbody>
                 <Line label="Ingresos" cents={tt.income.total} strong />
-                {tt.income.platforms + tt.income.invoices ? <Line label="Plataformas y convenios" cents={tt.income.platforms + tt.income.invoices} indent /> : null}
+                {tt.income.platforms + tt.income.invoices + tt.income.estimated ? <Line label="Plataformas y convenios" cents={tt.income.platforms + tt.income.invoices + tt.income.estimated} indent note={tt.income.estimated ? `${money(tt.income.estimated)} estimado` : undefined} /> : null}
                 {tt.income.counter ? <Line label="Front Desk" cents={tt.income.counter} indent /> : null}
                 {tt.income.other ? <Line label="Otros ingresos" cents={tt.income.other} indent /> : null}
                 <Line label="Nómina de maestras" cents={-tt.expenses.teachers} strong />
