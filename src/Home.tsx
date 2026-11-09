@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { BadgeCheck, Cake, ChartColumn, CircleCheck, ClipboardCheck, FileSpreadsheet, Lightbulb, ShoppingBag, Wallet, type LucideIcon } from "lucide-react";
+import { BadgeCheck, Cake, ChartColumn, CircleCheck, FileSpreadsheet, FileText, Lightbulb, Receipt, Wallet, type LucideIcon } from "lucide-react";
 import { api, errorText, mxn, type User } from "./api";
 import { BarChart, Donut, HBars, Legend } from "./Charts";
 import ClientInsights from "./ClientInsights";
@@ -152,15 +152,15 @@ export function StaffAlerts() {
   return <Alerts alerts={alerts} max={1} />;
 }
 
-// What reception does most, one tap from home (admin view).
+// Shortcuts to look things up. Anything that creates a record lives in "Nuevo" (top bar).
 const SHORTCUTS: { href: string; label: string; hint: string; icon: LucideIcon }[] = [
-  { href: "/admin/pagos", label: "Nómina", hint: "Pagos de la semana", icon: Wallet },
-  { href: "/staff", label: "Nueva venta", hint: "Paquetes y tienda", icon: ShoppingBag },
-  { href: "/staff/clases", label: "Alumnas por clase", hint: "Registrar asistencia", icon: ClipboardCheck },
+  { href: "/staff/hoy", label: "Ventas del día", hint: "Tickets y cobros de hoy", icon: Receipt },
+  { href: "/admin/finanzas/maestras", label: "Nómina del mes", hint: "Clases y pagos por maestra", icon: Wallet },
   { href: "/admin/finanzas", label: "Hoja del mes", hint: "Ingresos, sueldos y gastos", icon: FileSpreadsheet },
   { href: "/admin/finanzas/plataformas", label: "Plataformas", hint: "Check-ins y cobros", icon: BadgeCheck },
+  { href: "/admin/finanzas/facturas", label: "Facturas", hint: "Emitidas y por cobrar", icon: FileText },
   { href: "/staff/reportes", label: "Reportes", hint: "Ventas y asistencia", icon: ChartColumn },
-];
+]
 function Shortcuts() {
   return (
     <nav className="shortcuts" aria-label="Accesos directos">

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type Member, type User } from "./api";
-import { Banknote, Bell, ChartColumn, ClipboardCheck, HandCoins, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, Settings, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { Banknote, Bell, ChartColumn, ClipboardCheck, FileText, HandCoins, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, Settings, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { Logo } from "./Logo";
 import { enablePush, PUSH_WHY } from "./push";
 
@@ -95,6 +95,7 @@ export const QUICK: { href: string; label: string; icon: LucideIcon; admin?: boo
   { href: "/admin/pagos", label: "Pagar maestras", icon: HandCoins, admin: true },
   { href: "/admin/finanzas/gastos", label: "Registrar gasto", icon: Receipt, admin: true },
   { href: "/admin/finanzas/ingresos", label: "Registrar ingreso", icon: Banknote, admin: true },
+  { href: "/admin/finanzas/facturas", label: "Nueva factura", icon: FileText, admin: true },
   { href: "/staff/mensajes", label: "Seguimiento", icon: MessageCircle },
 ];
 

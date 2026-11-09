@@ -232,7 +232,7 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       // Each platform this month, gross and net, as the spreadsheet lists them.
       const platforms = t.platforms
         .filter((r) => r.visits || r.collectedCents || r.estimateCents || r.classes)
-        .map((r) => ({ name: r.name, visits: r.visits, classes: r.classes, basis: r.basis, estimated: r.basis !== "collected", grossCents: r.collectedGrossCents + r.estimateGrossCents, netCents: r.collectedCents + r.estimateCents }))
+        .map((r) => ({ name: r.name, visits: r.visits, classes: r.classes, basis: r.basis, estimated: r.basis !== "collected" && r.estimateCents > 0, grossCents: r.collectedGrossCents + r.estimateGrossCents, netCents: r.collectedCents + r.estimateCents }))
         .sort((a, b) => rank(a.name) - rank(b.name));
       finance = { month, income: t.income.total, expenses: t.expenses.total, result: t.result, owed: owed.reduce((n, o) => n + o.owed, 0), fixedPending: fixed, platforms };
     }
