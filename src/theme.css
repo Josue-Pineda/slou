@@ -699,3 +699,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 .work .chip.state-open { background: #fbecd9; border-color: #ecd2b0; color: #6b4320; }
 .work .chip.state-ok { background: #e6efe7; border-color: #c9dccc; color: var(--ok); }
 .work .chip.state-added { background: #f1e9df; border-color: #dccbb7; color: var(--ink); }
+
+/* Payroll (9-nov): each teacher is a repeated item, not a page section, so it keeps
+   its card on the canvas (the 4-nov rule made every .panel transparent). Each day's
+   classes sit in a well with one row per class, ink text and hairline separators. */
+.work .pay-row { background: var(--card); border-bottom: 0; border-radius: var(--r-xl); padding: 22px 24px; }
+.work .pay-classes { background: var(--card-2); padding: 2px 14px; gap: 0; font-size: 0.9375rem; }
+.work .pay-classes li { color: var(--ink); padding: 9px 0; min-height: 44px; }
+.work .pay-classes li + li { border-top: 1px solid var(--edge); }
+.work .pay-classes li.pending { color: var(--muted); }
+.work .pay-classes li > span:last-child { font-weight: 600; font-variant-numeric: tabular-nums; }
+.work .pay-day-head { color: var(--ink); font-size: 0.875rem; margin-bottom: 6px; }
+.work .pay-day-head strong { font-variant-numeric: tabular-nums; }
+.work .pay-foot { border-top-color: var(--edge); }
+@media (max-width: 560px) { .work .pay-row { border-radius: var(--r-lg); padding: 18px; } .work .pay-classes { padding-inline: 12px; } }
