@@ -122,8 +122,12 @@ export type MonthInvoice = ReturnType<typeof shapeInvoice>;
 // Until something is collected, the month carries an estimate, marked as such:
 // the open invoices for that period, else the platform's own rule — classes ×
 // class rate (Koltin, a subtotal) or attended visits × visit rate (Fitpass, $80
-// with VAT). The estimate is the deposit, as Facturas books it on collection:
+// with VAT). A platform without a rate (TotalPass, Wellhub) shows its check-ins
+// and no money until it is invoiced or collected: amounts are never averaged
+// or guessed. The estimate is the deposit, as Facturas books it on collection:
 // subtotal + VAT − the withholdings of the platform's fiscal customer.
+// Each row also carries the gross (subtotal + VAT, before withholdings): the
+// figure the reception spreadsheet writes down, next to the net deposit.
 export type PlatformBasis = "collected" | "invoiced" | "classes" | "visits" | "none";
 const platformKey = (name: string) => name.toLowerCase().replace(/\s+/g, "");
 export async function platformIncome(db: D1Database, from: string, to: string) {
@@ -159,8 +163,12 @@ export async function platformIncome(db: D1Database, from: string, to: string) {
   const key = (a: string | null, m: string) => `${a}|${m}`;
   const sumBy = <T,>(rows: T[], k: (r: T) => string, v: (r: T) => number) => rows.reduce((m, r) => m.set(k(r), (m.get(k(r)) ?? 0) + v(r)), new Map<string, number>());
   const shaped = (invoices.results as InvoiceRow[]).map(shapeInvoice);
+  const paid = shaped.filter((r) => r.status !== "open");
   const counted = sumBy(shaped.filter((r) => r.status === "counted"), (r) => key(r.sourceId, r.period), (r) => r.totalCents);
   const open = sumBy(shaped.filter((r) => r.status === "open"), (r) => key(r.sourceId, r.period), (r) => r.totalCents);
+  const openGross = sumBy(shaped.filter((r) => r.status === "open"), (r) => key(r.sourceId, r.period), (r) => r.subtotalCents + r.vatCents);
+  const paidNet = sumBy(paid, (r) => key(r.sourceId, r.period), (r) => r.totalCents);
+  const paidGross = sumBy(paid, (r) => key(r.sourceId, r.period), (r) => r.subtotalCents + r.vatCents);
   const recorded = sumBy(entries.results as { sourceId: string; month: string; cents: number }[], (r) => key(r.sourceId, r.month), (r) => r.cents);
   const classRows = new Map((classes.results as { sourceId: string; month: string; classes: number; cents: number }[]).map((r) => [key(r.sourceId, r.month), r]));
   const visitRows = sumBy(visits.results as { platform: string; month: string; visits: number }[], (r) => key(r.platform, r.month), (r) => r.visits);
@@ -169,20 +177,24 @@ export async function platformIncome(db: D1Database, from: string, to: string) {
   for (let m = from; m <= to; m = shiftMonth(m, 1)) months.push(m);
   const rows = months.flatMap((month) => (sources.results as Src[]).map((src) => {
     const r = rates.get(src.id) ?? ratesFor("general");
+    // Gross behind a deposit: subtotal + VAT, before the customer's withholdings.
+    const grossOf = (net: number) => Math.round((net * (1_000_000 + r.vat)) / (1_000_000 + r.vat - r.isrRet - r.vatRet));
     const k = key(src.id, month);
     const cls = classRows.get(k);
     const nVisits = visitRows.get(key(platformKey(src.name), month)) ?? 0;
     const collectedCents = (recorded.get(k) ?? 0) + (counted.get(k) ?? 0);
+    // Invoices give the exact gross of what they cover; the rest is worked back from the deposit.
+    const collectedGrossCents = collectedCents ? (paidGross.get(k) ?? 0) + grossOf(Math.max(0, collectedCents - (paidNet.get(k) ?? 0))) : 0;
     const deposit = (subtotal: number) => invoiceMath(subtotal, r).total;
     let basis: PlatformBasis = "none";
-    let estimateCents = 0;
+    let estimateCents = 0, estimateGrossCents = 0;
     if (collectedCents > 0) basis = "collected";
-    else if (open.get(k)) { basis = "invoiced"; estimateCents = open.get(k)!; }
-    else if (src.perClass && cls?.cents) { basis = "classes"; estimateCents = deposit(cls.cents); }
-    else if (src.visitRateCents && nVisits) { basis = "visits"; estimateCents = deposit(splitWithVat(src.visitRateCents * nVisits, r.vat).subtotal); }
+    else if (open.get(k)) { basis = "invoiced"; estimateCents = open.get(k)!; estimateGrossCents = openGross.get(k) ?? 0; }
+    else if (src.perClass && cls?.cents) { basis = "classes"; estimateCents = deposit(cls.cents); estimateGrossCents = cls.cents + invoiceMath(cls.cents, r).vat; }
+    else if (src.visitRateCents && nVisits) { basis = "visits"; estimateCents = deposit(splitWithVat(src.visitRateCents * nVisits, r.vat).subtotal); estimateGrossCents = src.visitRateCents * nVisits; }
     return {
       month, sourceId: src.id, name: src.name, visits: nVisits, classes: cls?.classes ?? 0, visitRateCents: src.visitRateCents,
-      collectedCents, openInvoiceCents: open.get(k) ?? 0, estimateCents, basis,
+      collectedCents, collectedGrossCents, openInvoiceCents: open.get(k) ?? 0, estimateCents, estimateGrossCents, basis,
     };
   }));
   return { rows, counted, months };
@@ -249,7 +261,9 @@ async function catalogEntry(c: Ctx, table: Catalog, id: unknown, name: unknown) 
 const ACCOUNT_NAME_SQL = (v: string) => `COALESCE((SELECT a.name FROM money_accounts a JOIN catalog_aliases x ON x.entry_id = a.id WHERE x.catalog = 'money_accounts' AND x.name = ${v}), (SELECT a.name FROM money_accounts a WHERE a.name = ${v}), ${v})`;
 
 type PayTier = { minPeople: number; rateCents: number };
-type TeacherChange = { name?: string; scheme?: string; rateCents?: number | null; active?: boolean; balanceFrom?: string; tiers?: PayTier[] | null; tiersFrom?: string };
+type TeacherChange = { name?: string; scheme?: string; rateCents?: number | null; active?: boolean; balanceFrom?: string; tiers?: PayTier[] | null; tiersFrom?: string; birthday?: string | null };
+// 'MM-DD', no year (as users.birthday); null clears it.
+const validBirthday = (v: unknown) => v === null || (typeof v === "string" && /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v));
 const validTiers = (tiers: unknown): tiers is PayTier[] => Array.isArray(tiers) && tiers.length > 0 && tiers.length <= 10
   && tiers.every((t) => t && Number.isInteger(t.minPeople) && t.minPeople >= 0 && t.minPeople <= 100 && isCents(t.rateCents))
   && tiers.some((t) => t.minPeople === 0) && new Set(tiers.map((t) => t.minPeople)).size === tiers.length;
@@ -308,7 +322,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const db = c.env.DB;
     const [teachers, tiers, accounts] = await db.batch([
       db.prepare(
-        `SELECT t.id, t.name, t.pay_scheme AS scheme, t.rate_cents AS rateCents, t.active, t.balance_from AS balanceFrom,
+        `SELECT t.id, t.name, t.pay_scheme AS scheme, t.rate_cents AS rateCents, t.active, t.balance_from AS balanceFrom, t.birthday,
            (SELECT starts_on FROM teacher_pay_rules WHERE teacher_id = t.id ORDER BY starts_on DESC LIMIT 1) AS tiersFrom,
            (SELECT tiers_json FROM teacher_pay_rules WHERE teacher_id = t.id ORDER BY starts_on DESC LIMIT 1) AS tiersJson,
            COALESCE(m.classes, 0) AS classes, COALESCE(m.people, 0) AS people,
@@ -341,6 +355,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const ruleError = payRuleError(b); if (ruleError) return bad(c, ruleError);
     const name = text(b.name, 40);
     if (b.balanceFrom !== undefined && b.balanceFrom !== "0000-01-01" && !isDate(b.balanceFrom)) return bad(c, "invalid_date");
+    if (b.birthday !== undefined && !validBirthday(b.birthday)) return bad(c, "invalid_birthday");
     const scheme = SCHEMES.find((s) => s === b.scheme);
     if (!name) return bad(c, "invalid_name");
     if (!scheme) return bad(c, "invalid_scheme");
@@ -349,8 +364,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const id = crypto.randomUUID();
     try {
       await c.env.DB.batch([
-        c.env.DB.prepare("INSERT INTO teachers (id, name, pay_scheme, rate_cents, balance_from, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .bind(id, name, scheme, scheme === "per_class_tiered" ? null : b.rateCents, b.balanceFrom ?? "0000-01-01", c.get("user").id, now()),
+        c.env.DB.prepare("INSERT INTO teachers (id, name, pay_scheme, rate_cents, balance_from, birthday, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .bind(id, name, scheme, scheme === "per_class_tiered" ? null : b.rateCents, b.balanceFrom ?? "0000-01-01", b.birthday ?? null, c.get("user").id, now()),
         ...(b.tiers !== undefined ? [payRuleStatement(c, id, b)] : []),
       ]);
     } catch (e) {
@@ -367,6 +382,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const b = await c.req.json<TeacherChange>();
     const ruleError = payRuleError(b); if (ruleError) return bad(c, ruleError);
     if (b.balanceFrom !== undefined && b.balanceFrom !== "0000-01-01" && !isDate(b.balanceFrom)) return bad(c, "invalid_date");
+    if (b.birthday !== undefined && !validBirthday(b.birthday)) return bad(c, "invalid_birthday");
     const name = b.name === undefined ? cur.name : text(b.name, 40);
     const scheme = b.scheme === undefined ? cur.pay_scheme : SCHEMES.find((s) => s === b.scheme);
     if (!name) return bad(c, "invalid_name");
@@ -377,6 +393,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       await c.env.DB.batch([
         c.env.DB.prepare("UPDATE teachers SET name = ?, pay_scheme = ?, rate_cents = ?, active = ?, balance_from = ? WHERE id = ?")
           .bind(name, scheme, rate, b.active === undefined ? cur.active : b.active ? 1 : 0, b.balanceFrom ?? cur.balance_from, cur.id),
+        ...(b.birthday !== undefined ? [c.env.DB.prepare("UPDATE teachers SET birthday = ? WHERE id = ?").bind(b.birthday, cur.id)] : []),
         ...(b.tiers !== undefined ? [payRuleStatement(c, cur.id, b)] : []),
         ...(scheme === "per_class_tiered" && b.tiers !== undefined ? [repriceAttendanceStatement(c.env.DB, cur.id, b.tiersFrom!)] : []),
       ]);
@@ -1225,6 +1242,74 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const byPlatform = await platformIncome(db, first, month);
     const { total: totalOut, ...spend } = totals.expenses;
 
+    // The month as the reception spreadsheet reads it ("Pagos maestras"): platforms in
+    // its order with gross and net, general sales, payroll by week with each teacher,
+    // fixed and general expenses, and the balance. Totals are monthTotals' (net); the
+    // gross column only adds back what the platforms withhold.
+    const [payRows, generalRows, bookingRows] = await db.batch([
+      db.prepare(
+        `SELECT t.name, p.paid_on AS paidOn, p.week_start AS weekStart, p.amount_cents AS cents, p.paid_from AS paidFrom
+         FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id
+         WHERE p.voided_at IS NULL AND substr(p.paid_on, 1, 7) = ? ORDER BY p.paid_on, t.name`,
+      ).bind(month),
+      db.prepare(
+        `SELECT concept, category, spent_on AS spentOn, amount_cents AS cents, paid_from AS paidFrom FROM expenses
+         WHERE voided_at IS NULL AND kind = 'variable' AND period = ? ORDER BY COALESCE(spent_on, period), created_at`,
+      ).bind(month),
+      // Bookings of the month (Fitune import and the app) by where they come from:
+      // a platform, or direct — the SLOU package it was paid with (Fitune's payment
+      // option) or a booking made in the app. Counts only, never money.
+      db.prepare(
+        `SELECT CASE WHEN platform = 'courtesy' THEN 'courtesy' WHEN platform IS NOT NULL THEN 'platform' ELSE 'direct' END AS kind,
+                CASE WHEN platform IS NOT NULL THEN platform WHEN payment IS NOT NULL AND TRIM(payment) <> '' THEN TRIM(payment)
+                     WHEN source = 'slou' THEN 'app' ELSE '' END AS label,
+                SUM(status = 'booked') AS booked, SUM(status = 'attended') AS attended, SUM(status = 'no_show') AS noShows
+         FROM client_visits WHERE substr(class_date, 1, 7) = ? AND status IN ('booked', 'attended', 'no_show')
+         GROUP BY kind, label ORDER BY kind, attended DESC`,
+      ).bind(month),
+    ]);
+    const VISIT_LABEL: Record<string, string> = { fitpass: "Fitpass", totalpass: "TotalPass", wellhub: "Wellhub", classpass: "ClassPass", courtesy: "Cortesía", app: "Reserva en la app de SLOU", "": "Fitune, sin paquete registrado" };
+    const bookings = (bookingRows.results as { kind: "platform" | "direct" | "courtesy"; label: string; booked: number; attended: number; noShows: number }[])
+      .map((r) => ({ ...r, label: r.kind === "direct" && r.label !== "app" && r.label !== "" ? r.label : VISIT_LABEL[r.label] ?? r.label }));
+    const SHEET_ORDER = ["fitpass", "totalpass", "wellhub", "fitune", "koltin"];
+    const rank = (name: string) => { const i = SHEET_ORDER.indexOf(name.toLowerCase().replace(/\s+/g, "")); return i < 0 ? SHEET_ORDER.length : i; };
+    const sheetPlatforms = totals.platforms
+      .map((r) => ({
+        name: r.name, basis: r.basis, visits: r.visits, classes: r.classes, visitRateCents: r.visitRateCents,
+        estimated: r.basis !== "collected" && r.estimateCents > 0,
+        grossCents: r.collectedGrossCents + r.estimateGrossCents, netCents: r.collectedCents + r.estimateCents,
+      }))
+      .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+    const sum = (rows: { cents?: number; netCents?: number; grossCents?: number }[], f: "cents" | "netCents" | "grossCents") => rows.reduce((n, r) => n + (r[f] ?? 0), 0);
+    const sheetSales = [
+      ...(counter.results as { category: string; cents: number; units: number }[]).map((r) => ({ label: r.category, kind: "counter" as const, units: r.units, cents: r.cents })),
+      ...(otherRows as unknown as { name: string; cents: number }[]).map((r) => ({ label: r.name, kind: "other" as const, units: null, cents: r.cents })),
+    ];
+    const platformsNet = sum(sheetPlatforms, "netCents"), platformsGross = sum(sheetPlatforms, "grossCents"), salesCents = sum(sheetSales, "cents");
+    // Anything monthTotals counts that the lines above do not show (an inactive platform, an invoice of another customer).
+    const otherIncomeCents = totalIn - platformsNet - salesCents;
+    const weeks = new Map<string, { weekStart: string; weekEnd: string; cents: number; teachers: { name: string; cents: number; paidFrom: string }[] }>();
+    for (const p of payRows.results as { name: string; paidOn: string; weekStart: string | null; cents: number; paidFrom: string }[]) {
+      const [start, end] = weekOf(p.weekStart ?? p.paidOn);
+      const w = weeks.get(start) ?? { weekStart: start, weekEnd: end, cents: 0, teachers: [] };
+      const t = w.teachers.find((x) => x.name === p.name);
+      if (t) t.cents += p.cents; else w.teachers.push({ name: p.name, cents: p.cents, paidFrom: p.paidFrom });
+      w.cents += p.cents;
+      weeks.set(start, w);
+    }
+    const incomeGross = platformsGross + salesCents + otherIncomeCents;
+    const sheet = {
+      platforms: sheetPlatforms, platformsGross, platformsNet,
+      sales: sheetSales, salesCents, otherIncomeCents,
+      incomeGross, incomeNet: totalIn,
+      payroll: [...weeks.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart)), payrollCents: spend.teachers,
+      fixed: (fixedRows as unknown as { concept: string; cents: number }[]).map((r) => ({ concept: r.concept, cents: r.cents })), fixedCents: spend.fixed,
+      general: generalRows.results, generalCents: spend.variable,
+      expensesCents: totalOut,
+      balanceGross: incomeGross - totalOut, balanceNet: totals.result,
+      bookings,
+    };
+
     const byMonth = (rows: unknown[]) => new Map((rows as { month: string }[]).map((r) => [r.month, r as unknown as Record<string, number>]));
     const ins = byMonth(trendIn.results), sales = byMonth(trendSales.results), outs = byMonth(trendOut.results);
     const trend = Array.from({ length: 12 }, (_, i) => {
@@ -1243,6 +1328,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
         estimated_detail: totals.platforms.filter((r) => r.estimateCents > 0).map((r) => ({ name: r.name, cents: r.estimateCents, basis: r.basis, visits: r.visits, classes: r.classes })) },
       expenses: { ...spend, total: totalOut, teachers_detail: teacherPay.results, fixed_detail: fixedRows, variable_detail: variableRows },
       result: totals.result,
+      sheet,
       margin: totalIn ? Math.round((totals.result / totalIn) * 100) : null,
       earnedByTeacher: earned.results,
       // Classes partners taught for free, valued at the standard rate: money the studio did not spend.

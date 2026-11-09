@@ -202,7 +202,8 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
     const low = lowStock as { name: string; stock: number }[];
     if (low.length) alerts.push({ tone: "info", text: `Inventario bajo: ${list(low.map((p) => `${p.name} (${Math.max(0, p.stock)})`))}`, href: "/staff/inventario", action: "Ver" });
 
-    let finance: { month: string; income: number; expenses: number; result: number; owed: number; fixedPending: { name: string; lastCents: number | null }[] } | null = null;
+    type HomePlatform = { name: string; visits: number; classes: number; basis: string; estimated: boolean; grossCents: number; netCents: number };
+    let finance: { month: string; income: number; expenses: number; result: number; owed: number; fixedPending: { name: string; lastCents: number | null }[]; platforms: HomePlatform[] } | null = null;
     if (isAdmin) {
       const [owed, fixed, deadlines, missing] = res.slice(base.length).map((r) => r.results) as [
         { name: string; owed: number }[], { name: string; lastCents: number | null }[],
@@ -226,7 +227,14 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       if (owed.length) alerts.push({ tone: "info", text: `Por pagar a maestras: ${list(owed.map((o) => `${o.name} ${mxn(o.owed)}`), 3)}`, href: "/admin/pagos", action: "Pagar" });
       // The same totals as Finanzas (Resumen, Ingresos, Gastos), never a second formula.
       const t = await monthTotals(c.env.DB, month, off);
-      finance = { month, income: t.income.total, expenses: t.expenses.total, result: t.result, owed: owed.reduce((n, o) => n + o.owed, 0), fixedPending: fixed };
+      const order = ["fitpass", "totalpass", "wellhub", "fitune", "koltin"];
+      const rank = (n: string) => { const i = order.indexOf(n.toLowerCase().replace(/\s+/g, "")); return i < 0 ? order.length : i; };
+      // Each platform this month, gross and net, as the spreadsheet lists them.
+      const platforms = t.platforms
+        .filter((r) => r.visits || r.collectedCents || r.estimateCents || r.classes)
+        .map((r) => ({ name: r.name, visits: r.visits, classes: r.classes, basis: r.basis, estimated: r.basis !== "collected", grossCents: r.collectedGrossCents + r.estimateGrossCents, netCents: r.collectedCents + r.estimateCents }))
+        .sort((a, b) => rank(a.name) - rank(b.name));
+      finance = { month, income: t.income.total, expenses: t.expenses.total, result: t.result, owed: owed.reduce((n, o) => n + o.owed, 0), fixedPending: fixed, platforms };
     }
     const insights = isAdmin ? await homeInsights(c.env.DB, today, off, finance!) : null;
     // Packages clients bought online today, and OXXO / SPEI payments still on their way.
@@ -243,8 +251,28 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
     const pendingFollowUps = (await followUps(c.env)).length;
     if (pendingFollowUps) alerts.push({ tone: "info", text: `${pendingFollowUps} ${pendingFollowUps === 1 ? "clienta de First Time espera" : "clientas de First Time esperan"} su mensaje de seguimiento`, href: "/staff/mensajes", action: "Escribir" });
 
+    // Birthdays today and in the next six days: clients, the team, and teachers ('MM-DD').
+    const days = Array.from({ length: 7 }, (_, i) => addDays(today, i).slice(5));
+    const marks = days.map(() => "?").join(", ");
+    const bdays = await db.prepare(
+      `SELECT name, birthday, who FROM (
+         SELECT TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name, u.birthday,
+                CASE WHEN EXISTS (SELECT 1 FROM staff_emails s WHERE lower(s.email) = lower(u.email)) THEN 'team' ELSE 'client' END AS who
+         FROM users u WHERE u.deleted_at IS NULL AND u.birthday IN (${marks})
+         UNION ALL
+         SELECT name, birthday, 'teacher' FROM teachers WHERE active = 1 AND birthday IN (${marks})
+       ) WHERE name <> '' LIMIT 60`,
+    ).bind(...days, ...days).all<{ name: string; birthday: string; who: "client" | "team" | "teacher" }>();
+    // A teacher who also has a team account shows once, as a teacher.
+    const teachersNamed = new Set(bdays.results.filter((b) => b.who === "teacher").map((b) => b.name.toLowerCase()));
+    const birthdays = bdays.results
+      .filter((b) => b.who !== "team" || !teachersNamed.has(b.name.toLowerCase()))
+      .map((b) => ({ name: b.name, who: b.who, inDays: days.indexOf(b.birthday) }))
+      .sort((a, b) => a.inDays - b.inDays || a.name.localeCompare(b.name));
+
     return c.json({
       today,
+      birthdays,
       sales: sales[0],
       classes: { scheduled: k.scheduled, recorded: k.recorded ?? 0, overdue: k.overdue ?? 0 },
       alerts,

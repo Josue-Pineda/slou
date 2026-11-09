@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CircleCheck, Lightbulb } from "lucide-react";
+import { BadgeCheck, Cake, ChartColumn, CircleCheck, ClipboardCheck, FileSpreadsheet, Lightbulb, ShoppingBag, Wallet, type LucideIcon } from "lucide-react";
 import { api, errorText, mxn, type User } from "./api";
 import { BarChart, Donut, HBars, Legend } from "./Charts";
 import ClientInsights from "./ClientInsights";
@@ -15,9 +15,12 @@ export interface HomeData {
   sales: { sales: number; cents: number };
   classes: { scheduled: number; recorded: number; overdue: number };
   alerts: HomeAlert[];
-  finance: null | { month: string; income: number; expenses: number; result: number; owed: number; fixedPending: { name: string; lastCents: number | null }[] };
+  finance: null | { month: string; income: number; expenses: number; result: number; owed: number; fixedPending: { name: string; lastCents: number | null }[]; platforms?: HomePlatform[] };
+  birthdays?: Birthday[];
   insights?: HomeInsights | null;
 }
+export interface HomePlatform { name: string; visits: number; classes: number; basis: string; estimated: boolean; grossCents: number; netCents: number }
+export interface Birthday { name: string; who: "client" | "team" | "teacher"; inDays: number }
 // Admins only: what the charts on the home screen draw, and the sentences that read them.
 export interface HomeInsights {
   incomeMix: { label: string; cents: number }[];
@@ -149,6 +152,72 @@ export function StaffAlerts() {
   return <Alerts alerts={alerts} max={1} />;
 }
 
+// What reception does most, one tap from home (admin view).
+const SHORTCUTS: { href: string; label: string; hint: string; icon: LucideIcon }[] = [
+  { href: "/admin/pagos", label: "Nómina", hint: "Pagos de la semana", icon: Wallet },
+  { href: "/staff", label: "Nueva venta", hint: "Paquetes y tienda", icon: ShoppingBag },
+  { href: "/staff/clases", label: "Alumnas por clase", hint: "Registrar asistencia", icon: ClipboardCheck },
+  { href: "/admin/finanzas", label: "Hoja del mes", hint: "Ingresos, sueldos y gastos", icon: FileSpreadsheet },
+  { href: "/admin/finanzas/plataformas", label: "Plataformas", hint: "Check-ins y cobros", icon: BadgeCheck },
+  { href: "/staff/reportes", label: "Reportes", hint: "Ventas y asistencia", icon: ChartColumn },
+];
+function Shortcuts() {
+  return (
+    <nav className="shortcuts" aria-label="Accesos directos">
+      {SHORTCUTS.map(({ href, label, hint, icon: Icon }) => (
+        <a key={href} className="shortcut" href={href}>
+          <Icon aria-hidden />
+          <span><strong>{label}</strong><span className="muted">{hint}</span></span>
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+const WHO: Record<Birthday["who"], string> = { client: "Clienta", team: "Equipo", teacher: "Maestra" };
+const whenLabel = (n: number) => (n === 0 ? "Hoy" : n === 1 ? "Mañana" : new Date(Date.now() + n * 86_400_000).toLocaleDateString("es-MX", { weekday: "long", day: "numeric" }));
+function Birthdays({ rows }: { rows: Birthday[] }) {
+  const today = rows.filter((r) => r.inDays === 0), soon = rows.filter((r) => r.inDays > 0);
+  return (
+    <section className="panel birthdays">
+      <h2><Cake className="inline-icon" aria-hidden /> Cumpleaños</h2>
+      {today.length ? (
+        <ul className="list">{today.map((r) => <li key={`${r.who}-${r.name}`} className="list-row today"><span><strong>{r.name}</strong><br /><span className="muted">{WHO[r.who]}</span></span><span className="chip state-ok">Hoy</span></li>)}</ul>
+      ) : <p className="muted">Nadie cumple años hoy.</p>}
+      {soon.length ? (
+        <>
+          <h3 className="tag">Esta semana</h3>
+          <ul className="list">{soon.map((r) => <li key={`${r.who}-${r.name}`} className="list-row"><span>{r.name} <span className="muted">· {WHO[r.who]}</span></span><span className="muted">{whenLabel(r.inDays)}</span></li>)}</ul>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+function MonthPlatforms({ rows }: { rows: HomePlatform[] }) {
+  if (!rows.length) return null;
+  const gross = rows.reduce((n, r) => n + r.grossCents, 0), net = rows.reduce((n, r) => n + r.netCents, 0);
+  return (
+    <section className="panel">
+      <div className="chart-head"><h2>Plataformas del mes</h2><a className="button small" href="/admin/finanzas">Ver la hoja</a></div>
+      <div className="statement-scroll" role="region" aria-label="Plataformas del mes" tabIndex={0}><table className="data">
+        <thead><tr><th>Plataforma</th><th className="num">Check-ins</th><th className="num">Bruto</th><th className="num">Neto</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.name}>
+              <td>{r.name}{r.estimated ? <span className="muted"> · estimado</span> : null}</td>
+              <td className="num">{r.classes && !r.visits ? `${r.classes} clases` : r.visits}</td>
+              <td className="num">{mxn(r.grossCents)}</td>
+              <td className="num">{mxn(r.netCents)}</td>
+            </tr>
+          ))}
+          <tr className="subtotal"><td>Total plataformas</td><td /><td className="num">{mxn(gross)}</td><td className="num">{mxn(net)}</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+  );
+}
+
 const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches";
@@ -176,6 +245,7 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
       {d ? (
         <div className="home-grid">
           <div className="home-main">
+            <Shortcuts />
             {d.alerts.length ? <h2 className="tag section-title urgent-head">Acciones urgentes · {d.alerts.length}</h2> : null}
             <Alerts alerts={d.alerts} onDone={load} />
             {!d.alerts.length ? <p className="all-clear"><CircleCheck className="inline-icon" aria-hidden /> Todo al día: no hay pendientes.</p> : null}
@@ -195,7 +265,7 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
                 <h2 className="tag section-title">Este mes · {monthLabel}</h2>
                 <div className="kpis">
                   <a className={d.finance.result >= 0 ? "kpi feature link-card" : "kpi feature negative link-card"} href="/admin/finanzas">
-                    <span className="tag">Resultado</span><strong>{mxn(d.finance.result)}</strong><span className="muted">Ingresos menos gastos registrados</span>
+                    <span className="tag">Balance</span><strong>{mxn(d.finance.result)}</strong><span className="muted">Ingresos menos sueldos y gastos (neto)</span>
                   </a>
                   <a className="kpi link-card" href="/admin/finanzas/ingresos"><span className="tag">Ingresos</span><strong>{mxn(d.finance.income)}</strong><span className="muted">Plataformas, Front Desk y otros</span></a>
                   <a className="kpi link-card" href="/admin/finanzas/gastos"><span className="tag">Gastos</span><strong>{mxn(d.finance.expenses)}</strong><span className="muted">{d.finance.fixedPending.length ? `${d.finance.fixedPending.length} fijos por pagar` : "Fijos al día"}</span></a>
@@ -203,9 +273,11 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
                 </div>
               </>
             ) : null}
+            {d.finance?.platforms ? <MonthPlatforms rows={d.finance.platforms} /> : null}
             {d.insights ? <HomeCharts i={d.insights} /> : null}
           </div>
           <aside className="home-side">
+            {d.birthdays ? <Birthdays rows={d.birthdays} /> : null}
             <ClientInsights />
           </aside>
         </div>

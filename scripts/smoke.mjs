@@ -336,6 +336,10 @@ const meli = await mkTeacher("Meli", "per_class_tiered");
 const sof = await mkTeacher("Sof", "per_class_flat", 20000);
 const jess = await mkTeacher("Jess", "weekly_fixed", 355000);
 check("teachers are created with their pay scheme", meli && sof && jess);
+check("teacher birthday is MM-DD", (await admin("PATCH", `/admin/finance/teachers/${sof}`, { birthday: "13-40" })).body?.error === "invalid_birthday");
+const homeDay = (await admin("GET", "/staff/home")).body?.today;
+await admin("PATCH", `/admin/finance/teachers/${sof}`, { birthday: homeDay.slice(5) });
+check("home lists today's birthdays, teachers included", ((await admin("GET", "/staff/home")).body?.birthdays ?? []).some((b) => b.name === `Sof ${run}` && b.who === "teacher" && b.inDays === 0));
 check("teacher names are unique", (await admin("POST", "/admin/finance/teachers", { name: `meli ${run}`, scheme: "per_class_tiered" })).status === 409);
 check("finance is admin-only", (await staff("GET", "/admin/finance/summary")).status === 403);
 const teach = (teacherId, date, people) => admin("POST", "/admin/finance/classes", { teacherId, date, time: "08:00", people });
@@ -396,6 +400,11 @@ const sum = (await admin("GET", `/admin/finance/summary?month=${fm}`)).body;
 check("statement: income by source, voided rows left out", sum?.income?.platforms === 144000 && sum.income.other === 160000 && sum.income.counter === 0, sum?.income);
 check("statement: teachers by payments, fixed and variable apart", sum?.expenses?.teachers === 30000 && sum.expenses.fixed === 3800000 && sum.expenses.variable === 24326, sum?.expenses);
 check("statement: result and trend agree", sum?.result === 144000 + 160000 - (30000 + 3800000 + 24326) && sum.trend.at(-1).result === sum.result && sum.trend.length === 12, { result: sum?.result, last: sum?.trend?.at(-1) });
+check("sheet: the spreadsheet view keeps the statement's totals, gross over net",
+  sum?.sheet && sum.sheet.balanceNet === sum.result && sum.sheet.incomeNet === sum.income.total && sum.sheet.payrollCents === sum.expenses.teachers
+  && sum.sheet.fixedCents + sum.sheet.generalCents + sum.sheet.payrollCents === sum.sheet.expensesCents && sum.sheet.incomeGross >= sum.sheet.incomeNet
+  && sum.sheet.payroll.reduce((n, w) => n + w.cents, 0) === sum.sheet.payrollCents
+  && Array.isArray(sum.sheet.bookings) && sum.sheet.platforms.every((p) => p.basis !== "none" || p.netCents === 0), sum?.sheet);
 const finExp = (await admin("GET", `/admin/finance/expenses?month=${fm}`)).body;
 const finInc = (await admin("GET", `/admin/finance/income?month=${fm}`)).body;
 check("Gastos: fixed costs paid against expected, and its balance is Resumen's result", finExp?.totals?.result === sum.result && finInc?.totals?.result === sum.result

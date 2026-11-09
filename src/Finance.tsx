@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Check } from "lucide-react";
 import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
@@ -124,6 +124,7 @@ interface SummaryData {
   income: { platforms: number; counter: number; other: number; invoices: number; estimated: number; estimated_detail: { name: string; cents: number; basis: PlatformBasis; visits: number; classes: number }[]; total: number; platforms_detail: { name: string; cents: number; visits: number | null }[]; other_detail: { name: string; cents: number }[]; counter_detail: { category: string; cents: number; units: number }[] };
   expenses: { teachers: number; fixed: number; variable: number; total: number; teachers_detail: { name: string; cents: number }[]; fixed_detail: { concept: string; cents: number }[]; variable_detail: { category: string; cents: number }[] };
   result: number;
+  sheet: Sheet;
   margin: number | null;
   earnedByTeacher: { name: string; classes: number; people: number; cents: number }[];
   teachersOwedCents: number;
@@ -151,6 +152,7 @@ function Summary({ month }: { month: string }) {
   if (error) return <p className="error">{error}</p>;
   if (!d) return <Loading />;
   const empty = d.income.total === 0 && d.expenses.total === 0;
+  const s = d.sheet;
   const trend = d.trend.filter((t, i) => i >= d.trend.findIndex((x) => x.income || x.expenses) || i >= 6);
   const pesosOf = (rows: typeof trend, keys: string[]) => rows.map((t) => ({ label: shortMonth(t.month), values: Object.fromEntries(keys.map((k) => [k, Math.round((t as unknown as Record<string, number>)[k] / 100)])) }));
 
@@ -158,7 +160,7 @@ function Summary({ month }: { month: string }) {
     <>
       <div className="kpis">
         <div className={d.result >= 0 ? "kpi feature" : "kpi feature negative"}>
-          <span className="tag">Resultado del mes</span>
+          <span className="tag">Balance del mes</span>
           <strong>{money(d.result)}</strong>
           <span className="muted">{d.margin === null ? "Sin ingresos registrados" : `${d.margin}% de los ingresos`}</span>
         </div>
@@ -173,27 +175,40 @@ function Summary({ month }: { month: string }) {
         </Empty>
       ) : (
         <section className="panel statement">
-          <h2>Estado de resultados · {monthName(month)}</h2>
-          <div className="statement-scroll" role="region" aria-label="Estado de resultados" tabIndex={0}><table className="data statement-table">
+          <h2>Hoja del mes · {monthName(month)}</h2>
+          <p className="muted">En el orden de la hoja de recepción. <b>Bruto</b>: lo que paga cada plataforma antes de retenciones, con IVA. <b>Neto</b>: lo que llega al banco.</p>
+          <div className="statement-scroll" role="region" aria-label="Hoja del mes" tabIndex={0}><table className="data statement-table sheet-table">
+            <thead><tr><th>Concepto</th><th className="num">Bruto</th><th className="num">Neto</th></tr></thead>
             <tbody>
-              <tr className="group"><th colSpan={2}>Ingresos</th></tr>
-              {d.income.platforms_detail.map((r) => <Line key={r.name} label={r.name} cents={r.cents} note={r.visits ? plural(r.visits, "visita", "visitas") : undefined} />)}
-              {d.income.counter_detail.map((r) => <Line key={r.category} label={`Front Desk · ${COUNTER_LABEL[r.category] ?? r.category}`} cents={r.cents} note={`${r.units} pzas`} />)}
-              {d.income.other_detail.map((r) => <Line key={r.name} label={r.name} cents={r.cents} />)}
-              {d.income.invoices ? <Line label="Facturas cobradas sin ingreso registrado" cents={d.income.invoices} /> : null}
-              {d.income.estimated_detail.map((r) => <Line key={`est-${r.name}`} label={`${r.name} · estimado`} cents={r.cents} note={r.basis === "visits" ? plural(r.visits, "visita", "visitas") : r.basis === "classes" ? plural(r.classes, "clase", "clases") : "factura por cobrar"} />)}
-              <tr className="subtotal"><td>Total ingresos</td><td className="num">{money(d.income.total)}</td></tr>
+              <tr className="group"><th colSpan={3}>Ingresos plataformas</th></tr>
+              {s.platforms.map((p) => <Line2 key={p.name} label={p.estimated ? `${p.name} · estimado` : p.name} note={sheetNote(p)} gross={p.grossCents} net={p.netCents} indent />)}
+              <Line2 label="Total plataformas" gross={s.platformsGross} net={s.platformsNet} strong />
 
-              <tr className="group"><th colSpan={2}>Gastos</th></tr>
-              {d.expenses.teachers_detail.length ? <Line label="Sueldos de maestras" cents={-d.expenses.teachers} strong /> : null}
-              {d.expenses.teachers_detail.map((r) => <Line key={r.name} label={r.name} cents={-r.cents} indent />)}
-              {d.expenses.fixed_detail.length ? <Line label="Gastos fijos" cents={-d.expenses.fixed} strong /> : null}
-              {d.expenses.fixed_detail.map((r) => <Line key={r.concept} label={r.concept} cents={-r.cents} indent />)}
-              {d.expenses.variable_detail.length ? <Line label="Gastos variables" cents={-d.expenses.variable} strong /> : null}
-              {d.expenses.variable_detail.map((r) => <Line key={r.category} label={r.category} cents={-r.cents} indent />)}
-              <tr className="subtotal"><td>Total gastos</td><td className="num">{money(-d.expenses.total)}</td></tr>
+              <tr className="group"><th colSpan={3}>Ventas generales</th></tr>
+              {s.sales.length ? s.sales.map((r) => <Line2 key={`${r.kind}-${r.label}`} label={r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label} note={r.units ? `${r.units} pzas` : undefined} gross={r.cents} net={r.cents} indent />) : <Line2 label="Sin ventas" gross={0} net={0} indent />}
+              {s.otherIncomeCents ? <Line2 label="Otros ingresos registrados" gross={s.otherIncomeCents} net={s.otherIncomeCents} indent /> : null}
+              <Line2 label="Total ventas generales" gross={s.salesCents + s.otherIncomeCents} net={s.salesCents + s.otherIncomeCents} strong />
+              <tr className="subtotal"><td>Ingresos totales</td><td className="num">{money(s.incomeGross)}</td><td className="num">{money(s.incomeNet)}</td></tr>
 
-              <tr className={d.result >= 0 ? "bottom-line" : "bottom-line negative"}><td>Resultado</td><td className="num">{money(d.result)}</td></tr>
+              <tr className="group"><th colSpan={3}>Sueldos</th></tr>
+              {s.payroll.length ? s.payroll.map((w, i) => (
+                <Fragment key={w.weekStart}>
+                  <Line2 label={`Semana ${i + 1}`} note={weekRange(w.weekStart, w.weekEnd)} gross={w.cents} net={w.cents} strong />
+                  {w.teachers.map((t) => <Line2 key={t.name} label={t.name} note={t.paidFrom} gross={t.cents} net={t.cents} indent />)}
+                </Fragment>
+              )) : <Line2 label="Sin pagos en el mes" gross={0} net={0} indent />}
+              <Line2 label="Total sueldos" gross={s.payrollCents} net={s.payrollCents} strong />
+
+              <tr className="group"><th colSpan={3}>Gastos fijos</th></tr>
+              {s.fixed.map((r) => <Line2 key={r.concept} label={r.concept} gross={r.cents} net={r.cents} indent />)}
+              <Line2 label="Total gastos fijos" gross={s.fixedCents} net={s.fixedCents} strong />
+
+              <tr className="group"><th colSpan={3}>Gastos generales</th></tr>
+              {s.general.map((r, i) => <Line2 key={i} label={r.concept} note={[r.category, r.spentOn ? dayShort(r.spentOn) : null].filter(Boolean).join(" · ")} gross={r.cents} net={r.cents} indent />)}
+              <Line2 label="Total gastos generales" gross={s.generalCents} net={s.generalCents} strong />
+              <tr className="subtotal"><td>Total gastos</td><td className="num">{money(s.expensesCents)}</td><td className="num">{money(s.expensesCents)}</td></tr>
+
+              <tr className={s.balanceNet >= 0 ? "bottom-line" : "bottom-line negative"}><td>Balance total</td><td className="num">{money(s.balanceGross)}</td><td className="num">{money(s.balanceNet)}</td></tr>
             </tbody>
           </table></div>
           {d.partnerSavings.length ? (
@@ -207,6 +222,7 @@ function Summary({ month }: { month: string }) {
           <p className="muted hint">Sueldos = lo que se pagó en el mes. Las ventas del Front Desk se suman solas desde Nueva venta.</p>
         </section>
       )}
+      {!empty && s.bookings.length ? <BookingOrigins rows={s.bookings} /> : null}
 
       <TeacherDetail month={month} income={d.income.total} />
 
@@ -335,6 +351,67 @@ function TeacherDetail({ month, income }: { month: string; income: number }) {
 }
 
 const pctOf = (part: number, whole: number) => `${whole ? Math.round((part / whole) * 100) : 0}%`;
+// The month as the reception spreadsheet reads it (see /admin/finance/summary → sheet).
+interface SheetPlatform { name: string; basis: PlatformBasis; visits: number; classes: number; visitRateCents: number | null; estimated: boolean; grossCents: number; netCents: number }
+interface Sheet {
+  platforms: SheetPlatform[]; platformsGross: number; platformsNet: number;
+  sales: { label: string; kind: "counter" | "other"; units: number | null; cents: number }[]; salesCents: number; otherIncomeCents: number;
+  incomeGross: number; incomeNet: number;
+  payroll: { weekStart: string; weekEnd: string; cents: number; teachers: { name: string; cents: number; paidFrom: string }[] }[]; payrollCents: number;
+  fixed: { concept: string; cents: number }[]; fixedCents: number;
+  general: { concept: string; category: string; spentOn: string | null; cents: number }[]; generalCents: number;
+  expensesCents: number; balanceGross: number; balanceNet: number;
+  bookings: { kind: "platform" | "direct" | "courtesy"; label: string; booked: number; attended: number; noShows: number }[];
+}
+const dayShort = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("es-MX", { day: "numeric", month: "short", timeZone: "UTC" });
+const weekRange = (a: string, b: string) => `${Number(a.slice(8))}${a.slice(5, 7) === b.slice(5, 7) ? "" : ` ${dayShort(a).split(" ")[1]}`}–${dayShort(b)}`;
+// How each platform line was worked out, in the words of the spreadsheet.
+const sheetNote = (p: SheetPlatform) => ({
+  collected: p.visits ? `cobrado · ${plural(p.visits, "visita", "visitas")}` : "cobrado",
+  invoiced: "factura por cobrar",
+  classes: `${plural(p.classes, "clase", "clases")} × tarifa`,
+  visits: `${plural(p.visits, "check-in", "check-ins")} × ${p.visitRateCents ? money(p.visitRateCents) : "tarifa"}`,
+  none: p.visits ? `${plural(p.visits, "check-in", "check-ins")} · sin cobro ni factura todavía` : "sin movimientos",
+})[p.basis];
+// Bookings of the month by origin: platform or direct (the SLOU package used, from Fitune).
+const ORIGIN_GROUP: Record<Sheet["bookings"][number]["kind"], string> = { platform: "Plataformas", direct: "Directas de SLOU", courtesy: "Cortesías" };
+function BookingOrigins({ rows }: { rows: Sheet["bookings"] }) {
+  const groups = (["platform", "direct", "courtesy"] as const).map((k) => ({ k, rows: rows.filter((r) => r.kind === k) })).filter((g) => g.rows.length);
+  const tot = (rs: Sheet["bookings"]) => rs.reduce((t, r) => ({ booked: t.booked + r.booked, attended: t.attended + r.attended, noShows: t.noShows + r.noShows }), { booked: 0, attended: 0, noShows: 0 });
+  const all = tot(rows);
+  return (
+    <section className="panel statement">
+      <h2>Reservas del mes por origen</h2>
+      <p className="muted">Lo que trae la extensión de Fitune y las reservas de la app: de plataforma o directas, según el paquete con que se pagó. Solo conteos; el dinero sale de la hoja.</p>
+      <div className="statement-scroll" role="region" aria-label="Reservas por origen" tabIndex={0}><table className="data statement-table">
+        <thead><tr><th>Origen</th><th className="num">Asistieron</th><th className="num">No asistieron</th><th className="num">Reservadas</th></tr></thead>
+        <tbody>
+          {groups.map((g) => {
+            const t = tot(g.rows);
+            return (
+              <Fragment key={g.k}>
+                <tr className="strong"><td>{ORIGIN_GROUP[g.k]}</td><td className="num">{t.attended}</td><td className="num">{t.noShows}</td><td className="num">{t.booked}</td></tr>
+                {g.rows.map((r) => <tr key={`${g.k}-${r.label}`} className="indent"><td>{r.label}</td><td className="num">{r.attended}</td><td className="num">{r.noShows}</td><td className="num">{r.booked}</td></tr>)}
+              </Fragment>
+            );
+          })}
+          <tr className="subtotal"><td>Total</td><td className="num">{all.attended}</td><td className="num">{all.noShows}</td><td className="num">{all.booked}</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+  );
+}
+
+function Line2({ label, note, gross, net, strong, indent }: { label: string; note?: string; gross: number; net: number; strong?: boolean; indent?: boolean }) {
+  return (
+    <tr className={strong ? "strong" : indent ? "indent" : ""}>
+      <td>{label}{note ? <span className="muted"> · {note}</span> : null}</td>
+      <td className="num">{money(gross)}</td>
+      <td className="num">{money(net)}</td>
+    </tr>
+  );
+}
+
 function Line({ label, cents, note, strong, indent }: { label: string; cents: number; note?: string; strong?: boolean; indent?: boolean }) {
   return (
     <tr className={strong ? "strong" : indent ? "indent" : ""}>
@@ -347,7 +424,7 @@ function Line({ label, cents, note, strong, indent }: { label: string; cents: nu
 // ---------------------------------------------------------------- Maestras
 
 type Scheme = "per_class_tiered" | "per_class_flat" | "weekly_fixed";
-export interface Teacher { id: string; name: string; scheme: Scheme; rateCents: number | null; active: number; balanceFrom: string; tiers?: Tier[] | null; tiersFrom?: string | null; savedCents: number | null; savedAllCents: number | null; classes: number; people: number; earnedCents: number; paidCents: number; owedCents: number }
+export interface Teacher { id: string; name: string; birthday?: string | null; scheme: Scheme; rateCents: number | null; active: number; balanceFrom: string; tiers?: Tier[] | null; tiersFrom?: string | null; savedCents: number | null; savedAllCents: number | null; classes: number; people: number; earnedCents: number; paidCents: number; owedCents: number }
 interface Tier { minPeople: number; rateCents: number }
 interface ClassRow { id: string; teacherId: string; teacher: string; date: string; time: string | null; people: number | null; cancelled?: number; payCents: number; note: string | null; voidedAt: string | null }
 interface PaymentRow { id: string; teacherId: string; teacher: string; date: string; amountCents: number; method: string; paidFrom: string; note: string | null; voidedAt: string | null }
@@ -581,18 +658,19 @@ function CatalogSelect({ label, noun, options, value, onChange, hint }: { label:
   );
 }
 
+const MONTHS_ES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 export function TeacherForm({ teacher, tiers, today, onClose, onSaved }: { teacher?: Teacher; tiers: Tier[]; today: string; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
   const [busy, setBusy] = useState(false);
   const [personal, setPersonal] = useState(!!teacher?.tiers);
   const [startsOn, setStartsOn] = useState(teacher?.tiersFrom ?? today);
   const [payTiers, setPayTiers] = useState((teacher?.tiers ?? tiers).map((t) => ({ minPeople: String(t.minPeople), amount: String(t.rateCents / 100) })));
-  const [f, setF] = useState({ name: teacher?.name ?? "", scheme: (teacher ? (isUnpaid(teacher) ? "unpaid" : teacher.scheme) : "per_class_tiered") as FormScheme, rate: teacher?.rateCents ? String(teacher.rateCents / 100) : "", active: teacher ? !!teacher.active : true, balanceFrom: teacher && teacher.balanceFrom > "0000-01-01" ? teacher.balanceFrom : "" });
+  const [f, setF] = useState({ name: teacher?.name ?? "", scheme: (teacher ? (isUnpaid(teacher) ? "unpaid" : teacher.scheme) : "per_class_tiered") as FormScheme, rate: teacher?.rateCents ? String(teacher.rateCents / 100) : "", active: teacher ? !!teacher.active : true, balanceFrom: teacher && teacher.balanceFrom > "0000-01-01" ? teacher.balanceFrom : "", bMonth: teacher?.birthday?.slice(0, 2) ?? "", bDay: teacher?.birthday?.slice(3) ?? "" });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const scheme = f.scheme === "unpaid" ? "per_class_flat" : f.scheme;
     const rateCents = f.scheme === "unpaid" ? 0 : f.scheme === "per_class_tiered" ? null : centsOrNull(f.rate);
-    const body = { name: f.name, scheme, rateCents, active: f.active, balanceFrom: f.balanceFrom || "0000-01-01",
+    const body = { name: f.name, scheme, rateCents, active: f.active, balanceFrom: f.balanceFrom || "0000-01-01", birthday: f.bMonth && f.bDay ? `${f.bMonth}-${f.bDay}` : null,
       ...(scheme === "per_class_tiered" ? { tiersFrom: startsOn, tiers: personal ? payTiers.map((t) => ({ minPeople: t.minPeople.trim() ? Number(t.minPeople) : -1, rateCents: centsOrNull(t.amount) })) : null } : {}),
     };
     if (busy) return;
@@ -628,6 +706,10 @@ export function TeacherForm({ teacher, tiers, today, onClose, onSaved }: { teach
         ) : (
           <label><span className="tag">{f.scheme === "weekly_fixed" ? "Sueldo por semana" : "Pago por clase"}</span><input required inputMode="decimal" placeholder="$" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} /></label>
         )}
+        <div className="form-row">
+          <label><span className="tag">Cumpleaños · día <span className="muted">(opcional)</span></span><select value={f.bDay} onChange={(e) => setF({ ...f, bDay: e.target.value })}><option value="">—</option>{Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, "0")).map((d) => <option key={d} value={d}>{Number(d)}</option>)}</select></label>
+          <label><span className="tag">Mes</span><select value={f.bMonth} onChange={(e) => setF({ ...f, bMonth: e.target.value })}><option value="">—</option>{MONTHS_ES.map((m, i) => <option key={m} value={String(i + 1).padStart(2, "0")}>{m}</option>)}</select></label>
+        </div>
         {f.scheme === "weekly_fixed" ? <p className="muted hint">Se le debe la semana completa en cuanto se registra su primera clase de esa semana (lunes a domingo).</p> : null}
         {teacher ? (
           <>
@@ -692,7 +774,7 @@ interface MonthTotals {
   platforms: PlatformIncome[];
 }
 type PlatformBasis = "collected" | "invoiced" | "classes" | "visits" | "none";
-interface PlatformIncome { sourceId: string; name: string; visits: number; classes: number; visitRateCents: number | null; collectedCents: number; openInvoiceCents: number; estimateCents: number; basis: PlatformBasis }
+interface PlatformIncome { sourceId: string; name: string; visits: number; classes: number; visitRateCents: number | null; collectedCents: number; openInvoiceCents: number; estimateCents: number; basis: PlatformBasis}
 // Where a platform's month comes from: collected, or how the estimate was worked out.
 const basisLabel = (p: PlatformIncome) => ({
   collected: "Cobrado",

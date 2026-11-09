@@ -848,3 +848,15 @@ details.more .panel { border: 0; padding: 0; background: transparent; box-shadow
 table.data.static tbody tr { cursor: default; }
 table.data.static tbody tr:hover { background: none; }
 table.data.narrow { min-width: 480px; }
+
+/* Admin home: shortcuts to what reception uses most. */
+.shortcuts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.shortcut { display: flex; align-items: center; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: inherit; text-decoration: none; min-height: 64px; }
+.shortcut:hover, .shortcut:focus-visible { border-color: var(--ink); }
+.shortcut svg { width: 22px; height: 22px; flex: none; color: var(--cup-dark); }
+.shortcut strong { display: block; }
+.shortcut .muted { display: block; font-size: 0.82rem; }
+@media (max-width: 520px) { .shortcuts { grid-template-columns: 1fr 1fr; } .shortcut { padding: 12px; } }
+.birthdays .list-row.today strong { color: var(--ink); }
+.birthdays h3 { margin: 12px 0 4px; }
+.sheet-table td.num, .sheet-table th.num { white-space: nowrap; }
