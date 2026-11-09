@@ -1535,5 +1535,55 @@ const del = await newPhone("DELETE", "/me");
 check("deleted account: session and customer lookup unavailable", del.status === 200 && (await newPhone("GET", "/me")).status === 401 && (await admin("GET", `/staff/member/${anaUser.publicId}`)).status === 404);
 check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
 
+
+// ---------- Finanzas end to end: every view adds up to the records, and follows a correction ----------
+{
+  const M = "2031-03";
+  const plat = (await admin("POST", "/admin/finance/sources", { name: `E2E Plat ${run}`, kind: "platform" })).body?.id;
+  const other = (await admin("POST", "/admin/finance/sources", { name: `E2E Otro ${run}`, kind: "other" })).body?.id;
+  const inc1 = (await admin("POST", "/admin/finance/income", { sourceId: plat, period: M, receivedOn: `${M}-05`, amountCents: 1234567 })).body?.id;
+  await admin("POST", "/admin/finance/income", { sourceId: other, period: M, receivedOn: `${M}-06`, amountCents: 50000 });
+  const exp1 = (await admin("POST", "/admin/finance/expenses", { concept: `E2E gasto ${run}`, category: "Decoración", period: M, spentOn: `${M}-07`, amountCents: 250000, paidFrom: "SLOU" })).body?.id;
+  const pay1 = (await admin("POST", "/admin/finance/payments", { teacherId: meli, date: `${M}-10`, amountCents: 70000, method: "transfer", paidFrom: "SLOU" })).body?.id;
+  check("e2e: month seeded (income, expense, payment)", !!(plat && other && inc1 && exp1 && pay1), { plat, other, inc1, exp1, pay1 });
+
+  const views = async () => {
+    const sum = (await admin("GET", `/admin/finance/summary?month=${M}`)).body;
+    const inc = (await admin("GET", `/admin/finance/income?month=${M}`)).body;
+    return { sum, sh: sum?.sheet, inc };
+  };
+  const consistent = (v) => {
+    const sh = v.sh;
+    const payroll = sh.payroll.reduce((n, w) => n + w.cents, 0), fixed = sh.fixed.reduce((n, r) => n + r.cents, 0), general = sh.general.reduce((n, r) => n + r.cents, 0);
+    return sh.incomeNet === v.sum.income.total && v.inc.totals.income.total === v.sum.income.total
+      && sh.platformsNet + sh.salesCents + sh.otherIncomeCents === sh.incomeNet
+      && sh.expensesCents === v.sum.expenses.total && payroll === sh.payrollCents && fixed === sh.fixedCents && general === sh.generalCents
+      && sh.payrollCents + sh.fixedCents + sh.generalCents === sh.expensesCents
+      && sh.balanceNet === sh.incomeNet - sh.expensesCents && sh.balanceNet === v.sum.result;
+  };
+  const line = (v) => v.sh.platforms.find((p) => p.name === `E2E Plat ${run}`);
+  const v1 = await views();
+  check("e2e: summary, sheet and income views add up to each other", consistent(v1), { income: v1.sum?.income, expenses: v1.sum?.expenses, result: v1.sum?.result });
+  check("e2e: the platform line is exactly what was recorded", line(v1)?.netCents === 1234567, line(v1));
+  const dPlat = (await admin("GET", `/admin/finance/detail?month=${M}&kind=platform&key=${encodeURIComponent(`E2E Plat ${run}`)}`)).body;
+  const dPay = (await admin("GET", `/admin/finance/detail?month=${M}&kind=payroll&key=${encodeURIComponent(`${v1.sh.payroll[0]?.teachers.find((t) => t.cents === 70000)?.name}|${v1.sh.payroll[0]?.weekStart}`)}`)).body;
+  const dExp = (await admin("GET", `/admin/finance/detail?month=${M}&kind=general&key=${exp1}`)).body;
+  check("e2e: each line's sheet lists the records that make it up", dPlat?.totalCents === 1234567 && dPlat.records[0]?.id === inc1 && dPay?.records.some((r) => r.id === pay1) && dExp?.totalCents === 250000, { dPlat, dPay, dExp });
+
+  const fix = await admin("POST", "/admin/finance/correct", { table: "income", id: inc1, amountCents: 1000000, date: `${M}-05`, note: "Monto del estado de cuenta" });
+  const fixExp = await admin("POST", "/admin/finance/correct", { table: "expenses", id: exp1, amountCents: 200000, concept: `E2E gasto corregido ${run}`, date: `${M}-07` });
+  const v2 = await views();
+  check("e2e: a correction updates every view at once", fix.status === 200 && fixExp.status === 200 && consistent(v2)
+    && v2.sum.income.total === v1.sum.income.total - 234567 && v2.sum.expenses.total === v1.sum.expenses.total - 50000
+    && v2.sum.result === v1.sum.result - 234567 + 50000 && line(v2)?.netCents === 1000000, { before: v1.sum?.result, after: v2.sum?.result });
+  const dPlat2 = (await admin("GET", `/admin/finance/detail?month=${M}&kind=platform&key=${encodeURIComponent(`E2E Plat ${run}`)}`)).body;
+  check("e2e: the original stays voided in the history, the copy says what it corrects", dPlat2?.records.length === 1 && dPlat2.records[0].id === fix.body?.id
+    && dPlat2.records[0].note.includes(`Corrige ${inc1.slice(0, 8)}`) && v2.inc.entries.some((e) => e.id === inc1 && e.voidedAt), dPlat2);
+  const badFix = await admin("POST", "/admin/finance/correct", { table: "income", id: inc1, amountCents: 5 });
+  const badTable = await admin("POST", "/admin/finance/correct", { table: "users", id: inc1, amountCents: 5 });
+  const badAmount = await admin("POST", "/admin/finance/correct", { table: "expenses", id: fixExp.body?.id, amountCents: -1 });
+  check("e2e: corrections refuse voided records, other tables and bad amounts", badFix.status === 404 && badTable.status === 404 && badAmount.status === 400, [badFix.status, badTable.status, badAmount.status]);
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
 process.exit(failures ? 1 : 0);

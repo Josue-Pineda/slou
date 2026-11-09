@@ -892,3 +892,27 @@ table.data.narrow { min-width: 480px; }
 .access-form-row input { flex: 1; min-width: 0; }
 @media (max-width: 520px) { .access-form-row { flex-direction: column; } }
 .nowrap { white-space: nowrap; }
+
+/* ---------- Resumen del mes: each line opens its records ---------- */
+.sheet-table tr.openable { cursor: pointer; }
+.sheet-table tr.openable:hover td { background: var(--card-2); }
+.line-open { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 600;
+  text-align: left; cursor: pointer; }
+.line-open-label { text-decoration: underline; text-decoration-color: rgb(40 35 19 / 25%); text-underline-offset: 3px; }
+.line-open svg { width: 14px; height: 14px; opacity: 0.55; flex: none; }
+.line-open-label { display: inline-flex; align-items: center; gap: 4px; }
+.line-open-note { font-size: 0.8125rem; font-weight: 400; color: var(--muted, var(--ink)); opacity: 0.8; text-decoration: none; }
+.line-open:hover .line-open-label { text-decoration-color: var(--ink); }
+.line-open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+.line-detail { display: flex; flex-direction: column; gap: 14px; }
+.line-detail p { margin: 0; }
+.detail-records { list-style: none; margin: 0; padding: 4px 14px; display: flex; flex-direction: column; border-radius: 14px; background: var(--card-2); }
+.detail-records > li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.detail-records > li:last-child { border-bottom: 0; }
+.detail-main { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.detail-records .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.detail-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.detail-foot a { display: inline-flex; align-items: center; gap: 4px; }
+.detail-foot svg { width: 16px; height: 16px; }
+.correct-form { flex: 1 1 100%; display: flex; flex-direction: column; gap: 12px; }
+.correct-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }

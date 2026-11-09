@@ -1150,6 +1150,83 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     return c.json({ ok: true });
   });
 
+  // ---------- one line of the month, record by record ----------
+  // The summary's lines are sums; a click shows the records behind one line, each
+  // with what can be corrected. kind: platform | other (key = source name), sale
+  // (key = product category), payroll (key = "teacher|weekStart"), fixed (key =
+  // concept) or general (key = expense id).
+  type DetailRecord = { id: string; table: "income" | "expenses" | "payments" | null; date: string | null; label: string; note: string | null; cents: number; editable: boolean };
+  app.get("/admin/finance/detail", admin, async (c) => {
+    const month = monthOf(c);
+    const kind = c.req.query("kind") ?? "", key = c.req.query("key") ?? "";
+    const db = c.env.DB;
+    let records: DetailRecord[] = [];
+    let link: { href: string; label: string } | null = null;
+    if (kind === "platform" || kind === "other") {
+      const rows = await db.prepare(
+        `SELECT e.id, e.received_on AS date, e.amount_cents AS cents, e.visits, e.note FROM income_entries e JOIN income_sources s ON s.id = e.source_id
+         WHERE s.name = ? AND e.period = ? AND e.voided_at IS NULL ORDER BY COALESCE(e.received_on, e.created_at)`,
+      ).bind(key, month).all<{ id: string; date: string | null; cents: number; visits: number | null; note: string | null }>();
+      records = rows.results.map((r) => ({ id: r.id, table: "income", date: r.date, label: r.visits ? `Ingreso · ${r.visits} visitas` : "Ingreso registrado", note: r.note, cents: r.cents, editable: true }));
+      link = kind === "platform" ? { href: `/admin/finanzas/plataformas?mes=${month}`, label: "Ver en Plataformas" } : { href: `/admin/finanzas/ingresos?mes=${month}`, label: "Ver en Ingresos" };
+    } else if (kind === "sale") {
+      const rows = await db.prepare(
+        `SELECT s.id, date(s.created_at, '${tz(c.env)}') AS date, SUM(i.qty * i.unit_price_cents) AS cents, GROUP_CONCAT(i.qty || ' × ' || i.name, ', ') AS label
+         FROM sale_items i JOIN sales s ON s.id = i.sale_id
+         WHERE s.voided_at IS NULL AND i.category = ? AND strftime('%Y-%m', s.created_at, '${tz(c.env)}') = ? GROUP BY s.id ORDER BY s.created_at`,
+      ).bind(key, month).all<{ id: string; date: string; cents: number; label: string }>();
+      records = rows.results.map((r) => ({ id: r.id, table: null, date: r.date, label: r.label, note: null, cents: r.cents, editable: false }));
+      link = { href: "/staff/hoy", label: "Ir a Ventas del día" };
+    } else if (kind === "payroll") {
+      const [name, weekStart] = key.split("|");
+      const rows = await db.prepare(
+        `SELECT p.id, p.paid_on AS date, p.week_start AS weekStart, p.amount_cents AS cents, p.paid_from AS paidFrom, p.note FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id
+         WHERE t.name = ? AND p.voided_at IS NULL AND substr(p.paid_on, 1, 7) = ? ORDER BY p.paid_on`,
+      ).bind(name, month).all<{ id: string; date: string; weekStart: string | null; cents: number; paidFrom: string; note: string | null }>();
+      records = rows.results.filter((r) => !weekStart || weekOf(r.weekStart ?? r.date)[0] === weekStart)
+        .map((r) => ({ id: r.id, table: "payments", date: r.date, label: `Pago · ${r.paidFrom}`, note: r.note, cents: r.cents, editable: true }));
+      link = { href: `/admin/finanzas/maestras?mes=${month}`, label: "Ir a Nómina del mes" };
+    } else if (kind === "fixed" || kind === "general") {
+      const rows = await db.prepare(
+        `SELECT id, spent_on AS date, concept, category, amount_cents AS cents, paid_from AS paidFrom, note FROM expenses
+         WHERE voided_at IS NULL AND period = ? AND ${kind === "fixed" ? "kind = 'fixed' AND concept = ?" : "id = ?"} ORDER BY COALESCE(spent_on, created_at)`,
+      ).bind(month, key).all<{ id: string; date: string | null; concept: string; category: string; cents: number; paidFrom: string; note: string | null }>();
+      records = rows.results.map((r) => ({ id: r.id, table: "expenses", date: r.date, label: `${r.concept} · ${r.category} · ${r.paidFrom}`, note: r.note, cents: r.cents, editable: true }));
+      link = { href: `/admin/finanzas/gastos?mes=${month}`, label: "Ir a Gastos" };
+    } else return bad(c, "invalid_kind");
+    return c.json({ records, totalCents: records.reduce((n, r) => n + r.cents, 0), link });
+  });
+
+  // A correction never rewrites history: the record is voided and a corrected copy
+  // takes its place, in one batch, with a note pointing at the original.
+  const CORRECTABLE: Record<string, { table: string; date: string }> = {
+    income: { table: "income_entries", date: "received_on" }, expenses: { table: "expenses", date: "spent_on" }, payments: { table: "teacher_payments", date: "paid_on" },
+  };
+  app.post("/admin/finance/correct", admin, async (c) => {
+    const b = await c.req.json<{ table?: string; id?: string; amountCents?: number; date?: string | null; concept?: string; note?: string | null }>();
+    const spec = CORRECTABLE[b.table ?? ""];
+    if (!spec || !b.id) return bad(c, "not_found", 404);
+    if (!isCents(b.amountCents, b.table === "income" ? 0 : 1)) return bad(c, "invalid_amount");
+    if (b.date && !isDate(b.date)) return bad(c, "invalid_date");
+    if (b.table === "payments" && !b.date) return bad(c, "invalid_date");
+    const row = await c.env.DB.prepare(`SELECT * FROM ${spec.table} WHERE id = ? AND voided_at IS NULL`).bind(b.id).first<Record<string, unknown>>();
+    if (!row) return bad(c, "not_found", 404);
+    const concept = b.table === "expenses" && b.concept !== undefined ? optText(b.concept, 80) : null;
+    if (b.table === "expenses" && b.concept !== undefined && !concept) return bad(c, "invalid_concept");
+    const id = crypto.randomUUID();
+    const copy: Record<string, unknown> = { ...row, id, amount_cents: b.amountCents, created_by: c.get("user").id, created_at: now(), voided_at: null };
+    if (b.date !== undefined) copy[spec.date] = b.date || null;
+    if (concept) copy.concept = concept;
+    const original = optText(b.note ?? (row.note as string | null) ?? "", 160);
+    copy.note = `${original ? `${original} · ` : ""}Corrige ${String(row.id).slice(0, 8)}`;
+    const cols = Object.keys(copy);
+    await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE ${spec.table} SET voided_at = ? WHERE id = ? AND voided_at IS NULL`).bind(now(), b.id),
+      c.env.DB.prepare(`INSERT INTO ${spec.table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).bind(...cols.map((k) => copy[k] ?? null)),
+    ]);
+    return c.json({ id });
+  });
+
   // ---------- income statement ----------
 
   app.get("/admin/finance/summary", admin, async (c) => {
@@ -1253,7 +1330,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
          WHERE p.voided_at IS NULL AND substr(p.paid_on, 1, 7) = ? ORDER BY p.paid_on, t.name`,
       ).bind(month),
       db.prepare(
-        `SELECT concept, category, spent_on AS spentOn, amount_cents AS cents, paid_from AS paidFrom FROM expenses
+        `SELECT id, concept, category, spent_on AS spentOn, amount_cents AS cents, paid_from AS paidFrom FROM expenses
          WHERE voided_at IS NULL AND kind = 'variable' AND period = ? ORDER BY COALESCE(spent_on, period), created_at`,
       ).bind(month),
       // Bookings of the month (Fitune import and the app) by where they come from:

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { Check } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
 import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
@@ -148,7 +148,9 @@ const OUT_SERIES: Series[] = [
 ];
 
 function Summary({ month }: { month: string }) {
-  const { data: d, error } = useLoad<SummaryData>(`/admin/finance/summary?month=${month}`);
+  const { data: d, error, reload } = useLoad<SummaryData>(`/admin/finance/summary?month=${month}`);
+  const [detail, setDetail] = useState<LineDetail | null>(null);
+  const opener = (kind: LineDetail["kind"], key: string, title: string) => () => setDetail({ kind, key, title });
   if (error) return <p className="error">{error}</p>;
   if (!d) return <Loading />;
   const empty = d.income.total === 0 && d.expenses.total === 0;
@@ -181,11 +183,12 @@ function Summary({ month }: { month: string }) {
             <thead><tr><th>Concepto</th><th className="num">Bruto</th><th className="num">Neto</th></tr></thead>
             <tbody>
               <tr className="group"><th colSpan={3}>Ingresos plataformas</th></tr>
-              {s.platforms.map((p) => <Line2 key={p.name} label={p.estimated ? `${p.name} · estimado` : p.name} note={sheetNote(p)} gross={p.grossCents} net={p.netCents} indent />)}
+              {s.platforms.map((p) => <Line2 key={p.name} label={p.estimated ? `${p.name} · estimado` : p.name} note={sheetNote(p)} gross={p.grossCents} net={p.netCents} indent open={opener("platform", p.name, p.name)} />)}
               <Line2 label="Total plataformas" gross={s.platformsGross} net={s.platformsNet} strong />
 
               <tr className="group"><th colSpan={3}>Ventas generales</th></tr>
-              {s.sales.length ? s.sales.map((r) => <Line2 key={`${r.kind}-${r.label}`} label={r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label} note={r.units ? `${r.units} pzas` : undefined} gross={r.cents} net={r.cents} indent />) : <Line2 label="Sin ventas" gross={0} net={0} indent />}
+              {s.sales.length ? s.sales.map((r) => <Line2 key={`${r.kind}-${r.label}`} label={r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label} note={r.units ? `${r.units} pzas` : undefined} gross={r.cents} net={r.cents} indent
+                open={opener(r.kind === "counter" ? "sale" : "other", r.label, r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label)} />) : <Line2 label="Sin ventas" gross={0} net={0} indent />}
               {s.otherIncomeCents ? <Line2 label="Otros ingresos registrados" gross={s.otherIncomeCents} net={s.otherIncomeCents} indent /> : null}
               <Line2 label="Total ventas generales" gross={s.salesCents + s.otherIncomeCents} net={s.salesCents + s.otherIncomeCents} strong />
               <tr className="subtotal"><td>Ingresos totales</td><td className="num">{money(s.incomeGross)}</td><td className="num">{money(s.incomeNet)}</td></tr>
@@ -194,17 +197,17 @@ function Summary({ month }: { month: string }) {
               {s.payroll.length ? s.payroll.map((w, i) => (
                 <Fragment key={w.weekStart}>
                   <Line2 label={`Semana ${i + 1}`} note={weekRange(w.weekStart, w.weekEnd)} gross={w.cents} net={w.cents} strong />
-                  {w.teachers.map((t) => <Line2 key={t.name} label={t.name} note={t.paidFrom} gross={t.cents} net={t.cents} indent />)}
+                  {w.teachers.map((t) => <Line2 key={t.name} label={t.name} note={t.paidFrom} gross={t.cents} net={t.cents} indent open={opener("payroll", `${t.name}|${w.weekStart}`, `${t.name} · semana ${i + 1}`)} />)}
                 </Fragment>
               )) : <Line2 label="Sin pagos en el mes" gross={0} net={0} indent />}
               <Line2 label="Total sueldos" gross={s.payrollCents} net={s.payrollCents} strong />
 
               <tr className="group"><th colSpan={3}>Gastos fijos</th></tr>
-              {s.fixed.map((r) => <Line2 key={r.concept} label={r.concept} gross={r.cents} net={r.cents} indent />)}
+              {s.fixed.map((r) => <Line2 key={r.concept} label={r.concept} gross={r.cents} net={r.cents} indent open={opener("fixed", r.concept, r.concept)} />)}
               <Line2 label="Total gastos fijos" gross={s.fixedCents} net={s.fixedCents} strong />
 
               <tr className="group"><th colSpan={3}>Gastos generales</th></tr>
-              {s.general.map((r, i) => <Line2 key={i} label={r.concept} note={[r.category, r.spentOn ? dayShort(r.spentOn) : null].filter(Boolean).join(" · ")} gross={r.cents} net={r.cents} indent />)}
+              {s.general.map((r) => <Line2 key={r.id} label={r.concept} note={[r.category, r.spentOn ? dayShort(r.spentOn) : null].filter(Boolean).join(" · ")} gross={r.cents} net={r.cents} indent kind="general" open={opener("general", r.id, r.concept)} />)}
               <Line2 label="Total gastos generales" gross={s.generalCents} net={s.generalCents} strong />
               <tr className="subtotal"><td>Total gastos</td><td className="num">{money(s.expensesCents)}</td><td className="num">{money(s.expensesCents)}</td></tr>
 
@@ -222,6 +225,7 @@ function Summary({ month }: { month: string }) {
           <p className="muted hint">Sueldos = lo que se pagó en el mes. Las ventas del Front Desk se suman solas desde Nueva venta.</p>
         </section>
       )}
+      {detail ? <LineDetailModal month={month} detail={detail} onClose={() => setDetail(null)} onChanged={reload} /> : null}
       {!empty && s.bookings.length ? <BookingOrigins rows={s.bookings} /> : null}
 
       <TeacherDetail month={month} income={d.income.total} />
@@ -359,7 +363,7 @@ interface Sheet {
   incomeGross: number; incomeNet: number;
   payroll: { weekStart: string; weekEnd: string; cents: number; teachers: { name: string; cents: number; paidFrom: string }[] }[]; payrollCents: number;
   fixed: { concept: string; cents: number }[]; fixedCents: number;
-  general: { concept: string; category: string; spentOn: string | null; cents: number }[]; generalCents: number;
+  general: { id: string; concept: string; category: string; spentOn: string | null; cents: number }[]; generalCents: number;
   expensesCents: number; balanceGross: number; balanceNet: number;
   bookings: { kind: "platform" | "direct" | "courtesy"; label: string; booked: number; attended: number; noShows: number }[];
 }
@@ -402,10 +406,11 @@ function BookingOrigins({ rows }: { rows: Sheet["bookings"] }) {
   );
 }
 
-function Line2({ label, note, gross, net, strong, indent }: { label: string; note?: string; gross: number; net: number; strong?: boolean; indent?: boolean }) {
+function Line2({ label, note, gross, net, strong, indent, open, kind }: { label: string; note?: string; gross: number; net: number; strong?: boolean; indent?: boolean; open?: () => void; kind?: string }) {
   return (
-    <tr className={strong ? "strong" : indent ? "indent" : ""}>
-      <td>{label}{note ? <span className="muted"> · {note}</span> : null}</td>
+    <tr className={`${strong ? "strong" : indent ? "indent" : ""}${open ? " openable" : ""}`} onClick={open}>
+      <td>{open ? <><button type="button" className="line-open" data-kind={kind} onClick={(e) => { e.stopPropagation(); open(); }}><span className="line-open-label">{label}<ChevronRight aria-hidden /></span>{note ? <span className="line-open-note">{note}</span> : null}</button></>
+        : <>{label}{note ? <span className="muted"> · {note}</span> : null}</>}</td>
       <td className="num">{money(gross)}</td>
       <td className="num">{money(net)}</td>
     </tr>
@@ -1296,4 +1301,70 @@ function nextDue(month: string, r: Recurring) {
   let i = idx(month) + 1;
   while (((i - base) % r.everyMonths + r.everyMonths) % r.everyMonths !== 0) i++;
   return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
+}
+
+// ---------- the records behind one line of the month ----------
+type LineDetail = { kind: "platform" | "other" | "sale" | "payroll" | "fixed" | "general"; key: string; title: string };
+type DetailRecord = { id: string; table: "income" | "expenses" | "payments" | null; date: string | null; label: string; note: string | null; cents: number; editable: boolean };
+type DetailData = { records: DetailRecord[]; totalCents: number; link: { href: string; label: string } | null };
+const KIND_HINT: Record<LineDetail["kind"], string> = {
+  platform: "Lo registrado de esta plataforma en el mes. Si la línea sale de check-ins o de facturas, aquí no hay ingreso registrado todavía.",
+  other: "Ingresos registrados de este origen en el mes.",
+  sale: "Ventas del Front Desk de esta categoría. Se corrigen anulando la venta en Ventas del día.",
+  payroll: "Pagos a esta maestra en la semana.",
+  fixed: "Gasto fijo del mes.",
+  general: "Gasto registrado en el mes.",
+};
+function LineDetailModal({ month, detail, onClose, onChanged }: { month: string; detail: LineDetail; onClose: () => void; onChanged: () => void }) {
+  const { data, error, reload } = useLoad<DetailData>(`/admin/finance/detail?month=${month}&kind=${detail.kind}&key=${encodeURIComponent(detail.key)}`);
+  const [editing, setEditing] = useState<string | null>(null);
+  const act = useAction();
+  return (
+    <Modal title={detail.title} onClose={onClose}>
+      <div className="line-detail">
+        <p className="muted small">{KIND_HINT[detail.kind]}</p>
+        {error ? <p className="error">{error}</p> : !data ? <Loading /> : !data.records.length ? <Empty title="Sin registros">Esta cifra no sale de un registro capturado (por ejemplo, check-ins o facturas por cobrar).</Empty> : (
+          <ul className="detail-records">
+            {data.records.map((r) => (
+              <li key={r.id}>
+                {editing === r.id ? (
+                  <CorrectForm record={r} onCancel={() => setEditing(null)} onSave={(body) => act(() => api("/admin/finance/correct", { method: "POST", body: { table: r.table, id: r.id, ...body } }), "Corregido: el registro anterior quedó anulado", () => { setEditing(null); reload(); onChanged(); })} />
+                ) : (
+                  <>
+                    <div className="detail-main">
+                      <strong>{r.label}</strong>
+                      <span className="muted small block">{r.date ? dayShort(r.date) : "Sin fecha"}{r.note ? ` · ${r.note}` : ""}</span>
+                    </div>
+                    <strong className="num">{money(r.cents)}</strong>
+                    {r.editable ? <button type="button" className="ghost small" onClick={() => setEditing(r.id)}>Corregir</button> : null}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {data ? <div className="detail-foot"><span>Total <strong>{money(data.totalCents)}</strong></span>{data.link ? <a href={data.link.href} className="ghost small">{data.link.label}<ChevronRight aria-hidden /></a> : null}</div> : null}
+      </div>
+    </Modal>
+  );
+}
+function CorrectForm({ record, onCancel, onSave }: { record: DetailRecord; onCancel: () => void; onSave: (body: { amountCents: number; date: string | null; concept?: string; note: string | null }) => void }) {
+  const isExpense = record.table === "expenses";
+  const [f, setF] = useState({ amount: (record.cents / 100).toFixed(2), date: record.date ?? "", concept: isExpense ? record.label.split(" · ")[0] : "", note: "" });
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSave({ amountCents: pesos(f.amount), date: f.date || null, ...(isExpense ? { concept: f.concept } : {}), note: f.note.trim() || record.note });
+  };
+  return (
+    <form className="correct-form" onSubmit={submit}>
+      {isExpense ? <label>Concepto<input required maxLength={80} value={f.concept} onChange={(e) => setF({ ...f, concept: e.target.value })} /></label> : null}
+      <div className="correct-row">
+        <label>Monto<input required inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        <label>Fecha<input type="date" required={record.table === "payments"} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
+      </div>
+      <label>Motivo de la corrección<input maxLength={120} placeholder="Opcional" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+      <p className="muted small">El registro original queda anulado y se guarda uno nuevo con la corrección, para no perder el historial.</p>
+      <div className="head-actions"><button type="submit" className="primary small">Guardar corrección</button><button type="button" className="link small" onClick={onCancel}>Cancelar</button></div>
+    </form>
+  );
 }
