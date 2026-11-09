@@ -352,7 +352,7 @@ select.narrow { width: auto; min-width: 200px; }
 .product-list a.product-name::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
 .product-list .product-actions, .product-list .stock-form { position: relative; z-index: 1; align-items: center; }
 .product-list li:has(a.product-name:hover), .product-list li:has(a.product-name:focus-visible), .product-list li:has(a.edit:hover) { background: var(--card-2); }
-.product-list li { padding-inline: 8px; margin-inline: -8px; border-radius: 12px; }
+.product-list li { padding-inline: 8px; border-radius: 14px; }
 .product-list a.product-name strong { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 .product-list a.icon-btn.edit { width: 36px; height: 36px; min-height: 36px; text-decoration: none; }
 .product-list a.icon-btn.edit svg { width: 18px; height: 18px; }
@@ -747,7 +747,7 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .platform-calc { display: flex; flex-direction: column; gap: 12px; }
 /* Finanzas → Facturas: one calculator per platform, side by side when there is room. */
 .calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin-top: 14px; align-items: start; }
-.calc-panel { margin-bottom: 16px; }
+
 .calc-grid .calc-card { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 16px; border-radius: 14px; background: var(--card-2); }
 .calc-grid .calc-card h3 { margin: 0; font-size: 1.05rem; }
 .calc-grid .calc-card > button.primary { align-self: flex-start; }
@@ -872,11 +872,11 @@ table.data.narrow { min-width: 480px; }
 .catalogs > .panel > .list { background: var(--card-2); border-radius: 14px; padding: 4px 16px; gap: 0; }
 .catalogs > .panel > .list > .list-row:last-child { border-bottom: 0; }
 .catalogs > .panel > .list > .list-row { padding: 12px 0; gap: 12px; }
-.catalog-search { position: relative; display: flex; align-items: center; }
-.catalog-search svg { position: absolute; left: 18px; width: 18px; height: 18px; color: var(--ink); opacity: 0.6; pointer-events: none; }
-.catalog-search input { width: 100%; min-height: 50px; padding-left: 48px; border-radius: 999px; border: 1px solid var(--line); background: var(--card);
+.search-field { position: relative; display: flex; align-items: center; width: 100%; min-width: 0; }
+.search-field svg { position: absolute; left: 18px; width: 18px; height: 18px; color: var(--ink); opacity: 0.6; pointer-events: none; }
+.search-field input { width: 100%; min-height: 50px; padding-left: 48px; border-radius: 999px; border: 1px solid var(--line); background: var(--card);
   box-shadow: 0 1px 2px rgb(40 35 19 / 6%); font-size: 0.9375rem; }
-.catalog-search input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.search-field input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .catalog-link { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--card-2); color: var(--ink); text-decoration: none; }
 .catalog-link:hover { box-shadow: 0 4px 14px rgb(40 35 19 / 10%); }
 .catalog-link > svg { margin-left: auto; width: 18px; height: 18px; opacity: 0.6; }

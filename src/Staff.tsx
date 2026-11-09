@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Minus, Plus, Search } from "lucide-react";
 import { api, errorText, mxn, PAYMENT_LABEL, type Member, type Product, type Sale, type User } from "./api";
-import { Empty, Loading, MemberSearch, Modal, staffNav, useToast, WorkBar } from "./ui";
+import { Empty, Loading, MemberSearch, Modal, SearchField, staffNav, useToast, WorkBar } from "./ui";
 import { CustomerForm } from "./CustomerAdmin";
 import { StaffAlerts } from "./Home";
 
@@ -132,7 +132,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
             </Empty>
           ) : null}
           {products && products.length > 8 ? (
-            <input type="search" className="menu-search" placeholder="Buscar producto" aria-label="Buscar producto" value={find} onChange={(e) => setFind(e.target.value)} />
+            <SearchField className="menu-search" placeholder="Buscar producto o paquete…" label="Buscar producto" value={find} onChange={setFind} />
           ) : null}
           {products && products.length > 0 && menuGroups.length === 0 ? <Empty title={`Nada coincide con “${find}”`}>Revisa cómo se escribe, o agrégalo en <a href="/staff/productos">Productos</a>.</Empty> : null}
           {menuGroups.map(([group, items]) => {

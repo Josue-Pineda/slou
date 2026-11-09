@@ -1,6 +1,6 @@
 import { createContext, type PointerEvent, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type Member, type User } from "./api";
-import { ArrowDown, ArrowUp, ArrowUpDown, Banknote, Bell, Check, GripVertical, ChartColumn, ClipboardCheck, FileText, HandCoins, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, RotateCcw, Settings, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Banknote, Bell, Check, GripVertical, ChartColumn, ClipboardCheck, FileText, HandCoins, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, RotateCcw, Search, Settings, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { Logo } from "./Logo";
 import { enablePush, PUSH_WHY } from "./push";
 
@@ -483,14 +483,7 @@ export function MemberSearch({ onPick, autoFocus = false }: { onPick: (m: Member
 
   return (
     <div className="member-search">
-      <input
-        type="search"
-        autoFocus={autoFocus}
-        placeholder="Nombre, teléfono o correo"
-        aria-label="Buscar clienta"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-      />
+      <SearchField autoFocus={autoFocus} placeholder="Buscar por nombre, teléfono o correo" label="Buscar clienta" value={q} onChange={setQ} />
       {state.status === "idle" ? <p className="muted hint">Escribe al menos 2 letras, o los últimos 4 dígitos del teléfono.</p> : null}
       {state.status === "loading" ? <Loading text="Buscando…" small /> : null}
       {state.status === "error" ? <p className="error">{state.error}</p> : null}
@@ -557,4 +550,15 @@ export function useRefreshOnReturn(load: () => void) {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
+}
+
+// The one search field of the work area: magnifier, pill, placeholder that says
+// what can be found. Every list search uses it so they all look alike.
+export function SearchField({ value, onChange, placeholder, label, className, autoFocus }: { value: string; onChange: (v: string) => void; placeholder: string; label: string; className?: string; autoFocus?: boolean }) {
+  return (
+    <label className={`search-field${className ? ` ${className}` : ""}`}>
+      <Search aria-hidden />
+      <input type="search" autoFocus={autoFocus} placeholder={placeholder} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
 }

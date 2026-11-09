@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { History } from "lucide-react";
 import { api, dateOf, errorText, type User } from "./api";
-import { Empty, Loading, Modal, staffNav, useDebounced, useToast, WorkBar } from "./ui";
+import { Empty, Loading, Modal, SearchField, staffNav, useDebounced, useToast, WorkBar } from "./ui";
 import { CustomerForm, ImportCustomers, type CustomerFields } from "./CustomerAdmin";
 import { ClientProfile, Section } from "./ClientProfile";
 
@@ -84,7 +84,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
         </div>
       </div>
       <div className="filters">
-        <input type="search" placeholder="Buscar por nombre, teléfono o correo" aria-label="Buscar clienta" value={q} onChange={(e) => setQ(e.target.value)} />
+        <SearchField placeholder="Buscar por nombre, teléfono o correo…" label="Buscar clienta" value={q} onChange={setQ} />
         {isAdmin ? (
           <div className="chips" role="radiogroup" aria-label="Filtro">
             {FILTERS.map((f) => (

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { TeacherTools } from "./Finance";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
-import { Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
+import { Loading, Modal, SearchField, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 import { clock } from "./time";
 
 // "Pagar maestras": the weekly board. Teachers are paid at the end of each week
@@ -147,7 +147,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
           </div>
 
           <div className="filters pay-filters">
-            <input type="search" placeholder="Buscar maestra" aria-label="Buscar maestra" value={q} onChange={(e) => setQ(e.target.value)} />
+            <SearchField placeholder="Buscar maestra…" label="Buscar maestra" value={q} onChange={setQ} />
             <div className="pay-filter-row">
               <div className="chips" role="radiogroup" aria-label="Ordenar por">
                 <span className="tag">Ordenar</span>

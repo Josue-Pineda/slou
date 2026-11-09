@@ -1,11 +1,11 @@
 import { CommerceDraftSection } from "./CommerceDrafts";
-import { ChevronRight, KeyRound, Plus, Pencil, Search } from "lucide-react";
+import { ChevronRight, KeyRound, Plus, Pencil } from "lucide-react";
 import { PackageRuleSection } from "./PackageRules";
 import { ClassCatalogSections } from "./ClassCatalogs";
 import { useState } from "react";
 import { api, errorText, mxn, type User } from "./api";
 import { TeacherForm, useLoad, type Teacher } from "./Finance";
-import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
+import { Empty, Loading, Modal, SearchField, staffNav, useToast, WorkBar } from "./ui";
 
 type Entry = { id: string; name: string; uses: number; cents: number };
 type Catalogs = { categories: Entry[]; accounts: Entry[] };
@@ -20,7 +20,7 @@ export default function AdminManagement({ user, onLogout }: { user: User; onLogo
     <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
     <div className="page-head"><h1>Administrar catálogos</h1></div>
     <div className="catalogs">
-    <label className="catalog-search"><Search aria-hidden /><input type="search" placeholder="Buscar maestras, categorías, cuentas, paquetes…" aria-label="Buscar en los catálogos" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+    <SearchField placeholder="Buscar maestras, categorías, cuentas, paquetes…" label="Buscar en los catálogos" value={query} onChange={setQuery} />
     <section className="panel">
       <div className="page-head"><h2>Maestras</h2><button className="primary" disabled={!teachers.data} onClick={() => setTeacher("new")}><Plus className="btn-icon" aria-hidden />Agregar maestra</button></div>
       {teachers.error ? <p role="alert">{teachers.error} <button onClick={teachers.reload}>Reintentar</button></p> : !teachers.data ? <Loading /> : <>

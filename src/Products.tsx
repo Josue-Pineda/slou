@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pencil } from "lucide-react";
 import { api, errorText, mxn, pesos, type Category, type Product, type User } from "./api";
-import { Empty, Loading, staffNav, useToast, WorkBar } from "./ui";
+import { Empty, Loading, SearchField, staffNav, useToast, WorkBar } from "./ui";
 
 // Since 2026-10-29 the studio sells no drinks (the new place has no kitchen):
 // new products are shop items or class packages only.
@@ -127,7 +127,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
       ) : null}
 
       <div className="filters">
-        <input type="search" placeholder="Buscar producto o grupo" aria-label="Buscar producto" value={q} onChange={(e) => setQ(e.target.value)} />
+        <SearchField placeholder="Buscar producto, paquete o grupo…" label="Buscar producto" value={q} onChange={setQ} />
         {hiddenCount ? (
           <label className="toggle"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> Mostrar ocultos ({hiddenCount})</label>
         ) : null}

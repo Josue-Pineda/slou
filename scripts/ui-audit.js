@@ -21,6 +21,7 @@
 //             touched "Agendar clase")
 //   table     a row or cell that stopped being one (a generic class like .result
 //             made the income statement's last row a flex box)
+//   spacing   page blocks not one gap apart (a margin added to the gap)
 //   radius    a filled box rounded off the scale (theme.css: 28, 20, 14 or a pill),
 //             so every card, row and field looks like the same family
 // Run scripts/ui-seed.mjs first: long names, long reasons and big amounts are what
@@ -194,6 +195,20 @@ function auditDocument(win, root = null) {
     if (!visible(box) || !text(lab)) continue;
     const r = box.getBoundingClientRect(), l = lab.getBoundingClientRect();
     if (r.bottom <= l.bottom - 8 && l.height > r.height * 2 && Math.abs((r.left + r.width / 2) - (l.left + l.width / 2)) < 12) add("stacked", lab, "la casilla queda arriba del texto");
+  }
+
+  // spacing: blocks of a page sit one gap apart; a margin on top of the gap left a
+  // hole between the sales filters and the low-stock banner
+  if (!root) {
+    const work = doc.querySelector("main.work");
+    const gap = work ? parseFloat(win.getComputedStyle(work).rowGap) || 0 : 0;
+    const blocks = work ? [...work.children].filter((el) => { const s = win.getComputedStyle(el); return visible(el) && !["fixed", "absolute", "sticky"].includes(s.position) && el.getBoundingClientRect().height > 0; }) : [];
+    for (let i = 1; i < blocks.length; i++) {
+      const space = blocks[i].getBoundingClientRect().top - blocks[i - 1].getBoundingClientRect().bottom;
+      // a title on a page without tabs shares the top bar's row and sits a few px lower
+      const slack = blocks[i - 1].matches(".page-head") ? 7 : 2;
+      if (Math.abs(space - gap) > slack) add("spacing", blocks[i], `${Math.round(space)}px desde ${label(blocks[i - 1])} (el espacio de la página es ${gap}px)`);
+    }
   }
 
   // tight: a title needs air before what follows; less than 6 px reads as overlapping
