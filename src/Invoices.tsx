@@ -106,7 +106,7 @@ function PlatformCard({ customer: c, month, ctx, onCreate }: { customer: Custome
   const ok = calcOf(c, input, rate).subtotal > 0;
   return (
     <section className="panel calc-card">
-      <h2>{c.sourceName ?? c.name}</h2>
+      <h2>Calculadora · {c.sourceName ?? c.name}</h2>
       <p className="muted small">{c.name} · {withholdings(c)}{c.calculator !== "pending" ? ` · ${c.paymentMethod}` : ""}{missingFor(c).length ? <span className="neg"> · falta {missingFor(c).join(", ")}</span> : null}</p>
       <PlatformCalc customer={c} input={input} onChange={setInput} rateCents={rate} />
       {c.calculator !== "pending" ? <button type="button" className="primary" disabled={!ok} onClick={() => onCreate(input)}>Crear factura de {monthName(month, { month: "long" })}</button> : null}
