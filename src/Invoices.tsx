@@ -121,7 +121,7 @@ function VatToggle({ value, onChange }: { value: boolean; onChange: (v: boolean)
 function Row({ label, cents, sign, strong, note }: { label: string; cents: number; sign?: "+" | "−"; strong?: boolean; note?: string }) {
   return (
     <div className={strong ? "line strong" : "line"}>
-      <span>{label}{note ? <span className="muted small"> · {note}</span> : null}</span>
+      <span>{label}{note ? <span className="muted small"> · {note.replace(/ %/g, "\u00a0%")}</span> : null}</span>
       <span className="num">{sign ? `${sign} ` : ""}{mxn(cents)}</span>
     </div>
   );
@@ -179,7 +179,7 @@ export function Invoices({ month }: { month: string }) {
 
       {p.data || p.error ? (
         <section className="panel calc-panel">
-          <h2>Calculadoras de {monthName(month, { month: "long" })}</h2>
+          <h2>Calculadoras</h2>
           <p className="muted small">Cada plataforma con su regla: escribe el conteo o el monto y crea la factura con el cálculo listo.</p>
           <div className="calc-grid">
             {calcs.map((c) => <PlatformCard key={`${c.id}-${month}`} customer={c} month={month} ctx={ctx} onCreate={(calc) => setModal({ kind: "new", preset: { customerId: c.id, calc } })} />)}

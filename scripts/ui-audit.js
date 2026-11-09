@@ -30,7 +30,9 @@
 // Buttons that only open a form (nothing is saved by clicking them): each one found
 // on a page is opened, its dialog audited, then closed.
 const FORM_BUTTONS = ["Registrar clase", "Agregar maestra", "Tarifa por asistencia", "Otro monto", "Monto adicional", "Registrar gasto", "Registrar pago", "Registrar ingreso",
-  "Agregar plataforma u origen", "Nueva clienta", "Nueva factura", "Tus datos fiscales", "+ Clase extra", "Agregar cliente", "Agregar convenio", "Agregar tipo de clase", "Agregar categoría", "Agregar cuenta"];
+  "Agregar plataforma u origen", "Nueva clienta", "Nueva factura", "Tus datos fiscales", "+ Clase extra", "Agregar cliente", "Agregar convenio", "Agregar tipo de clase", "Agregar categoría", "Agregar cuenta",
+  // Editors that open in a dialog from the menu itself (nothing is saved until "Guardar orden").
+  "Ordenar"];
 
 // Every page of the work area (staffNav in src/ui.tsx, plus the ones reached from it).
 // A page added to the menu should be added here too; links on the current page are

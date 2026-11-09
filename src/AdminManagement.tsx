@@ -1,5 +1,5 @@
 import { CommerceDraftSection } from "./CommerceDrafts";
-import { Plus, Pencil } from "lucide-react";
+import { ChevronRight, KeyRound, Plus, Pencil, Search } from "lucide-react";
 import { PackageRuleSection } from "./PackageRules";
 import { ClassCatalogSections } from "./ClassCatalogs";
 import { useState } from "react";
@@ -19,20 +19,22 @@ export default function AdminManagement({ user, onLogout }: { user: User; onLogo
   return <main className="work">
     <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
     <div className="page-head"><h1>Administrar catálogos</h1></div>
-    <label>Buscar por nombre<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+    <div className="catalogs">
+    <label className="catalog-search"><Search aria-hidden /><input type="search" placeholder="Buscar maestras, categorías, cuentas, paquetes…" aria-label="Buscar en los catálogos" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
     <section className="panel">
       <div className="page-head"><h2>Maestras</h2><button className="primary" disabled={!teachers.data} onClick={() => setTeacher("new")}><Plus className="btn-icon" aria-hidden />Agregar maestra</button></div>
       {teachers.error ? <p role="alert">{teachers.error} <button onClick={teachers.reload}>Reintentar</button></p> : !teachers.data ? <Loading /> : <>
         <ul className="list">{teachers.data.teachers.filter((t) => t.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((t) => <li key={t.id} className="list-row"><span><strong>{t.name}</strong><br /><span className="muted">{t.active ? "Activa" : "Inactiva"} · {t.scheme === "per_class_tiered" ? `${t.tiers ? "Tabla propia" : "Tabla general"}${t.tiersFrom ? ` · desde ${t.tiersFrom}` : ""}` : `${mxn(t.rateCents ?? 0)} ${t.scheme === "weekly_fixed" ? "por semana" : "por clase"}`}</span></span><button className="icon-btn" onClick={() => setTeacher(t)} title={`Editar a ${t.name}`} aria-label={`Editar a ${t.name}`}><Pencil aria-hidden /></button></li>)}</ul>
         {!teachers.data.teachers.length && <Empty title="Sin maestras">Agrega una maestra con su forma de pago.</Empty>}
       </>}
-      <a href="/admin/equipo">Configurar accesos del equipo</a>
+      <a className="catalog-link" href="/admin/equipo"><span className="catalog-link-icon"><KeyRound aria-hidden /></span><span><strong>Accesos del equipo</strong><span className="muted block small">Quién entra a la app: recepción y maestras</span></span><ChevronRight aria-hidden /></a>
     </section>
     {(["categories", "accounts"] as const).map((kind) => <section className="panel" key={kind}>
       <div className="page-head"><h2>{kind === "categories" ? "Categorías de gastos" : "Cuentas de dinero"}</h2><button className="primary" onClick={() => setEntry({ kind })}><Plus className="btn-icon" aria-hidden />Agregar {kind === "categories" ? "categoría" : "cuenta"}</button></div>
       {catalogs.error ? <p role="alert">{catalogs.error} <button onClick={catalogs.reload}>Reintentar</button></p> : !catalogs.data ? <Loading /> : <ul className="list">{catalogs.data[kind].filter((x) => x.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((x) => <li className="list-row" key={x.id}><span><strong>{x.name}</strong><br /><span className="muted">{x.uses} movimientos · {mxn(x.cents)}</span></span><button className="icon-btn" onClick={() => setEntry({ kind, item: x })} title={`Editar ${x.name}`} aria-label={`Editar ${x.name}`}><Pencil aria-hidden /></button></li>)}</ul>}
     </section>)}
     <ClassCatalogSections query={query} /><PackageRuleSection query={query} /><CommerceDraftSection />
+    </div>
     {teacher && teachers.data && <TeacherForm teacher={teacher === "new" ? undefined : teacher} tiers={teachers.data.tiers} today={teachers.data.today} onClose={() => setTeacher(null)} onSaved={() => { setTeacher(null); reload(); }} />}
     {entry && <CatalogForm kind={entry.kind} item={entry.item} onClose={() => setEntry(null)} onSaved={() => { setEntry(null); reload(); }} />}
   </main>;

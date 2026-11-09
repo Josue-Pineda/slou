@@ -250,7 +250,7 @@ const byOrder = <T extends { name: string }>(list: T[], order: string[]) => {
 
 // The editor: drag a row by its handle (mouse, pen or finger), or use the arrows
 // or Alt + arrow keys. Nothing is saved until "Listo".
-function NavOrderEditor({ items, compact, onDone }: { items: { name: string; icon: LucideIcon }[]; compact?: boolean; onDone: (order: string[] | null) => void }) {
+function NavOrderEditor({ items, onDone }: { items: { name: string; icon: LucideIcon }[]; onDone: (order: string[] | null) => void }) {
   const [list, setList] = useState(items);
   const [dragging, setDragging] = useState<string | null>(null);
   const box = useRef<HTMLOListElement>(null);
@@ -260,7 +260,7 @@ function NavOrderEditor({ items, compact, onDone }: { items: { name: string; ico
   });
   const onPointerDown = (name: string) => (e: PointerEvent<HTMLElement>) => {
     e.preventDefault();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    e.currentTarget.setPointerCapture(e.pointerId);
     setDragging(name);
   };
   const onPointerMove = (e: PointerEvent<HTMLElement>) => {
@@ -277,29 +277,29 @@ function NavOrderEditor({ items, compact, onDone }: { items: { name: string; ico
   };
   const stop = () => setDragging(null);
   return (
-    <div className={`nav-editor${compact ? " compact" : ""}`}>
-      <p className="nav-editor-hint">Arrastra para ordenar</p>
+    <div className="nav-editor">
+      <p className="muted small">Arrastra cada sección desde <GripVertical className="inline-icon" aria-label="el asa" /> o usa las flechas. El orden se guarda en tu cuenta.</p>
       <ol ref={box} aria-label="Orden del menú">
         {list.map((s, i) => (
           <li key={s.name} className={dragging === s.name ? "dragging" : undefined} tabIndex={0}
             aria-label={`${s.name}, lugar ${i + 1} de ${list.length}. Alt y flechas para mover.`}
             onKeyDown={(e) => { if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); move(i, i + (e.key === "ArrowUp" ? -1 : 1)); } }}>
-            <span className="nav-grip" aria-hidden onPointerDown={onPointerDown(s.name)} onPointerMove={onPointerMove} onPointerUp={stop} onPointerCancel={stop}>
-              {compact ? null : <GripVertical />}<span className="nav-icon"><s.icon /></span>{compact ? null : <span className="nav-label">{s.name}</span>}
+            <span className="nav-pos" aria-hidden>{i + 1}</span>
+            <span className="nav-icon" aria-hidden><s.icon /></span>
+            <span className="nav-name">{s.name}</span>
+            <span className="nav-arrows">
+              <button type="button" className="icon-btn" aria-label={`Subir ${s.name}`} disabled={i === 0} onClick={() => move(i, i - 1)}><ArrowUp aria-hidden /></button>
+              <button type="button" className="icon-btn" aria-label={`Bajar ${s.name}`} disabled={i === list.length - 1} onClick={() => move(i, i + 1)}><ArrowDown aria-hidden /></button>
             </span>
-            {compact ? <span className="nav-label">{s.name}</span> : (
-              <span className="nav-arrows">
-                <button type="button" className="icon-btn" aria-label={`Subir ${s.name}`} disabled={i === 0} onClick={() => move(i, i - 1)}><ArrowUp aria-hidden /></button>
-                <button type="button" className="icon-btn" aria-label={`Bajar ${s.name}`} disabled={i === list.length - 1} onClick={() => move(i, i + 1)}><ArrowDown aria-hidden /></button>
-              </span>
-            )}
+            <span className="nav-grip" aria-hidden title="Arrastrar" onPointerDown={onPointerDown(s.name)} onPointerMove={onPointerMove} onPointerUp={stop} onPointerCancel={stop}><GripVertical /></span>
           </li>
         ))}
       </ol>
       <div className="nav-editor-actions">
-        <button type="button" className="primary small" onClick={() => onDone(list.map((s) => s.name))}><Check aria-hidden />{compact ? null : "Listo"}</button>
-        <button type="button" className="link small" title="Orden original" onClick={() => onDone([])}><RotateCcw aria-hidden />{compact ? null : "Original"}</button>
-        <button type="button" className="link small" title="Cancelar" onClick={() => onDone(null)}><X aria-hidden />{compact ? null : "Cancelar"}</button>
+        <button type="button" className="ghost small" onClick={() => onDone([])}><RotateCcw aria-hidden />Orden original</button>
+        <span className="spacer" />
+        <button type="button" className="link small" onClick={() => onDone(null)}>Cancelar</button>
+        <button type="button" className="primary small" onClick={() => onDone(list.map((s) => s.name))}><Check aria-hidden />Guardar orden</button>
       </div>
     </div>
   );
@@ -323,11 +323,11 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
   const [sheetClosing, closeSheet] = useExit(useCallback(() => setMore(false), []));
   const home = nav.some((n) => n.href === "/admin") ? "/admin" : "/staff";
   const [order, saveOrder] = useNavOrder();
-  const [editing, setEditing] = useState<"side" | "sheet" | null>(null);
+  const [editing, setEditing] = useState(false);
   const toast = useToast();
   const sections = byOrder(SECTIONS.map((s) => ({ ...s, pages: nav.filter((n) => n.section === s.name) })).filter((s) => s.pages.length), order);
   const finishEdit = (next: string[] | null) => {
-    setEditing(null);
+    setEditing(false);
     if (next) saveOrder(next).then(() => toast(next.length ? "Guardamos el orden del menú" : "El menú volvió a su orden original"), (e) => toast(errorText(e), "error"));
   };
   const here = going ? sections.find((s) => s.pages.some((p) => p.href === going))?.name : current?.section;
@@ -357,14 +357,10 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
     <>
       <aside className="sidebar" aria-label={`Menú de ${title}`}>
         <a href={home} className="sidebar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
-        {editing === "side" ? <NavOrderEditor items={sections} compact={matchMedia("(max-width: 1279px)").matches} onDone={finishEdit} /> : (
-          <>
-            <nav className="sidebar-nav">{sections.map((s) => sectionLink(s, "side-link"))}</nav>
-            <button type="button" className="nav-sort-btn" title="Ordenar el menú" aria-label="Ordenar el menú" onClick={() => setEditing("side")}>
-              <ArrowUpDown aria-hidden /><span className="nav-label">Ordenar</span>
-            </button>
-          </>
-        )}
+        <nav className="sidebar-nav">{sections.map((s) => sectionLink(s, "side-link"))}</nav>
+        <button type="button" className="nav-sort-btn" title="Ordenar el menú" onClick={() => setEditing(true)}>
+          <ArrowUpDown aria-hidden /><span className="nav-label">Ordenar</span>
+        </button>
       </aside>
 
       <header className={`topbar${pages.length > 1 ? "" : " no-pages"}${floating ? " floating" : ""}`}>
@@ -386,7 +382,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
       <nav className="bottom-nav" aria-label={`Menú de ${title}`}>
         {inBar.map((s) => sectionLink(s, "bottom-link"))}
         {sections.length > BAR_MAX ? (
-          <button className={`bottom-link${inMore || more ? " on" : ""}`} aria-expanded={more} onClick={() => (more ? closeSheet() : (setEditing(null), setMore(true)))}>
+          <button className={`bottom-link${inMore || more ? " on" : ""}`} aria-expanded={more} onClick={() => (more ? closeSheet() : setMore(true))}>
             <span className="nav-icon"><LayoutGrid aria-hidden /></span><span className="nav-label">Más</span>
           </button>
         ) : null}
@@ -396,11 +392,11 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
           <nav className="sheet" aria-label="Todas las secciones" onClick={(e) => e.stopPropagation()}>
             <div className="sheet-head"><strong>Secciones</strong>
               <span className="sheet-head-actions">
-                {editing === "sheet" ? null : <button className="link small" onClick={() => setEditing("sheet")}><ArrowUpDown aria-hidden />Ordenar</button>}
+                <button className="link small" onClick={() => { setMore(false); setEditing(true); }}><ArrowUpDown aria-hidden />Ordenar</button>
                 <button className="icon-btn" aria-label="Cerrar" title="Cerrar" onClick={closeSheet}><X aria-hidden /></button>
               </span>
             </div>
-            {editing === "sheet" ? <NavOrderEditor items={sections} onDone={finishEdit} /> : sections.map((s) => (
+            {sections.map((s) => (
               <div key={s.name} className={here === s.name ? "sheet-section on" : "sheet-section"}>
                 {s.pages.length === 1 ? (
                   <a className="sheet-title" href={s.pages[0].href} onClick={() => go(s.pages[0].href)}><s.icon aria-hidden />{s.name}</a>
@@ -417,6 +413,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
           </nav>
         </div>
       ) : null}
+      {editing ? <Modal title="Ordenar el menú" onClose={() => setEditing(false)}><NavOrderEditor items={sections} onDone={finishEdit} /></Modal> : null}
     </>
   );
 }
