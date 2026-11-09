@@ -123,7 +123,9 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 
 /* ---------- cards ---------- */
 .work .panel, .work .table-wrap, .work .ticket, .work .goal, .work .insight { background: var(--card); border: 0; border-radius: var(--r-xl); }
-.work .panel { background: transparent; border-radius: 0; padding: 20px 0; gap: 14px; border-bottom: 1px solid var(--edge); }
+/* A top-level panel is a card on the canvas (9-nov: the 4-nov transparent sections lost
+   every card against the background); a panel inside another stays flat, so no nested frames. */
+.work .panel { padding: 22px 24px; gap: 14px; }
 .work .kpi { background: var(--card); border: 0; border-radius: var(--r-xl); padding: 20px 22px; gap: 6px; }
 .work .kpi strong { font-size: 1.75rem; font-weight: 600; letter-spacing: 0; line-height: 1.1; }
 .work .kpi.feature { background: var(--ink); }
@@ -616,7 +618,9 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
 .work .week-day.is-past { opacity: 1; }
 
 /* Sections follow the page flow; repeated items and editing tools keep their surfaces. */
-.work .panel .panel { border-bottom: 0; padding-block: 12px; }
+.work .panel .panel { background: transparent; border-radius: 0; padding: 12px 0; }
+/* a figure inside a card is a well, not a second white card */
+.work .panel .kpi { background: var(--card-2); }
 .work .panel > .page-head { flex-wrap: wrap; align-items: center; }
 .work .list-row { gap: 12px; align-items: center; }
 .work .list-row > span { min-width: 0; overflow-wrap: anywhere; }
@@ -627,7 +631,6 @@ button, a.button { white-space: normal; }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
 .work .kpi strong { white-space: normal; }
-.work .panel { border-radius: 0; }
 .work .pay-who, .work .pay-days, .work .pay-day { min-width: 0; }
 @media (max-width: 480px) {
   .work .pay-classes li { grid-template-columns: minmax(0, 1fr) auto; }
