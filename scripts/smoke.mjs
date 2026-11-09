@@ -279,6 +279,13 @@ const shopRep = await staff("GET", "/staff/reports?days=7&scope=shop");
 check("drinks have their own report, apart from the shop", drinksRep.body?.byProduct?.some((p) => p.id === coffee.id) && drinksRep.body.kpis.drinkUnits >= 2 && !shopRep.body?.byProduct?.some((p) => p.id === coffee.id), drinksRep.body?.kpis);
 const closeDrinks = (await staff("GET", "/staff/sales")).body?.totals;
 check("day close counts drinks apart from shop items", closeDrinks?.drinks >= 2, closeDrinks);
+const allRep = await staff("GET", "/staff/reports?days=7");
+check("reports: retired smoothies never show as their own category", !allRep.body?.byProduct?.some((p) => p.category === "smoothie") && allRep.body?.kpis?.smoothieUnits === 0 && !allRep.body?.options?.products?.some((p) => /smoothie/i.test(p.category)), allRep.body?.kpis);
+const byCoffee = await staff("GET", `/staff/reports?from=${allRep.body?.from}&to=${allRep.body?.to}&product=${coffee.id}`);
+check("reports: product filter recalculates totals", byCoffee.body?.byProduct?.length === 1 && byCoffee.body.byProduct[0].id === coffee.id && byCoffee.body.kpis.revenueCents === byCoffee.body.byProduct[0].revenueCents && byCoffee.body.kpis.revenueCents < allRep.body.kpis.revenueCents, byCoffee.body?.kpis);
+const cashOnly = await staff("GET", "/staff/reports?days=7&method=cash");
+const online = await staff("GET", "/staff/reports?days=7&channel=online");
+check("reports: payment and channel filters split the same total", cashOnly.status === 200 && online.status === 200 && cashOnly.body.kpis.revenueCents + online.body.kpis.revenueCents <= allRep.body.kpis.revenueCents && (cashOnly.body.byMethod ?? []).every((m) => m.method === "cash"), { cash: cashOnly.body?.kpis, online: online.body?.kpis });
 
 
 // ---------- customer administration ----------
