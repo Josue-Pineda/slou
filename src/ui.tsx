@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, type PointerEvent, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type Member, type User } from "./api";
-import { Banknote, Bell, ChartColumn, ClipboardCheck, FileText, HandCoins, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, Settings, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Banknote, Bell, Check, GripVertical, ChartColumn, ClipboardCheck, FileText, HandCoins, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, RotateCcw, Settings, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { Logo } from "./Logo";
 import { enablePush, PUSH_WHY } from "./push";
 
@@ -215,6 +215,96 @@ const SECTIONS: { name: string; icon: LucideIcon }[] = [
   { name: "Configuración", icon: Settings },
 ];
 
+// Each staff member can reorder the sections (drag and drop). The order lives
+// in their account; a local copy paints it at once on the next load.
+let navOrder: string[] | null = null;
+let navOrderLoad: Promise<string[]> | null = null;
+const navKey = () => `slou.navOrder.${signedIn?.id ?? ""}`;
+function readLocalOrder(): string[] | null {
+  try { const v = localStorage.getItem(navKey()); return v ? (JSON.parse(v) as string[]) : null; } catch { return null; }
+}
+function writeLocalOrder(order: string[]) {
+  try { localStorage.setItem(navKey(), JSON.stringify(order)); } catch { /* private mode: the account copy still holds it */ }
+}
+function useNavOrder(): [string[], (order: string[]) => Promise<void>] {
+  const [order, setOrder] = useState<string[]>(() => navOrder ?? readLocalOrder() ?? []);
+  useEffect(() => {
+    navOrderLoad ??= api<{ order: string[] }>("/staff/me/nav-order").then((r) => { navOrder = r.order; writeLocalOrder(r.order); return r.order; });
+    let live = true;
+    navOrderLoad.then((o) => live && setOrder(o)).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const save = useCallback(async (next: string[]) => {
+    const before = order;
+    setOrder(next); navOrder = next; writeLocalOrder(next); navOrderLoad = Promise.resolve(next);
+    try { await api("/staff/me/nav-order", { method: "PUT", body: { order: next } }); }
+    catch (e) { setOrder(before); navOrder = before; writeLocalOrder(before); navOrderLoad = Promise.resolve(before); throw e; }
+  }, [order]);
+  return [order, save];
+}
+// Chosen sections first, in the chosen order; any others keep the default order after them.
+const byOrder = <T extends { name: string }>(list: T[], order: string[]) => {
+  const rank = (n: string) => { const i = order.indexOf(n); return i < 0 ? order.length + SECTIONS.findIndex((s) => s.name === n) : i; };
+  return [...list].sort((a, b) => rank(a.name) - rank(b.name));
+};
+
+// The editor: drag a row by its handle (mouse, pen or finger), or use the arrows
+// or Alt + arrow keys. Nothing is saved until "Listo".
+function NavOrderEditor({ items, compact, onDone }: { items: { name: string; icon: LucideIcon }[]; compact?: boolean; onDone: (order: string[] | null) => void }) {
+  const [list, setList] = useState(items);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const box = useRef<HTMLOListElement>(null);
+  const move = (from: number, to: number) => setList((l) => {
+    if (to < 0 || to >= l.length || from === to) return l;
+    const next = [...l]; const [it] = next.splice(from, 1); next.splice(to, 0, it); return next;
+  });
+  const onPointerDown = (name: string) => (e: PointerEvent<HTMLElement>) => {
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setDragging(name);
+  };
+  const onPointerMove = (e: PointerEvent<HTMLElement>) => {
+    if (!dragging || !box.current) return;
+    const rows = [...box.current.querySelectorAll<HTMLElement>("li")];
+    const target = rows.findIndex((r) => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+    setList((l) => {
+      const from = l.findIndex((x) => x.name === dragging);
+      let to = target < 0 ? l.length - 1 : target;
+      if (to > from) to -= 1;
+      if (to === from) return l;
+      const next = [...l]; const [it] = next.splice(from, 1); next.splice(to, 0, it); return next;
+    });
+  };
+  const stop = () => setDragging(null);
+  return (
+    <div className={`nav-editor${compact ? " compact" : ""}`}>
+      <p className="nav-editor-hint">Arrastra para ordenar</p>
+      <ol ref={box} aria-label="Orden del menú">
+        {list.map((s, i) => (
+          <li key={s.name} className={dragging === s.name ? "dragging" : undefined} tabIndex={0}
+            aria-label={`${s.name}, lugar ${i + 1} de ${list.length}. Alt y flechas para mover.`}
+            onKeyDown={(e) => { if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); move(i, i + (e.key === "ArrowUp" ? -1 : 1)); } }}>
+            <span className="nav-grip" aria-hidden onPointerDown={onPointerDown(s.name)} onPointerMove={onPointerMove} onPointerUp={stop} onPointerCancel={stop}>
+              {compact ? null : <GripVertical />}<span className="nav-icon"><s.icon /></span>{compact ? null : <span className="nav-label">{s.name}</span>}
+            </span>
+            {compact ? <span className="nav-label">{s.name}</span> : (
+              <span className="nav-arrows">
+                <button type="button" className="icon-btn" aria-label={`Subir ${s.name}`} disabled={i === 0} onClick={() => move(i, i - 1)}><ArrowUp aria-hidden /></button>
+                <button type="button" className="icon-btn" aria-label={`Bajar ${s.name}`} disabled={i === list.length - 1} onClick={() => move(i, i + 1)}><ArrowDown aria-hidden /></button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+      <div className="nav-editor-actions">
+        <button type="button" className="primary small" onClick={() => onDone(list.map((s) => s.name))}><Check aria-hidden />{compact ? null : "Listo"}</button>
+        <button type="button" className="link small" title="Orden original" onClick={() => onDone([])}><RotateCcw aria-hidden />{compact ? null : "Original"}</button>
+        <button type="button" className="link small" title="Cancelar" onClick={() => onDone(null)}><X aria-hidden />{compact ? null : "Cancelar"}</button>
+      </div>
+    </div>
+  );
+}
+
 // A phone's bottom bar has room for five: past that, the last one is "Más".
 const BAR_MAX = 5;
 
@@ -232,7 +322,14 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
   const [more, setMore] = useState(false);
   const [sheetClosing, closeSheet] = useExit(useCallback(() => setMore(false), []));
   const home = nav.some((n) => n.href === "/admin") ? "/admin" : "/staff";
-  const sections = SECTIONS.map((s) => ({ ...s, pages: nav.filter((n) => n.section === s.name) })).filter((s) => s.pages.length);
+  const [order, saveOrder] = useNavOrder();
+  const [editing, setEditing] = useState<"side" | "sheet" | null>(null);
+  const toast = useToast();
+  const sections = byOrder(SECTIONS.map((s) => ({ ...s, pages: nav.filter((n) => n.section === s.name) })).filter((s) => s.pages.length), order);
+  const finishEdit = (next: string[] | null) => {
+    setEditing(null);
+    if (next) saveOrder(next).then(() => toast(next.length ? "Guardamos el orden del menú" : "El menú volvió a su orden original"), (e) => toast(errorText(e), "error"));
+  };
   const here = going ? sections.find((s) => s.pages.some((p) => p.href === going))?.name : current?.section;
   const pages = sections.find((s) => s.name === current?.section)?.pages ?? [];
   const inBar = sections.length > BAR_MAX ? sections.slice(0, BAR_MAX - 1) : sections;
@@ -260,7 +357,14 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
     <>
       <aside className="sidebar" aria-label={`Menú de ${title}`}>
         <a href={home} className="sidebar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
-        <nav className="sidebar-nav">{sections.map((s) => sectionLink(s, "side-link"))}</nav>
+        {editing === "side" ? <NavOrderEditor items={sections} compact={matchMedia("(max-width: 1279px)").matches} onDone={finishEdit} /> : (
+          <>
+            <nav className="sidebar-nav">{sections.map((s) => sectionLink(s, "side-link"))}</nav>
+            <button type="button" className="nav-sort-btn" title="Ordenar el menú" aria-label="Ordenar el menú" onClick={() => setEditing("side")}>
+              <ArrowUpDown aria-hidden /><span className="nav-label">Ordenar</span>
+            </button>
+          </>
+        )}
       </aside>
 
       <header className={`topbar${pages.length > 1 ? "" : " no-pages"}${floating ? " floating" : ""}`}>
@@ -282,7 +386,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
       <nav className="bottom-nav" aria-label={`Menú de ${title}`}>
         {inBar.map((s) => sectionLink(s, "bottom-link"))}
         {sections.length > BAR_MAX ? (
-          <button className={`bottom-link${inMore || more ? " on" : ""}`} aria-expanded={more} onClick={() => (more ? closeSheet() : setMore(true))}>
+          <button className={`bottom-link${inMore || more ? " on" : ""}`} aria-expanded={more} onClick={() => (more ? closeSheet() : (setEditing(null), setMore(true)))}>
             <span className="nav-icon"><LayoutGrid aria-hidden /></span><span className="nav-label">Más</span>
           </button>
         ) : null}
@@ -290,8 +394,13 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
       {more ? (
         <div className={sheetClosing ? "sheet-backdrop closing" : "sheet-backdrop"} onClick={closeSheet}>
           <nav className="sheet" aria-label="Todas las secciones" onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-head"><strong>Secciones</strong><button className="icon-btn" aria-label="Cerrar" title="Cerrar" onClick={closeSheet}><X aria-hidden /></button></div>
-            {sections.map((s) => (
+            <div className="sheet-head"><strong>Secciones</strong>
+              <span className="sheet-head-actions">
+                {editing === "sheet" ? null : <button className="link small" onClick={() => setEditing("sheet")}><ArrowUpDown aria-hidden />Ordenar</button>}
+                <button className="icon-btn" aria-label="Cerrar" title="Cerrar" onClick={closeSheet}><X aria-hidden /></button>
+              </span>
+            </div>
+            {editing === "sheet" ? <NavOrderEditor items={sections} onDone={finishEdit} /> : sections.map((s) => (
               <div key={s.name} className={here === s.name ? "sheet-section on" : "sheet-section"}>
                 {s.pages.length === 1 ? (
                   <a className="sheet-title" href={s.pages[0].href} onClick={() => go(s.pages[0].href)}><s.icon aria-hidden />{s.name}</a>

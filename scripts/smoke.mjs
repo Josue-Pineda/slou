@@ -340,6 +340,11 @@ check("teacher birthday is MM-DD", (await admin("PATCH", `/admin/finance/teacher
 const homeDay = (await admin("GET", "/staff/home")).body?.today;
 await admin("PATCH", `/admin/finance/teachers/${sof}`, { birthday: homeDay.slice(5) });
 check("home lists today's birthdays, teachers included", ((await admin("GET", "/staff/home")).body?.birthdays ?? []).some((b) => b.name === `Sof ${run}` && b.who === "teacher" && b.inDays === 0));
+const nav_put = await admin("PUT", "/staff/me/nav-order", { order: ["Finanzas", "Inicio", "Ventas"] });
+const nav_bad = await admin("PUT", "/staff/me/nav-order", { order: ["Finanzas", "Finanzas"] });
+const nav_get = await admin("GET", "/staff/me/nav-order");
+check("side menu order saves per account and refuses bad names", nav_put.status === 200 && nav_bad.status === 400 && (await admin("PUT", "/staff/me/nav-order", { order: ["Hackeo"] })).status === 400 && nav_get.body?.order?.join() === "Finanzas,Inicio,Ventas", nav_get.body);
+await admin("PUT", "/staff/me/nav-order", { order: [] });
 check("teacher names are unique", (await admin("POST", "/admin/finance/teachers", { name: `meli ${run}`, scheme: "per_class_tiered" })).status === 409);
 check("finance is admin-only", (await staff("GET", "/admin/finance/summary")).status === 403);
 const teach = (teacherId, date, people) => admin("POST", "/admin/finance/classes", { teacherId, date, time: "08:00", people });

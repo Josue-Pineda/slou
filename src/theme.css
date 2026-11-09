@@ -54,6 +54,38 @@ button:has(> .btn-icon), a:has(> .btn-icon) { display: inline-flex; align-items:
   transition: background-color 0.15s ease, color 0.15s ease; }
 .nav-icon svg { width: 20px; height: 20px; }
 .side-link:hover { background: rgb(255 253 249 / 55%); }
+/* the side menu's own order: a quiet "Ordenar" at the bottom opens the editor */
+.nav-sort-btn { margin-top: auto; display: flex; align-items: center; gap: 8px; align-self: flex-start; padding: 8px 14px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--ink); opacity: 0.7; font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
+.nav-sort-btn svg { width: 16px; height: 16px; }
+.nav-sort-btn:hover, .nav-sort-btn:focus-visible { opacity: 1; background: rgb(255 253 249 / 55%); }
+.nav-editor { display: flex; flex-direction: column; gap: 10px; }
+.nav-editor-hint { margin: 0; padding: 0 6px; font-size: 0.75rem; font-weight: 600; color: var(--ink); opacity: 0.7; }
+.nav-editor ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.nav-editor li { display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 2px 4px 2px 2px; border-radius: 999px; background: var(--card);
+  box-shadow: 0 1px 2px rgb(40 35 19 / 8%); transition: box-shadow 0.15s, transform 0.15s; }
+.nav-editor li:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.nav-editor li.dragging { box-shadow: 0 10px 24px rgb(40 35 19 / 22%); transform: scale(1.03); position: relative; z-index: 1; }
+.nav-grip { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px; cursor: grab; touch-action: none; user-select: none; color: var(--ink); font-weight: 600; font-size: 0.875rem; }
+.nav-editor li.dragging .nav-grip { cursor: grabbing; }
+.nav-grip > svg { width: 16px; height: 16px; opacity: 0.5; flex: none; }
+.nav-editor .nav-icon { width: 36px; height: 36px; flex: none; }
+.nav-arrows { display: flex; flex: none; }
+.nav-arrows .icon-btn { width: 32px; height: 32px; min-height: 32px; }
+.nav-arrows .icon-btn svg { width: 16px; height: 16px; }
+.nav-arrows .icon-btn:disabled { opacity: 0.25; }
+.nav-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 2px; }
+.nav-editor-actions svg { width: 16px; height: 16px; }
+.nav-editor-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.nav-editor.compact li { flex-direction: column; justify-content: center; gap: 0; width: 80px; min-height: 60px; padding: 4px 2px; border-radius: 18px; }
+.nav-editor.compact .nav-grip { flex: none; padding: 2px; justify-content: center; }
+.nav-editor.compact .nav-label { font-size: 0.6875rem; font-weight: 600; color: var(--ink); text-align: center; }
+.nav-editor.compact .nav-editor-hint { text-align: center; padding: 0; width: 80px; }
+.nav-editor.compact .nav-editor-actions { flex-direction: column; }
+.sheet-head-actions { display: flex; align-items: center; gap: 8px; }
+.sheet-head-actions .link { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; }
+.sheet-head-actions .link svg { width: 16px; height: 16px; }
+
 .side-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .side-link.on { background: var(--ink); color: var(--card); }
 .side-link.on .nav-icon { background: var(--brand-primary); color: var(--ink); }
@@ -257,6 +289,7 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
   .side-link:hover .nav-icon { background: rgb(255 253 249 / 60%); }
   .side-link.on { background: transparent; color: var(--ink); font-weight: 800; }
   .side-link.on .nav-icon { background: var(--ink); color: var(--card); }
+  .nav-sort-btn { align-self: center; flex-direction: column; gap: 2px; padding: 6px 8px; font-size: 0.6875rem; border-radius: 14px; }
 }
 
 /* ---------- phones: bottom bar, tabs on their own row ---------- */

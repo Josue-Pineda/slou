@@ -223,6 +223,26 @@ app.patch("/staff/me", requireRole("staff"), async (c) => {
   return c.json({ ok: true });
 });
 
+// The side menu order each staff member chose (drag and drop). Unknown or
+// repeated names are refused; sections added later simply go at the end.
+const NAV_SECTIONS = ["Inicio", "Ventas", "Clases", "Clientas", "Nómina", "Tienda", "Finanzas", "Reportes", "Configuración"];
+
+app.get("/staff/me/nav-order", requireRole("staff"), async (c) => {
+  const row = await c.env.DB.prepare("SELECT nav_order FROM users WHERE id = ?").bind(c.get("user").id).first<{ nav_order: string | null }>();
+  let order: string[] = [];
+  try { order = row?.nav_order ? (JSON.parse(row.nav_order) as string[]) : []; } catch { order = []; }
+  return c.json({ order: order.filter((n) => NAV_SECTIONS.includes(n)) });
+});
+
+app.put("/staff/me/nav-order", requireRole("staff"), async (c) => {
+  const b = await c.req.json<{ order?: unknown }>().catch(() => ({}) as { order?: unknown });
+  const order = b.order;
+  if (!Array.isArray(order) || order.length > NAV_SECTIONS.length || order.some((n) => typeof n !== "string" || !NAV_SECTIONS.includes(n))
+    || new Set(order).size !== order.length) return c.json({ error: "invalid_nav_order" }, 400);
+  await c.env.DB.prepare("UPDATE users SET nav_order = ? WHERE id = ?").bind(order.length ? JSON.stringify(order) : null, c.get("user").id).run();
+  return c.json({ order });
+});
+
 app.delete("/me", requireRole("customer"), async (c) => {
   const user = c.get("user");
   // Personal data goes; anonymous ledger rows stay so the studio's history still adds up.
