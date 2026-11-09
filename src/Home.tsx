@@ -232,7 +232,7 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
 
   return (
     <main className="work">
-      <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
+      <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} floating />
       <div className="page-head">
         <div>
           <h1>{greeting()}{user.firstName ? `, ${user.firstName}` : ""}</h1>

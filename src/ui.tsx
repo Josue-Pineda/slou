@@ -225,7 +225,7 @@ function activeItem(nav: NavItem[]) {
   return nav.filter((n) => here === n.href || (n.href !== "/admin" && n.href !== "/staff" && here.startsWith(`${n.href}/`))).sort((a, b) => b.href.length - a.href.length)[0];
 }
 
-export function WorkBar({ title, nav, onLogout }: { title: string; user?: string; nav: NavItem[]; onLogout?: () => void }) {
+export function WorkBar({ title, nav, onLogout, floating }: { title: string; user?: string; nav: NavItem[]; onLogout?: () => void; floating?: boolean }) {
   const current = activeItem(nav);
   // The link just tapped, highlighted at once while the next page loads.
   const [going, setGoing] = useState<string | null>(null);
@@ -263,7 +263,7 @@ export function WorkBar({ title, nav, onLogout }: { title: string; user?: string
         <nav className="sidebar-nav">{sections.map((s) => sectionLink(s, "side-link"))}</nav>
       </aside>
 
-      <header className={`topbar${pages.length > 1 ? "" : " no-pages"}`}>
+      <header className={`topbar${pages.length > 1 ? "" : " no-pages"}${floating ? " floating" : ""}`}>
         <a href={home} className="topbar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
         {pages.length > 1 ? (
           <nav className="page-tabs" aria-label={current?.section} ref={tabs}>

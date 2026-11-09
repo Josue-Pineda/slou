@@ -7,6 +7,9 @@ import "@fontsource/ibm-plex-mono/latin-500.css";
 import "@fontsource-variable/manrope/index.css";
 import "./styles.css";
 import "./theme.css";
+import { installMasonry } from "./masonry";
+
+installMasonry();
 
 // The public website lives next to the app; it needs no session.
 const path = window.location.pathname;
