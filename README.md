@@ -20,7 +20,7 @@ La plataforma de SLOU Studio, un estudio de reformer pilates en CDMX. Una sola A
 
 **Plataformas y Fitune.** Fitpass, TotalPass, Wellhub y Koltin mandan clientas.
 - **Fitune** (el sistema de reservas anterior) no tiene API. La extensión de Chrome `extension/fitune-sync` (v1.2.0) importa sus reservas.
-- **Check-ins:** cada noche la extensión trae los check-ins validados de los portales de Fitpass, TotalPass y Wellhub. En los días que tienen carga, el número de la plataforma manda sobre el conteo de Fitune (tabla `platform_checkins`). Chrome carga la extensión sin empaquetar desde esta carpeta, así que el checkout local debe estar al día con `main`.
+- **Check-ins:** cada noche la extensión trae los check-ins validados de los portales de Fitpass, TotalPass y Wellhub. En los días que tienen carga, el número de la plataforma manda sobre el conteo de Fitune (tabla `platform_checkins`). Chrome no carga la extensión desde el repo, sino desde `~/Documents/Slou/extension-chrome/`, que llena `npm run extension:install` con lo publicado en `main` (ver `extension/fitune-sync/README.md`).
 
 **Pausado o retirado:**
 - **Lealtad:** pausada. Se conservan el código y el historial, pero no se acumulan ni canjean sellos mientras `LOYALTY_ENABLED` no sea `1`.

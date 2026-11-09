@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Slou ← Fitune",
-  "version": "1.2.2",
+  "version": "1.2.3",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxMa5urkQgJxUHm8tYSAC8mN6lleBkjr9qho4uT7ooYSC9GgRRX0qPK5pRKUj1WmfJb2SQZn9Q7hbukqBC7q90FWVv+6u1DkCIDAAGLtzx5dYWqdRNphbKK49fVNHtIGJBLVpq12GIUnlxGf0g83lXlq63OC/wIkyB8pBbybHhfuY7FfC/n2sAVJTEvnxby8AZwwXpTYHI6cmKpytbWgFowZy1cWvygVFavPpeHRG9bi7ObYpJeKdd4oaoE32sBqI/dlC/mZLgAu5NHEgk7lDcEdZz6/2A7XuB1oh2b0ELJmIGHzVSnLBVhmcUv+OGJjoxUbl+q3p/RMqds9Jo3fsqQIDAQAB",
   "description": "Trae las reservas de Fitune a Slou cada 10 minutos y, cada noche, los check-ins de Fitpass, TotalPass y Wellhub.",
   "permissions": ["alarms", "storage", "tabs", "scripting"],
   "host_permissions": [

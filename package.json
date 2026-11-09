@@ -16,6 +16,7 @@
     "test:email": "node scripts/email-code-test.mjs",
     "test:android-server": "node scripts/android-platform-test.mjs",
     "test:ios-server": "node scripts/appattest-test.mjs",
+    "extension:install": "node scripts/install-extension.mjs",
     "deploy": "vite build && wrangler deploy",
     "test:ios": "node scripts/ios-fixtures.mjs && cd ios && xcodebuild test -project SLOU.xcodeproj -scheme SLOU -sdk iphonesimulator -destination \"platform=iOS Simulator,name=iPhone 18 Pro\" -derivedDataPath /tmp/slou-build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO -quiet",
     "db:reset:local": "node scripts/local-state.mjs reset",
