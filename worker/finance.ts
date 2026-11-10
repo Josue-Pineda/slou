@@ -6,6 +6,7 @@ import { now } from "./db";
 import { isDate, localToday, normalizeTime, tz } from "./util";
 import { settleClass } from "./bookings";
 import { STUDIO_BEDS } from "./rules";
+import { FITUNE_SOURCE, fituneAutomatic } from "./fitune-sales";
 import { invoiceMath, ratesFor, splitWithVat, type InvoiceKind } from "./tax";
 
 // Studio bookkeeping (admin-only): teachers and their pay, income by platform,
@@ -864,6 +865,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (b.receivedOn && !isDate(b.receivedOn)) return bad(c, "invalid_date");
     if (!isCents(b.amountCents)) return bad(c, "invalid_amount");
     if (b.visits !== undefined && b.visits !== null && (!Number.isInteger(b.visits) || b.visits < 0)) return bad(c, "invalid_visits");
+    // Fitune's month comes from its synced orders (fitune-sales.ts): typed again it would count twice.
+    if (b.sourceId === FITUNE_SOURCE && (await fituneAutomatic(c.env.DB, b.period!))) return bad(c, "fitune_automatic", 409);
     const id = crypto.randomUUID();
     await c.env.DB.prepare(
       `INSERT INTO income_entries (id, source_id, period, received_on, amount_cents, visits, note, created_by, created_at)

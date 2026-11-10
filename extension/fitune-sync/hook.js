@@ -116,10 +116,45 @@
     }
   }
 
+  // Orders paid in Fitune (its website through Stripe, its point of sale at the
+  // front desk) between two studio dates: what Reportes → "Todas las ventas" lists.
+  async function sales(from, to) {
+    const t = findTools();
+    if (!t) return { error: "not_ready" };
+    const { client, gql } = t;
+    const SALES = gql`query slouSales($filter: InvoicesFilter, $page: Int, $limit: Int) {
+      invoices(filter: $filter, page: $page, limit: $limit, search: "") {
+        collection { id orderNumber paidAt creationSource paymentMethod status discount stripeAmountPaid
+          seller { displayName } user { fullname email } userSubscription { providerPlan { name } } }
+        metadata { totalPages } } }`;
+    // Studio dates → the UTC instants Fitune filters by (Mexico City, UTC-6).
+    const utc = (date, h) => `${date}T${pad(h)}:00:00Z`;
+    const end = new Date(Date.parse(`${to}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const filter = { paidAtGteq: utc(from, OFFSET_HOURS), paidAtLteq: `${end}T${pad(OFFSET_HOURS - 1)}:59:59Z` };
+    const rows = [];
+    for (let page = 1; page <= 30; page++) {
+      const r = await client.query({ query: SALES, variables: { filter, page, limit: 100 }, fetchPolicy: "network-only" });
+      for (const i of r.data.invoices.collection) {
+        if (!i.paidAt) continue;
+        rows.push({
+          id: String(i.id), orderNumber: i.orderNumber ?? null, paidAt: i.paidAt, channel: i.creationSource, method: i.paymentMethod ?? null, status: i.status,
+          amountCents: Math.round(Number(i.stripeAmountPaid || 0) * 100), discountCents: Math.round(Number(i.discount || 0) * 100),
+          product: i.userSubscription?.providerPlan?.name ?? null, customer: i.user?.fullname ?? null, email: i.user?.email ?? null, seller: i.seller?.displayName ?? null,
+        });
+      }
+      if (page >= (r.data.invoices.metadata?.totalPages ?? 1)) break;
+      await new Promise((ok) => setTimeout(ok, 200)); // gentle on Fitune
+    }
+    return { rows };
+  }
+
   window.addEventListener("message", async (e) => {
-    if (e.source !== window || e.data?.slouFitune !== "collect") return;
+    if (e.source !== window || (e.data?.slouFitune !== "collect" && e.data?.slouFitune !== "sales")) return;
     let out;
-    try { out = await collect(Math.min(Math.max(Number(e.data.days) || 2, 1), 14)); }
+    try {
+      out = e.data.slouFitune === "sales" ? await sales(e.data.from, e.data.to)
+        : await collect(Math.min(Math.max(Number(e.data.days) || 2, 1), 14));
+    }
     catch (err) { out = { error: String(err?.message || err).slice(0, 200) }; }
     window.postMessage({ slouFitune: "result", id: e.data.id, ...out }, location.origin);
   });

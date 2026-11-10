@@ -79,7 +79,7 @@ input { font: inherit; padding: 12px 14px; border-radius: 12px; border: 1px soli
 
 /* ---------- login ---------- */
 .login { align-items: center; text-align: center; gap: 12px; }
-.lead { font-size: 1.375rem; margin: 4px 0 0; color: var(--ink); }
+.lead { font-size: 1.25rem; margin: 4px 0 0; color: var(--ink); }
 .google { min-height: 44px; display: flex; justify-content: center; }
 .dev { display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--line); padding-top: 14px; width: 100%; }
 
@@ -94,7 +94,7 @@ input { font: inherit; padding: 12px 14px; border-radius: 12px; border: 1px soli
 .member .pass { max-width: 460px; }
 .who { display: flex; align-items: center; gap: 14px; align-self: stretch; max-width: 460px; margin: 0 auto; width: 100%; }
 .avatar { width: 56px; height: 56px; border-radius: 50%; background: var(--cup); color: #fff; display: grid; place-items: center; font-size: 1.5rem; object-fit: cover; flex: none; }
-.ok { color: var(--cup-dark); font-weight: 700; font-size: 1.375rem; margin: 0; }
+.ok { color: var(--cup-dark); font-weight: 700; font-size: 1.25rem; margin: 0; }
 .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; max-width: 460px; }
 .actions button { font-size: 1.875rem; padding: 20px; }
 .reward-btn { background: var(--cup); color: #fff; font-weight: 700; font-size: 1.125rem; padding: 18px; width: 100%; max-width: 460px; }
@@ -397,7 +397,7 @@ tr.voided td:last-child { text-decoration: none; }
 .owed.due { background: #f6e3d6; border-color: #e8c7b0; color: var(--cup-dark); }
 .owed strong { font-size: 1.125rem; }
 .source { text-align: left; cursor: pointer; gap: 6px; font: inherit; color: inherit; }
-.source strong { font-size: 1.375rem; }
+.source strong { font-size: 1.5rem; } /* on the type scale (ui-audit FONT_SIZES) */
 .source:not(.is-set) strong { color: var(--muted); font-size: 1rem; font-weight: 600; }
 .source:hover { border-color: var(--ink); }
 .checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -440,7 +440,7 @@ tr.voided td:last-child { text-decoration: none; }
 }
 
 /* ================= shared bits ================= */
-.icon-btn { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; font-size: 1.375rem; background: var(--pass-mid); }
+.icon-btn { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; font-size: 1.5rem; background: var(--pass-mid); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .chip.warn { background: #f6e3d6; border-color: #e8c7b0; color: var(--cup-dark); }
 button.full { width: 100%; }
@@ -562,7 +562,7 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 /* Seguimiento (WhatsApp) */
 .tabs { margin-bottom: 14px; }
 .msg-text { width: 100%; font: inherit; font-size: 1rem; line-height: 1.4; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); resize: vertical; }
-.pay-actions .wa-btn, .pay-actions .wa-btn:hover { background: #1f8f4e; border-color: #1f8f4e; color: #fff; }
+.pay-actions .wa-btn, .pay-actions .wa-btn:hover { background: #18763f; border-color: #18763f; color: #fff; }
 .phone-input { width: 130px; font-size: 1rem; min-height: 40px; }
 .steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 .import-summary { border-top: 1px solid var(--line); padding-top: 10px; }
@@ -612,7 +612,7 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .insight-people .who { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .insight-people .chip { margin-left: 6px; font-size: 0.6875rem; padding: 2px 8px; }
 .insight-actions { display: flex; align-items: center; gap: 8px; flex: none; }
-.insight .wa-btn, .insight .wa-btn:hover { background: #1f8f4e; border-color: #1f8f4e; color: #fff; }
+.insight .wa-btn, .insight .wa-btn:hover { background: #18763f; border-color: #18763f; color: #fff; }
 .insight > .button { align-self: flex-start; }
 .insight, .insight-people .who { text-align: left; align-items: flex-start; }
 .insight header { align-items: flex-start; }
@@ -621,7 +621,7 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 /* Inicio: accesos rápidos arriba, clientas en barra lateral */
 .quick-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .quick-tile { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); font-weight: 700; text-decoration: none; min-height: 56px; }
-.quick-tile span { font-size: 1.375rem; line-height: 1; }
+.quick-tile span { font-size: 1.5rem; line-height: 1; }
 .quick-tile.main { background: var(--ink); border-color: var(--ink); color: var(--pass-mid); }
 .quick-tile:hover { border-color: var(--cup); }
 .home-grid { display: grid; gap: 18px; align-items: start; }

@@ -39,18 +39,67 @@ function loaded(tabId) {
   }).then(() => sleep(6000)); // Fitune's app boots after the page loads
 }
 
-// An open admin tab, or a pinned one in the background.
+// The extension's own pinned admin tab, else any open one, else a new pinned one.
 async function adminTab() {
-  const [tab] = await chrome.tabs.query({ url: "https://admin.fitune.io/*" });
-  if (tab) return tab;
+  const [own] = await chrome.tabs.query({ url: "https://admin.fitune.io/*", pinned: true });
+  const [tab] = own ? [own] : await chrome.tabs.query({ url: "https://admin.fitune.io/*" });
+  return tab ?? ownTab();
+}
+async function ownTab() {
+  const [own] = await chrome.tabs.query({ url: "https://admin.fitune.io/*", pinned: true });
+  if (own) return own;
   const t = await chrome.tabs.create({ url: ADMIN_URL, active: false, pinned: true });
   await loaded(t.id);
   return t;
 }
 
-async function ask(tabId, days) {
-  try { return await chrome.tabs.sendMessage(tabId, { type: "collect", days }); }
+async function ask(tabId, msg) {
+  try { return await chrome.tabs.sendMessage(tabId, msg); }
   catch { return { error: "not_ready" }; }
+}
+
+// Ask the admin page; on any failure, reload (or open) the extension's own tab and
+// ask once more. A tab left open across a Fitune deploy keeps its old code, whose
+// API calls answer 404 (10-nov) until the page is loaded again; the user's own
+// tabs are never reloaded.
+async function askFitune(msg) {
+  let tab = await adminTab();
+  let res = await ask(tab.id, msg);
+  if (res?.error) {
+    tab = tab.pinned ? tab : await ownTab();
+    await chrome.tabs.reload(tab.id);
+    await loaded(tab.id);
+    res = await ask(tab.id, msg);
+  }
+  return res;
+}
+
+// Fitune's own sales (web and front desk), from the 1st of last month to today,
+// at most once an hour: Slou rebuilds those months' Fitune income from them.
+const SALES_EVERY_MS = 60 * 60_000;
+async function syncSales(token, base, force) {
+  const { lastSales = 0 } = await chrome.storage.local.get("lastSales");
+  if (!force && Date.now() - lastSales < SALES_EVERY_MS) return null;
+  await chrome.storage.local.set({ lastSales: Date.now() });
+  const today = localParts(new Date()).date;
+  const from = new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 2, 1)).toISOString().slice(0, 10);
+  const post = (body) => fetch(`${base || DEFAULT_BASE}/api/fitune/sales`, {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(body),
+  }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+  const res = await askFitune({ type: "sales", from, to: today });
+  if (!res || res.error) {
+    const error = res?.error === "not_ready" ? "Fitune no está listo" : `Fitune: ${res?.error ?? "sin respuesta"}`;
+    await post({ error }).catch(() => {});
+    return `Ventas: ${error}.`;
+  }
+  try {
+    const r = await post({ from, to: today, rows: res.rows });
+    if (r.status !== 200) return `Ventas: Slou ${r.body?.error ?? r.status}.`;
+    const money = (c) => (c / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
+    return `Ventas desde el ${from}: ${r.body.paid} pagadas (web ${money(r.body.webCents)}, recepción ${money(r.body.posCents)}).`;
+  } catch (e) {
+    return `Ventas: Slou no respondió (${e.message}).`;
+  }
 }
 
 async function save(status) {
@@ -85,13 +134,7 @@ async function run(manual) {
   const { days } = p;
   // Counted on every attempt, so an error outside class hours still waits an hour.
   await chrome.storage.local.set({ lastRun: Date.now() });
-  const tab = await adminTab();
-  let res = await ask(tab.id, days);
-  if (res?.error === "not_ready") {
-    await chrome.tabs.reload(tab.id);
-    await loaded(tab.id);
-    res = await ask(tab.id, days);
-  }
+  const res = await askFitune({ type: "collect", days });
   if (res?.error === "not_ready") return save({ ok: false, error: "Fitune no está listo: revisa que la sesión del estudio esté iniciada en admin.fitune.io." });
   if (!res || res.error) return save({ ok: false, error: `Fitune: ${res?.error ?? "sin respuesta"}` });
 
@@ -108,6 +151,8 @@ async function run(manual) {
   const body = await r.json().catch(() => null);
   if (!r.ok) return save({ ok: false, error: r.status === 401 ? "Slou rechazó el token." : `Slou: ${body?.error ?? r.status}` });
   if (p.full) await chrome.storage.local.set({ lastFullDate: p.date });
+  const salesNote = await syncSales(token, base, manual);
+  const notes = [res.partial ? `Fitune lento: se leyeron ${res.scanned.length} de ${res.classes} clases; el resto en la siguiente vuelta.` : null, salesNote].filter(Boolean);
   return save({ ok: true, days, classes: res.scanned.length, rows: res.rows.length, cancelled: body.cancelled, issues: body.result?.issues ?? [],
-    ...(res.partial ? { note: `Fitune lento: se leyeron ${res.scanned.length} de ${res.classes} clases; el resto en la siguiente vuelta.` } : {}) });
+    ...(notes.length ? { note: notes.join("\n") } : {}) });
 }

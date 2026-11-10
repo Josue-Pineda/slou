@@ -1251,6 +1251,39 @@ check("the estimate goes into the income statement, marked, and the trend", est_
 await admin("POST", "/admin/finance/income", { sourceId: "src-fitpass", period: est_month, amountCents: 20000 });
 const est_fp2 = (await admin("GET", `/admin/finance/income?month=${est_month}`)).body.totals.platforms.find((p) => p.sourceId === "src-fitpass");
 check("once the deposit is recorded, the estimate is gone (never counted twice)", est_fp2?.basis === "collected" && est_fp2.estimateCents === 0 && est_fp2.collectedCents === 20000, est_fp2);
+// Fitune's own sales (web and front desk), synced by the extension into the month's income.
+{
+  const fs_month = "2032-04";
+  const fs_post = (body, token) => fetch(`${BASE}/api/fitune/sales`, { method: "POST", headers: { "Content-Type": "application/json", Origin: "chrome-extension://slou", Authorization: `Bearer ${token ?? "dev-fitune-token"}` }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+  const order = (id, paidAt, channel, status, amountCents, method = "card") => ({ id: `fs-${run}-${id}`, orderNumber: id, paidAt, channel, method, status, amountCents, product: "4 Clases", customer: `Clienta ${id}` });
+  const rows = [
+    order(1, "2032-04-02 18:00:00", "website", "paid", 28000),
+    order(2, "2032-05-01 03:00:00", "website", "paid", 50000), // 21:00 on 30-apr at the studio
+    order(3, "2032-04-10 17:00:00", "pos", "paid", 95000),
+    order(4, "2032-04-11 17:00:00", "pos", "refunded", 30000),
+    order(5, "2032-04-12 17:00:00", "pos", "paid", 0, "free_forgiven"),
+  ];
+  const fs_bad = await fs_post({ from: "2032-04-01", to: "2032-04-30", rows }, "wrong");
+  const fs1 = await fs_post({ from: "2032-04-01", to: "2032-04-30", rows });
+  const fs_in = (await admin("GET", `/admin/finance/income?month=${fs_month}`)).body;
+  const fs_e = (id) => fs_in.entries.find((e) => e.id === `fitune-${id}-${fs_month}`);
+  check("Fitune sales: a bad token is refused; paid orders become the month's web and front-desk income, by the studio's date, without refunds or courtesies",
+    fs_bad.status === 401 && fs1.status === 200 && fs1.body.paid === 4 && fs_e("web")?.amountCents === 78000 && fs_e("pos")?.amountCents === 95000
+    && fs_e("web").source === "Fitune" && /2 órdenes \(automático\)/.test(fs_e("web").note) && fs_e("web").receivedOn === "2032-04-30", { fs1: fs1.body, entries: fs_in.entries });
+  const fs_sum = (await admin("GET", `/admin/finance/summary?month=${fs_month}`)).body;
+  check("Fitune sales count once in Resumen, as Ingresos does", fs_sum.income.total === fs_in.totals.income.total && fs_in.totals.income.platforms >= 173000, { sum: fs_sum.income, inc: fs_in.totals.income });
+  const fs_manual = await admin("POST", "/admin/finance/income", { sourceId: "src-fitune", period: fs_month, amountCents: 1000 });
+  check("typing Fitune income for a month that comes from Fitune is refused (it would count twice)", fs_manual.status === 409 && fs_manual.body?.error === "fitune_automatic", fs_manual);
+  // Order 3 refunded later, order 5 gone from Fitune: the front desk has nothing paid left.
+  const fs2 = await fs_post({ from: "2032-04-01", to: "2032-04-30", rows: [rows[0], rows[1], { ...rows[2], status: "refunded" }, rows[3]] });
+  const fs_in2 = (await admin("GET", `/admin/finance/income?month=${fs_month}`)).body;
+  check("a resync updates the month: a refund removes it from income, an order gone from Fitune is dropped", fs2.status === 200
+    && fs_in2.entries.find((e) => e.id === `fitune-web-${fs_month}`)?.amountCents === 78000 && !fs_in2.entries.some((e) => e.id === `fitune-pos-${fs_month}`), fs_in2.entries);
+  const fs_empty = await fs_post({ from: "2032-04-01", to: "2032-04-30", rows: [] });
+  const fs_in3 = (await admin("GET", `/admin/finance/income?month=${fs_month}`)).body;
+  check("an empty answer (expired session) does not erase what was synced", fs_empty.status === 409 && fs_empty.body?.error === "empty_report"
+    && fs_in3.entries.find((e) => e.id === `fitune-web-${fs_month}`)?.amountCents === 78000, fs_empty);
+}
 const fin_sum = (await admin("GET", `/admin/finance/summary?month=${inv_month}`)).body;
 const fin_exp = (await admin("GET", `/admin/finance/expenses?month=${inv_month}`)).body;
 check("Ingresos, Gastos, Resumen and its trend agree on the month's income and balance", fin_sum.income.total === fin_in.totals.income.total && fin_sum.income.invoices === fin_in.totals.income.invoices
