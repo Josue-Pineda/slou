@@ -58,7 +58,7 @@ a { color: inherit; }
 .cup .cup-base { fill: var(--cup-dark); }
 .cup.on { opacity: 1; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; padding: 0 4px; }
-.fields dd { margin: 4px 0 0; font-size: 1.0625rem; color: var(--text); }
+.fields dd { margin: 4px 0 0; font-size: 1rem; color: var(--text); }
 .fields dd.has-reward { color: var(--cup-dark); font-weight: 700; }
 .qr-box { align-self: center; background: #fff; border-radius: 10px; padding: 16px 16px 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 18px; }
 .qr { width: min(52vw, 190px); }
@@ -255,7 +255,8 @@ button.big { padding: 16px 20px; font-size: 1.125rem; width: 100%; }
 .chart-panel { gap: 14px; min-width: 0; }
 .chart-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .chart-scroll { overflow-x: auto; }
-.chart { width: 100%; height: auto; min-width: 320px; display: block; }
+/* Drawn at its real size (Charts.tsx): never stretched, so its text stays 11 px. */
+.chart { display: block; max-width: none; }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
 .chart .axis { fill: var(--muted); font-family: var(--mono); font-size: 0.625rem; }
 .legend { display: flex; gap: 14px; font-size: 0.8125rem; color: var(--muted); }
@@ -521,7 +522,7 @@ details.more[open] { display: flex; flex-direction: column; gap: 10px; }
 .client-tag.on { background: #e9e6f0; border-color: #d6d1e2; color: #4b4366; }
 .slot-time .client-tag { font-size: 0.75rem; }
 .reward-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
-.reward-tile { min-height: 72px; border-radius: 16px; background: var(--surface); border: 2px solid var(--line); font-weight: 700; font-size: 1.0625rem; color: var(--ink); }
+.reward-tile { min-height: 72px; border-radius: 16px; background: var(--surface); border: 2px solid var(--line); font-weight: 700; font-size: 1.125rem; color: var(--ink); }
 .reward-tile.on { border-color: var(--cup); background: #f6e3d6; color: var(--cup-dark); }
 a.chip.reward.redeem { text-decoration: none; font-size: 0.75rem; padding: 4px 10px; cursor: pointer; }
 a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
@@ -604,7 +605,7 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .insight.care { --accent: #b0566e; background: #f9eef1; }
 .insight header { display: flex; gap: 12px; align-items: flex-start; }
 .insight-icon { font-size: 1.75rem; line-height: 1; flex: none; }
-.insight h3 { margin: 0; font-size: 1.0625rem; color: var(--ink); }
+.insight h3 { margin: 0; font-size: 1.125rem; color: var(--ink); }
 .insight .small-note { margin: 2px 0 0; }
 .insight-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .insight-people li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
@@ -749,7 +750,7 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin-top: 14px; align-items: start; }
 
 .calc-grid .calc-card { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 16px; border-radius: 14px; background: var(--card-2); }
-.calc-grid .calc-card h3 { margin: 0; font-size: 1.05rem; }
+.calc-grid .calc-card h3 { margin: 0; font-size: 1rem; }
 .calc-grid .calc-card > button.primary { align-self: flex-start; }
 /* Facturas' to-do notices sit on the page background, so they take the card surface and a brand accent to stand out. */
 .invoice-notices { margin-bottom: 16px; }
@@ -854,7 +855,7 @@ table.data.narrow { min-width: 480px; }
 
 /* Admin home: shortcuts to what reception uses most, as light floating pills. */
 .shortcuts { display: flex; flex-wrap: wrap; gap: 8px; }
-.shortcut { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px 8px 11px; border-radius: 999px; background: var(--card); color: var(--ink); text-decoration: none; font-weight: 600; font-size: 0.9rem; box-shadow: 0 1px 2px rgba(40, 35, 19, 0.06), 0 4px 12px rgba(40, 35, 19, 0.06); transition: box-shadow 0.15s, transform 0.15s; }
+.shortcut { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px 8px 11px; border-radius: 999px; background: var(--card); color: var(--ink); text-decoration: none; font-weight: 600; font-size: 0.875rem; box-shadow: 0 1px 2px rgba(40, 35, 19, 0.06), 0 4px 12px rgba(40, 35, 19, 0.06); transition: box-shadow 0.15s, transform 0.15s; }
 .shortcut:hover, .shortcut:focus-visible { box-shadow: 0 2px 4px rgba(40, 35, 19, 0.08), 0 8px 20px rgba(40, 35, 19, 0.1); transform: translateY(-1px); }
 .shortcut svg { width: 17px; height: 17px; flex: none; color: var(--cup-dark); }
 @media (max-width: 520px) { .shortcuts { flex-wrap: nowrap; overflow-x: auto; padding: 4px 0 8px; scrollbar-width: none; } .shortcut { flex: none; } }
@@ -867,7 +868,7 @@ table.data.narrow { min-width: 480px; }
 .catalogs > .panel { gap: 14px; }
 .catalogs > .panel > .page-head { padding-bottom: 12px; border-bottom: 2px solid var(--ink); }
 .catalogs > .panel > .page-head h2, .catalogs > .panel > h2 { display: flex; align-items: center; gap: 10px; font-family: inherit; text-transform: none;
-  font-size: 1.1875rem; font-weight: 800; color: var(--ink); letter-spacing: -0.01em; }
+  font-size: 1.25rem; font-weight: 800; color: var(--ink); letter-spacing: -0.01em; }
 .catalogs > .panel > .page-head h2::before, .catalogs > .panel > h2::before { content: ""; width: 6px; height: 22px; border-radius: 3px; background: var(--brand-primary, #B79E81); }
 .catalogs > .panel > .list { background: var(--card-2); border-radius: 14px; padding: 4px 16px; gap: 0; }
 .catalogs > .panel > .list > .list-row:last-child { border-bottom: 0; }
@@ -901,7 +902,7 @@ table.data.narrow { min-width: 480px; }
 .line-open-label { text-decoration: underline; text-decoration-color: rgb(40 35 19 / 25%); text-underline-offset: 3px; }
 .line-open svg { width: 14px; height: 14px; opacity: 0.55; flex: none; }
 .line-open-label { display: inline-flex; align-items: center; gap: 4px; }
-.line-open-note { font-size: 0.8125rem; font-weight: 400; color: var(--muted, var(--ink)); opacity: 0.8; text-decoration: none; }
+.line-open-note { font-size: 0.8125rem; font-weight: 400; color: var(--muted, var(--ink)); text-decoration: none; } /* at 80 % it fell to 3.7:1 */
 .line-open:hover .line-open-label { text-decoration-color: var(--ink); }
 .line-open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
 .line-detail { display: flex; flex-direction: column; gap: 14px; }

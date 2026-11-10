@@ -52,6 +52,8 @@ const PAGES = ["/admin", "/admin/catalogos", "/admin/ventas", "/admin/clientas",
 
 // The radius scale of the work area (--r-xl, --r-lg, --r-md in theme.css).
 const RADII = [28, 20, 14];
+// Type scale in px (theme.css). A size outside it is drawn by a stray rule.
+const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 30, 32];
 
 async function uiAudit({ widths = [390, 820, 1440], wait = 1500, paths, dialogs = true, textScale = 1 } = {}) {
   const menu = paths ?? [...new Set([...PAGES, ...[...document.querySelectorAll('a[href^="/admin"], a[href^="/staff"]')].map((a) => a.getAttribute("href").split("?")[0])])];
@@ -324,6 +326,80 @@ function auditDocument(win, root = null) {
     range.selectNodeContents(el);
     const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
     if (tops.size > 1) add("split", el, `la cifra ocupa ${tops.size} líneas`);
+  }
+
+  // contrast: text against what is really painted behind it (WCAG AA: 4.5:1, or
+  // 3:1 for large text). A light kpi.feature card lost its white text when a later
+  // rule repainted it light; nothing compared the two colours.
+  const rgba = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p[3] ?? 1]; };
+  const over = (top, under) => { const a = top[3]; return [0, 1, 2].map((i) => top[i] * a + under[i] * (1 - a)).concat(1); };
+  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  // What is behind an element: its own and its ancestors' fills, blended down to the page.
+  // null when an image or gradient is behind it (the ratio cannot be read from CSS).
+  const backdrop = (el) => {
+    const layers = [];
+    for (let p = el; p; p = p.parentElement) {
+      const ps = win.getComputedStyle(p);
+      if (ps.backgroundImage !== "none" && !p.matches("html, body")) return null;
+      const bg = rgba(ps.backgroundColor);
+      if (bg && bg[3] > 0) { layers.push(bg); if (bg[3] >= 1) break; }
+    }
+    let c = [255, 255, 255, 1];
+    for (const l of layers.reverse()) c = over(l, c);
+    return c;
+  };
+  // Opacity counts only when it is meant to stay: an entrance animation (frozen at 0
+  // in a hidden browser pane) would make every card read as invisible.
+  const faded = (el) => { let o = 1; for (let p = el; p; p = p.parentElement) if (!p.getAnimations?.().length) o *= Number(win.getComputedStyle(p).opacity); return o; };
+  const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+  const textNodes = [...(root ? root.querySelectorAll("*") : doc.querySelectorAll("main *, header *, nav *, .modal *"))]
+    .filter((el) => ownText(el) && visible(el) && !el.closest("[disabled], [aria-disabled=true], .voided, option"));
+  for (const el of textNodes) {
+    const s = win.getComputedStyle(el);
+    const svg = el instanceof win.SVGElement;
+    const ink = rgba(svg ? s.fill : s.color);
+    const bg = backdrop(svg ? el.closest("svg") : el);
+    if (!ink || !bg) continue;
+    const shown = over([ink[0], ink[1], ink[2], ink[3] * faded(el)], bg);
+    const size = parseFloat(s.fontSize) * (svg ? (el.getScreenCTM?.()?.a ?? 1) : 1);
+    const large = size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700);
+    const need = large ? 3 : 4.5;
+    const r = ratio(shown, bg);
+    if (r < need) add("contrast", el, `${r.toFixed(2)}:1 (mínimo ${need}:1) · texto ${s.color} sobre rgb(${bg.slice(0, 3).map(Math.round).join(", ")})`);
+  }
+
+  // Chart text: drawn at the page's size, inside the chart, never on top of other text.
+  for (const svgEl of (root ?? doc).querySelectorAll("svg.chart")) {
+    if (!shown(svgEl)) continue;
+    const box = svgEl.getBoundingClientRect();
+    const texts = [...svgEl.querySelectorAll("text")].filter((t) => t.textContent.trim());
+    // scaled: a chart stretched to its panel blew 11 px labels up to ~24 px
+    const scale = svgEl.getScreenCTM()?.a ?? 1;
+    if (Math.abs(scale - 1) > 0.05) add("chart-scale", svgEl, `el texto se dibuja a ${Math.round(scale * 100)} % de su tamaño (${(11 * scale).toFixed(1)}px en vez de 11px)`);
+    const rects = texts.map((t) => ({ t, r: t.getBoundingClientRect() }));
+    for (const { t, r } of rects) {
+      // cut: "$80k" lost its "$" past the left edge
+      if (r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1) add("chart-cut", t, `se sale ${Math.round(Math.max(box.left - r.left, r.right - box.right, box.top - r.top, r.bottom - box.bottom))}px del gráfico`);
+    }
+    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i].r, b = rects[j].r;
+      const w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (w > 1 && h > 1) add("chart-overlap", rects[j].t, `encima de «${rects[i].t.textContent.trim()}»`);
+    }
+  }
+
+  // font: text sizes come from the type scale; an odd size means a rule (or a
+  // scaled SVG) is drawing text off the scale.
+  for (const el of textNodes) {
+    if (el instanceof win.SVGElement) continue;
+    const px = Math.round(parseFloat(win.getComputedStyle(el).fontSize) * 10) / 10;
+    // A census, for setting the scale: window.__fontCensus[px] = [count, example].
+    const census = (window.__fontCensus ??= {});
+    census[px] = [(census[px]?.[0] ?? 0) + 1, census[px]?.[1] ?? `${label(el)} «${text(el).slice(0, 30)}»`];
+    if (!FONT_SIZES.length) continue;
+    // Exempt: the public site and pass (their own type), and figures fitted to their card (cqi).
+    if (!FONT_SIZES.includes(px) && !el.closest(".site, .pass, .card-pass, .brand, .logo") && !el.matches(".kpi strong")) add("font", el, `${px}px fuera de la escala (${FONT_SIZES.join(", ")})`);
   }
   return found;
 }

@@ -1,7 +1,36 @@
 // Small hand-drawn SVG charts: four charts do not justify a charting library,
 // and these stay inside the app's palette and type.
 
+import { useLayoutEffect, useRef, useState } from "react";
+
 export interface Series { key: string; label: string; color: string }
+
+// Axis text is 11 px (.chart .axis). The SVG is drawn at its real width, one unit
+// per pixel: stretched to its panel, 11 px labels were drawn at ~24 px and the
+// margins, sized for 11 px, cut them off.
+const AXIS_PX = 11;
+let ctx: CanvasRenderingContext2D | null = null;
+const textWidth = (s: string, weight = 400) => {
+  ctx ??= document.createElement("canvas").getContext("2d");
+  if (!ctx) return s.length * AXIS_PX * 0.62;
+  ctx.font = `${weight} ${AXIS_PX}px ${getComputedStyle(document.body).getPropertyValue("--sans") || "sans-serif"}`;
+  return ctx.measureText(s).width;
+};
+
+// The width a chart has to draw in, followed as the panel resizes.
+function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setWidth(Math.floor(el.clientWidth));
+    const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
 
 export function BarChart(props: {
   data: { label: string; values: Record<string, number> }[];
@@ -13,22 +42,30 @@ export function BarChart(props: {
   // Optional text over each bar (e.g. a rate), so the stack is read without hovering.
   barLabel?: (i: number) => string;
 }) {
-  const { data, series, height = 180, labelEvery = 1, ariaLabel, format = String, barLabel } = props;
+  const { data, series, height = 180, labelEvery: every = 1, ariaLabel, format = String, barLabel } = props;
+  const [ref, box] = useWidth();
   const totals = data.map((d) => series.reduce((n, s) => n + (d.values[s.key] ?? 0), 0));
   const max = Math.max(1, ...totals);
   const mag = 10 ** Math.max(0, Math.floor(Math.log10(max)) - 1);
   const niceMax = max <= 5 ? max : Math.ceil(max / (5 * mag)) * 5 * mag;
-  const W = Math.max(320, data.length * 22);
-  const top = barLabel ? 24 : 14, bottom = 26, left = Math.max(30, format(niceMax).length * 6.5 + 8);
+  const ticks = [...new Set([0, niceMax / 2, niceMax].map((v) => Math.round(v)))]; // max 1 would repeat a tick
+  // Fills its panel; past ~22 px a bar, it scrolls sideways instead of squeezing.
+  const W = Math.max(box || 320, data.length * 22, 240);
+  const top = barLabel ? 24 : 14, bottom = 26;
+  const left = Math.ceil(Math.max(...ticks.map((t) => textWidth(format(t))))) + 10;
   const plotH = height - top - bottom;
   const step = (W - left) / data.length;
   const barW = Math.max(4, Math.min(28, step * 0.62));
   const y = (v: number) => top + plotH - (v / niceMax) * plotH;
-  const ticks = [...new Set([0, niceMax / 2, niceMax].map((v) => Math.round(v)))]; // max 1 would repeat a tick
+  // Month labels never touch: skip every other one (or more) when they do not fit.
+  const widest = Math.max(0, ...data.map((d) => textWidth(d.label)));
+  const labelEvery = Math.max(every, Math.ceil((widest + 6) / step));
+  // A label over a bar only when it fits its slot; the bar's tooltip still has it.
+  const fits = (s: string) => textWidth(s, 600) <= step - 2;
 
   return (
-    <div className="chart-scroll">
-      <svg viewBox={`0 0 ${W} ${height}`} role="img" aria-label={ariaLabel} className="chart" preserveAspectRatio="xMinYMid meet">
+    <div className="chart-scroll" ref={ref}>
+      <svg width={W} height={height} viewBox={`0 0 ${W} ${height}`} role="img" aria-label={ariaLabel} className="chart">
         {ticks.map((t) => (
           <g key={t}>
             <line x1={left} x2={W} y1={y(t)} y2={y(t)} className="grid" />
@@ -47,8 +84,8 @@ export function BarChart(props: {
                 acc += v;
                 return <rect key={s.key} x={x} y={y1} width={barW} height={Math.max(0, y0 - y1)} rx={2} fill={s.color}><title>{`${d.label}: ${format(v)} ${s.label.toLowerCase()}`}</title></rect>;
               })}
-              {barLabel && totals[i] ? <text x={x + barW / 2} y={y(totals[i]) - 6} className="axis bar-label" textAnchor="middle">{barLabel(i)}</text> : null}
-              {i % labelEvery === 0 ? <text x={x + barW / 2} y={height - 8} className="axis" textAnchor="middle">{d.label}</text> : null}
+              {barLabel && totals[i] && fits(barLabel(i)) ? <text x={x + barW / 2} y={y(totals[i]) - 6} className="axis bar-label" textAnchor="middle">{barLabel(i)}</text> : null}
+              {i % labelEvery === 0 ? <text x={Math.min(Math.max(x + barW / 2, left + widest / 2), W - widest / 2)} y={height - 8} className="axis" textAnchor="middle">{d.label}</text> : null}
             </g>
           );
         })}

@@ -104,11 +104,13 @@ let signedIn: User | null = null;
 export const setSignedIn = (u: User | null) => { signedIn = u; };
 const initials = (u: User) => ((u.firstName?.[0] ?? u.email[0] ?? "") + (u.lastName?.[0] ?? "")).toUpperCase();
 
+// Initials sit on the type scale (11–20 px), about 38 % of the circle.
+const avatarFont = (size: number) => [11, 12, 13, 14, 15, 16, 18, 20].reduce((a, b) => (Math.abs(b - size * 0.38) < Math.abs(a - size * 0.38) ? b : a));
 function Avatar({ u, size = 36 }: { u: User; size?: number }) {
   const [broken, setBroken] = useState(false);
   return u.photoUrl && !broken
     ? <img className="avatar-img" src={u.photoUrl} alt="" width={size} height={size} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
-    : <span className="avatar-initials" style={{ width: size, height: size, fontSize: size * 0.38 }}>{initials(u)}</span>;
+    : <span className="avatar-initials" style={{ width: size, height: size, fontSize: avatarFont(size) }}>{initials(u)}</span>;
 }
 
 // The circle at the top right: account, team (admin) and sign out.

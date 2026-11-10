@@ -67,7 +67,7 @@ button:has(> .btn-icon), a:has(> .btn-icon) { display: inline-flex; align-items:
   border-radius: 14px; background: var(--card-2); transition: box-shadow 0.15s, transform 0.15s; }
 .nav-editor li:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .nav-editor li.dragging { background: var(--card); box-shadow: 0 10px 24px rgb(40 35 19 / 22%); transform: scale(1.02); position: relative; z-index: 1; }
-.nav-pos { font-size: 0.75rem; font-weight: 700; color: var(--ink); opacity: 0.6; text-align: center; font-variant-numeric: tabular-nums; }
+.nav-pos { font-size: 0.75rem; font-weight: 700; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
 .nav-editor .nav-icon { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 14px; background: var(--card); color: var(--ink); }
 .nav-editor .nav-icon svg { width: 18px; height: 18px; }
 .nav-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: var(--ink); }
@@ -184,7 +184,7 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 /* point of sale: the ticket follows below the top bar */
 .work .ticket { top: 96px; max-height: calc(100dvh - 116px); }
 .work .ticket-block { padding: 18px 20px; border-bottom-color: var(--hair); }
-.work .total-row strong { font-size: 2.125rem; font-weight: 600; letter-spacing: 0; }
+.work .total-row strong { font-size: 2rem; font-weight: 600; letter-spacing: 0; }
 .work .reward-box, .work .done-stamps, .work .warn { background: #f7e7d3; border-color: transparent; color: #6b4320; }
 .work .stepper button { display: grid; place-items: center; border-radius: 999px; }
 .work .stepper svg { width: 16px; height: 16px; }
@@ -302,7 +302,7 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
   .topbar-logo { display: block; }
   .topbar-logo .logo.small { height: 20px; }
   .page-tabs { order: 3; flex: 1 0 100%; }
-  .page-tabs a { min-height: 38px; padding: 0 14px; font-size: 0.84375rem; }
+  .page-tabs a { min-height: 38px; padding: 0 14px; font-size: 0.8125rem; }
   .page-tabs-spacer { display: none; }
   .bottom-nav { display: flex; position: fixed; z-index: 30; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     padding: 6px; gap: 2px; border-radius: 999px; background: var(--ink); box-shadow: 0 12px 32px rgb(40 35 19 / 28%); }
@@ -535,7 +535,7 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
 .profile-hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .pack-tile { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: var(--r-lg); background: var(--ink); color: var(--card); }
 .pack-tile .tag { color: var(--brand-primary); }
-.pack-tile strong { font-size: 1.1875rem; line-height: 1.25; overflow-wrap: anywhere; }
+.pack-tile strong { font-size: 1.25rem; line-height: 1.25; overflow-wrap: anywhere; }
 .pack-tile > span:not(.tag):not(.pack-meter) { color: rgb(255 253 249 / 82%); font-size: 0.875rem; }
 .pack-tile.none { background: var(--card-2); color: var(--muted); }
 .pack-tile.none .tag { color: var(--muted); }
@@ -639,7 +639,7 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
 .work .week-scroll.day-view .week-class-top { grid-row: span 2; }
 .work .week-scroll.day-view .week-class-name { font-size: 1rem; }
 .work .week-scroll.day-view .week-beds { max-width: 220px; }
-.booking-date { margin: 16px 0 12px; font-size: 1.0625rem; text-transform: capitalize; }
+.booking-date { margin: 16px 0 12px; font-size: 1.125rem; text-transform: capitalize; }
 .book .credits-line { background: var(--practice); padding: 16px 18px; border-radius: 14px; color: var(--ink); }
 .book .day-strip { gap: 8px; padding-bottom: 12px; }
 .book .day { min-width: 48px; min-height: 64px; border-radius: 14px; }
@@ -670,7 +670,8 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
 /* Sections follow the page flow; repeated items and editing tools keep their surfaces. */
 .work .panel .panel { background: transparent; border-radius: 0; padding: 12px 0; }
 /* a figure inside a card is a well, not a second white card */
-.work .panel .kpi { background: var(--card-2); }
+/* (a featured or warning figure keeps its own fill: its text colours assume it) */
+.work .panel .kpi:not(.feature, .warn) { background: var(--card-2); }
 .work .panel > .page-head { flex-wrap: wrap; align-items: center; }
 .work .list-row { gap: 12px; align-items: center; }
 .work .list-row > span { min-width: 0; overflow-wrap: anywhere; }
@@ -792,3 +793,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
    A margin added on top of the gap (filters, grids, section actions) left holes
    that looked like missing content; ui-audit's "spacing" rule checks this. */
 .work > :not(.topbar, .sidebar, .bottom-nav) { margin-block: 0 !important; }
+
+/* Type scale: 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 30, 32 px (scripts/ui-audit.js
+   checks it). An h3 without its own size took the browser's 1.17em (18.7 px). */
+:where(.work, .modal) h3 { font-size: 1.125rem; }
