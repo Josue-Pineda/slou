@@ -64,6 +64,7 @@ fun BuyPackagesScreen(model: AppViewModel, onClose: () -> Unit) {
     var away by rememberSaveable { mutableStateOf(false) }
 
     suspend fun load() {
+        message = null
         try { forSale = Api.get<ForSale>("/me/packages/for-sale") } catch (e: ApiError) { message = e.message }
     }
 
@@ -83,7 +84,10 @@ fun BuyPackagesScreen(model: AppViewModel, onClose: () -> Unit) {
 
     fun open(url: String) {
         away = true
-        if (!openTab(context, url)) away = false
+        if (!openTab(context, url)) {
+            away = false
+            message = "No se pudo abrir la página de compra."
+        }
     }
 
     LaunchedEffect(Unit) { load() }
@@ -98,7 +102,8 @@ fun BuyPackagesScreen(model: AppViewModel, onClose: () -> Unit) {
         message?.let { Panel { Text(it, color = Slou.bodyText) } }
         val s = forSale
         when {
-            s == null -> if (message == null) SkeletonList(rows = 3)
+            s == null -> if (message == null) SkeletonList(rows = 3) else
+                PrimaryButton("Reintentar", onClick = { scope.launch { load() } })
             s.enabled -> {
                 if (s.packages.isEmpty()) Panel {
                     Text("Por ahora no hay paquetes a la venta en línea. Cómpralo en recepción.", color = Slou.bodyText)
@@ -138,9 +143,10 @@ fun BuyPackagesScreen(model: AppViewModel, onClose: () -> Unit) {
                 )
             }
             s.url != null -> Panel {
-                Text("La compra en línea abre pronto. Mientras tanto, compra tu paquete en la página del estudio.", color = Slou.bodyText)
-                PrimaryButton("Ver paquetes", onClick = { open(s.url) })
+                Text("Compra tus clases en la página del estudio.", color = Slou.bodyText)
+                PrimaryButton("Ir a comprar clases", onClick = { open(s.url) })
             }
+            else -> Panel { Text("Compra tu clase o paquete en recepción.", color = Slou.bodyText) }
         }
     }
 }

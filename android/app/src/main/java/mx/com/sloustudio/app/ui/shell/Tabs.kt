@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import mx.com.sloustudio.app.ui.components.SectionTitle
 import mx.com.sloustudio.app.ui.components.Tag
 import mx.com.sloustudio.app.ui.components.riseIn
 import mx.com.sloustudio.app.ui.home.HomeScreen
+import mx.com.sloustudio.app.ui.home.VisitRankingScreen
 import mx.com.sloustudio.app.ui.theme.Slou
 import mx.com.sloustudio.app.ui.staff.SummaryScreen
 import mx.com.sloustudio.app.ui.staff.SaleScreen
@@ -98,10 +100,16 @@ fun SignedIn(model: AppViewModel) {
     // model.tab is the source of truth, so Inicio's shortcuts and a tapped
     // notification can switch tabs, as on iOS.
     val tab = model.tab?.takeIf { t -> tabs.any { it.id == t } } ?: tabs.first().id
+    var ranking by rememberSaveable { mutableStateOf(false) }
     var buying by rememberSaveable { mutableStateOf(false) }
     var clients by rememberSaveable { mutableStateOf(false) }
+    val tabState = rememberSaveableStateHolder()
     if (buying) {
         BuyPackagesScreen(model, onClose = { buying = false })
+        return
+    }
+    if (ranking) {
+        VisitRankingScreen(onClose = { ranking = false })
         return
     }
     val buy = { buying = true }
@@ -128,10 +136,10 @@ fun SignedIn(model: AppViewModel) {
         // so a keyboard over Comunidad does not leave a gap.
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             if (clients) ClientsScreen(model, onClose = { clients = false }) else when (tab) {
-                "inicio" -> HomeScreen(model, onBuy = buy)
-                "reservar" -> BookScreen(model, onBuy = buy)
+                "inicio" -> HomeScreen(model, onBuy = buy, onRanking = { ranking = true })
+                "reservar" -> tabState.SaveableStateProvider("reservar") { BookScreen(model, onBuy = buy) }
                 "comunidad" -> CommunityScreen(model)
-                "cuenta" -> AccountScreen(model, onBuy = buy, extraSettings = { BiometricToggle() })
+                "cuenta" -> AccountScreen(model, onBuy = buy, extraSettings = { BiometricToggle(model.me?.user?.id) })
                 "resumen" -> SummaryScreen(model, onClients = { clients = true })
                 "venta" -> SaleScreen(model.sale)
                 "clientas" -> ClientsScreen(model)
@@ -157,6 +165,6 @@ private fun StaffPlaceholder(title: String, model: AppViewModel) {
         Text("Hola, ${model.me?.user?.firstName ?: model.me?.user?.name ?: ""}", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
         Text("Esta sección llega en la fase 3 de la app Android.", style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText)
     }
-    Panel(Modifier.riseIn(1)) { BiometricToggle() }
+    Panel(Modifier.riseIn(1)) { BiometricToggle(model.me?.user?.id) }
     PrimaryButton("Salir", tint = Slou.brand, onClick = model::signOut, modifier = Modifier.riseIn(2))
 }

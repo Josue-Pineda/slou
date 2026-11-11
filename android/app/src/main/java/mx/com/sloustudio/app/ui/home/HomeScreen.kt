@@ -72,6 +72,7 @@ import mx.com.sloustudio.app.ui.components.Logo
 import mx.com.sloustudio.app.ui.components.ErrorText
 import mx.com.sloustudio.app.ui.components.PrimaryButton
 import mx.com.sloustudio.app.ui.components.Panel
+import mx.com.sloustudio.app.ui.components.ProfileAvatar
 import mx.com.sloustudio.app.ui.components.PilatesIcons
 import mx.com.sloustudio.app.ui.components.Tag
 import mx.com.sloustudio.app.ui.components.pressable
@@ -86,7 +87,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(model: AppViewModel, onBuy: () -> Unit) {
+fun HomeScreen(model: AppViewModel, onBuy: () -> Unit, onRanking: () -> Unit) {
     var latest by remember { mutableStateOf<Post?>(null) }
     var stats by remember { mutableStateOf<MyStats?>(null) }
     var refreshing by remember { mutableStateOf(false) }
@@ -140,15 +141,20 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit) {
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = Slou.ink,
                     )
                 }
-                Logo(height = 20.dp)
+                model.me?.let { profile ->
+                    Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable(role = Role.Button, onClickLabel = "Mi cuenta") { model.tab = "cuenta" }) {
+                        ProfileAvatar(profile.user, profile.customPhoto, Modifier.size(48.dp))
+                    }
+                } ?: Logo(height = 20.dp)
             }
 
             PackagePanel(model, onBuy, Modifier.riseIn(0))
             NextClassCard(model, Modifier.riseIn(1))
             stats?.let { StreakCard(it, Modifier.riseIn(2)) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuickAction("Reservar", PilatesIcons.Booking, Modifier.weight(1f)) { model.tab = "reservar"; model.showMine = false }
-                QuickAction("Comprar", Lucide.ShoppingBag, Modifier.weight(1f), onBuy)
+                QuickAction("Reservar", PilatesIcons.Booking, Modifier.weight(1f), Slou.ink, Slou.surface) { model.tab = "reservar"; model.showMine = false }
+                QuickAction("Comprar", Lucide.ShoppingBag, Modifier.weight(1f), Slou.practice, Slou.ink, onBuy)
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Image(painterResource(R.drawable.studio), "El estudio SLOU y sus equipos de Reformer",
@@ -164,6 +170,7 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit) {
                 }
             }
 
+            VisitRankingCard(onRanking)
             stats?.let { StatsGrid(it, Modifier.riseIn(4)) }
 
             latest?.let { p -> LatestPost(p, Modifier.riseIn(5)) { model.tab = "comunidad" } }
@@ -209,21 +216,21 @@ private fun CardLink(text: String, modifier: Modifier = Modifier, onClick: () ->
 }
 
 @Composable
-private fun QuickAction(title: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun QuickAction(title: String, icon: ImageVector, modifier: Modifier, background: Color, foreground: Color, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
-            .heightIn(min = 68.dp)
+            .heightIn(min = 82.dp)
             .pressable(interaction)
             .clip(Slou.tileShape)
-            .background(Slou.surface)
+            .background(background)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
-        Icon(icon, contentDescription = null, tint = Slou.ink, modifier = Modifier.size(22.dp))
-        Text(title, style = MaterialTheme.typography.labelMedium, color = Slou.ink, maxLines = 1)
+        Icon(icon, contentDescription = null, tint = foreground, modifier = Modifier.size(22.dp))
+        Text(title, style = MaterialTheme.typography.titleSmall, color = foreground, maxLines = 1)
     }
 }
 
@@ -364,9 +371,7 @@ private fun StatsGrid(stats: MyStats, modifier: Modifier = Modifier) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatTile("${stats.days}", if (stats.days == 1) "día que has venido" else "días que has venido", Lucide.Sun, Modifier.weight(1f))
-            val next = stats.nextMilestone
-            if (next != null) StatTile("${next - stats.total}", "para llegar a $next clases", Lucide.Trophy, Modifier.weight(1f))
-            else StatTile("${stats.bestStreakWeeks}", "semanas de tu mejor racha", Lucide.Trophy, Modifier.weight(1f))
+            StatTile("${stats.bestStreakWeeks}", "semanas de tu mejor racha", Lucide.Trophy, Modifier.weight(1f))
         }
         if (stats.total > 0) {
             Panel {

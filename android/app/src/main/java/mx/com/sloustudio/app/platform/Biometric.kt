@@ -49,6 +49,7 @@ object Biometric {
     private const val DEVICE_ID = "device_id"
     private const val TOKEN = "token"
     private const val IV = "iv"
+    private const val OWNER = "owner"
 
     private lateinit var appContext: Context
     private val prefs by lazy { appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
@@ -64,6 +65,11 @@ object Biometric {
     /** Whether a token is saved, without asking for the finger or the face. */
     val saved: Boolean get() = prefs.contains(TOKEN)
 
+    /** A shared phone must never offer the previous account's token. */
+    fun retainFor(userId: String) {
+        if (saved && prefs.getString(OWNER, null) != userId) remove()
+    }
+
     /** One id per install, sent with the token so the server keeps one per device. */
     val deviceId: String
         get() = prefs.getString(DEVICE_ID, null) ?: UUID.randomUUID().toString().also { prefs.edit().putString(DEVICE_ID, it).apply() }
@@ -75,7 +81,7 @@ object Biometric {
      * finger or face seals it here. False if she cancels the prompt (the
      * server's token is dropped again).
      */
-    suspend fun enroll(activity: FragmentActivity): Boolean {
+    suspend fun enroll(activity: FragmentActivity, userId: String): Boolean {
         val issued = Api.postFor<Issued, Map<String, String>>("/auth/device/register", mapOf("deviceId" to deviceId, "name" to Build.MODEL))
         val cipher = try {
             Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key(fresh = true)) }
@@ -89,10 +95,16 @@ object Biometric {
             runCatching { forgetOnServer() }
             return false
         }
-        val sealed = ok.doFinal(issued.token.toByteArray())
+        val sealed = try {
+            ok.doFinal(issued.token.toByteArray())
+        } catch (e: Exception) {
+            runCatching { forgetOnServer() }
+            throw ApiError(0, "biometric_unavailable")
+        }
         prefs.edit()
             .putString(TOKEN, Base64.encodeToString(sealed, Base64.NO_WRAP))
             .putString(IV, Base64.encodeToString(ok.iv, Base64.NO_WRAP))
+            .putString(OWNER, userId)
             .apply()
         return true
     }
@@ -142,7 +154,7 @@ object Biometric {
 
     /** Drops the token and its key from this phone. */
     fun remove() {
-        prefs.edit().remove(TOKEN).remove(IV).apply()
+        prefs.edit().remove(TOKEN).remove(IV).remove(OWNER).apply()
         runCatching { keyStore().deleteEntry(KEY_ALIAS) }
     }
 
@@ -206,11 +218,12 @@ fun Context.fragmentActivity(): FragmentActivity? {
 
 /** Cuenta (and the staff menu): switch fingerprint or face sign-in on or off for this phone. */
 @Composable
-fun BiometricToggle() {
+fun BiometricToggle(userId: String?) {
+    if (userId == null) return
     if (!Biometric.available) return
     val activity = LocalContext.current.fragmentActivity() ?: return
     val scope = rememberCoroutineScope()
-    var on by remember { mutableStateOf(Biometric.saved) }
+    var on by remember(userId) { mutableStateOf(Biometric.saved) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     Column {
@@ -219,7 +232,7 @@ fun BiometricToggle() {
             scope.launch {
                 busy = true
                 try {
-                    if (want) Biometric.enroll(activity) else runCatching { Biometric.forget() }
+                    if (want) Biometric.enroll(activity, userId) else runCatching { Biometric.forget() }
                     error = null
                 } catch (_: ApiError) {
                     error = "No se pudo activar la huella o el rostro."

@@ -37,6 +37,8 @@ class AppViewModel : ViewModel() {
     data class DebugHooks(val clearSession: Boolean = false, val devLogin: String? = null, val codeLogin: String? = null, val tab: String? = null)
 
     private var hooks: DebugHooks? = null
+    private var offerAfterLogin = false
+    private var signingOut = false
 
     fun start(debug: DebugHooks? = null) {
         if (debug != null) hooks = debug
@@ -54,14 +56,18 @@ class AppViewModel : ViewModel() {
                     val sent = Api.postFor<CodeSent, Map<String, String>>("/auth/code/send", mapOf("channel" to "email", "to" to email))
                     sent.devCode?.let { code ->
                         Api.postFor<SignInResult, Map<String, String>>("/auth/code/verify", mapOf("channel" to "email", "to" to email, "code" to code))
-                        offerBiometric = Biometric.available && !Biometric.saved
+                        offerAfterLogin = true
                     }
                 }
             }
             tab = h.tab
         }
         try {
-            me = Api.get<Me>("/me")
+            me = Api.get<Me>("/me").also { Biometric.retainFor(it.user.id) }
+            if (offerAfterLogin) {
+                offerAfterLogin = false
+                offerBiometric = Biometric.available && !Biometric.saved
+            }
             Reminders.bindUser(if (isStaff) null else me?.user?.id)
             phase = Phase.SIGNED_IN
             if (!isStaff) refreshSchedule()
@@ -84,20 +90,25 @@ class AppViewModel : ViewModel() {
 
     /** A door (code, Google, profile completed) just opened a session: offer the fingerprint, then load. */
     fun signedIn() {
-        offerBiometric = Biometric.available && !Biometric.saved
+        offerAfterLogin = true
         start()
     }
 
     fun signOut() {
+        if (signingOut) return
+        signingOut = true
         viewModelScope.launch {
             Reminders.signOut()
-            // Signing out also drops this phone's fingerprint/face token, here and on the server.
-            runCatching { Api.post("/auth/logout", mapOf("deviceId" to Biometric.deviceId)) }
-            Biometric.remove()
+            // Keep the client credential behind the system prompt on trusted phones.
+            val forget = me?.user?.role != "customer"
+            runCatching { Api.post("/auth/logout", if (forget) mapOf("deviceId" to Biometric.deviceId) else emptyMap()) }
+            if (forget) Biometric.remove()
             Api.clearSession()
             me = null; schedule = null; tab = null
+            showMine = false; error = null; offerBiometric = false; offerAfterLogin = false
             sale = SaleState(viewModelScope)
             phase = Phase.SIGNED_OUT
+            signingOut = false
         }
     }
 
@@ -113,8 +124,14 @@ class AppViewModel : ViewModel() {
     val currentPack: Schedule.Pack?
         get() = schedule?.packages?.firstOrNull { it.left == null || it.left > 0 }
 
+    suspend fun refreshProfile() {
+        val userId = me?.user?.id ?: return
+        val updated = Api.get<Me>("/me")
+        if (me?.user?.id == userId && updated.user.id == userId) me = updated
+    }
+
     suspend fun refresh() {
-        runCatching { me = Api.get<Me>("/me") }
+        runCatching { refreshProfile() }
         refreshSchedule()
     }
 }

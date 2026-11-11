@@ -29,6 +29,7 @@ import { registerFituneSalesRoutes } from "./fitune-sales";
 import { registerSiteRoutes } from "./site";
 import { registerHomeRoutes } from "./home";
 import { registerCommunityRoutes } from "./community";
+import { customProfilePhoto, registerClientProfileRoutes } from "./client-profile";
 import { registerMyStatsRoutes } from "./mystats";
 import { registerMessageRoutes } from "./messages";
 import { registerInsightRoutes } from "./insights";
@@ -212,7 +213,8 @@ app.post("/auth/logout", async (c) => {
 app.get("/me", requireRole("customer"), async (c) => {
   const user = c.get("user");
   const history = user.role === "customer" ? await customerHistory(c.env, user.id) : null;
-  return c.json({ user, card: cardState(await balanceOf(c.env, user.id)), history });
+  const photoUrl = await customProfilePhoto(c.env, user.id, c.req.url);
+  return c.json({ user: photoUrl ? { ...user, photoUrl } : user, customPhoto: !!photoUrl, card: cardState(await balanceOf(c.env, user.id)), history });
 });
 
 // Staff edit how their own name shows in the app (the profile menu).
@@ -369,6 +371,7 @@ registerSiteRoutes(app);
 registerHomeRoutes(app);
 registerCommunityRoutes(app);
 registerMyStatsRoutes(app);
+registerClientProfileRoutes(app);
 registerMessageRoutes(app);
 registerInsightRoutes(app);
 registerStripeRoutes(app);

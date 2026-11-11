@@ -101,7 +101,7 @@ merged; they are archived in the local branch `android-staff-pausado` for
 reference only.
 
 Phase 4 (FCM, Integrity on the server, reminders, Google) is in `main` and
-version 0.1.9 (10) is active in Play internal testing. Left: a physical-device
+version 0.1.10 (11) is the build for Play internal testing. Left: a physical-device
 test, recognized Integrity and App Links with the Play signing key, and the
 closed test (12 testers × 14 days) before production.
 
@@ -110,8 +110,10 @@ closed test (12 testers × 14 days) before production.
 Same server contract as iOS Face ID (`/auth/device/register`, `/auth/device`,
 `/auth/device/forget`, `deviceId` on `/auth/logout`). The 90-day token is
 encrypted with an AES-GCM Keystore key that needs strong biometrics and dies
-when a new fingerprint or face is enrolled; ciphertext and IV live in
-SharedPreferences. Unlike iOS, setting it up asks for the finger once (the key
+when a new fingerprint or face is enrolled. For clients, sign-out ends the web
+session and keeps the encrypted device token for the same account. Turning off
+biometrics in Cuenta revokes it. Signing in with a different account drops the
+previous account’s local token. Unlike iOS, setting it up asks for the finger once (the key
 needs it to encrypt). MainActivity is a FragmentActivity for BiometricPrompt.
 
 Bookings reserve a place without selecting or displaying a numbered Reformer.

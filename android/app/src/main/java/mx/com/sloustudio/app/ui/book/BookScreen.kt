@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedButton
 import coil3.compose.AsyncImage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,6 +68,7 @@ import com.composables.icons.lucide.CircleCheck
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RectangleVertical
 import com.composables.icons.lucide.ShoppingBag
+import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.User
 import com.composables.icons.lucide.X
 import kotlinx.coroutines.launch
@@ -125,7 +127,7 @@ fun BookScreen(model: AppViewModel, onBuy: () -> Unit) {
             when {
                 model.schedule == null -> if (model.error == null) SkeletonList(rows = 4)
                 model.showMine -> MyClasses(model, onBuy)
-                else -> Classes(model)
+                else -> Classes(model, onBuy)
             }
         }
     }
@@ -133,7 +135,7 @@ fun BookScreen(model: AppViewModel, onBuy: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Classes(model: AppViewModel) {
+private fun Classes(model: AppViewModel, onBuy: () -> Unit) {
     val s = model.schedule ?: return
     val days = remember(s.classes) {
         val dates = s.classes.map { it.date }.distinct().sorted()
@@ -147,6 +149,9 @@ private fun Classes(model: AppViewModel) {
     var day by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = day?.takeIf { it in days } ?: days.firstOrNull()
     var picked by remember { mutableStateOf<Schedule.Klass?>(null) }
+    var showFilters by remember { mutableStateOf(false) }
+    val activeFilters = listOf(teacher.isNotEmpty(), classType.isNotEmpty(), period.isNotEmpty(), available).count { it }
+    val clearFilters = { teacher = ""; classType = ""; period = ""; available = false }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (!s.open) item {
@@ -157,18 +162,20 @@ private fun Classes(model: AppViewModel) {
             )
         }
         item {
-            Text(selected?.let { Fmt.long(it) } ?: "Próximas clases", style = MaterialTheme.typography.titleMedium, color = Slou.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(selected?.let { Fmt.long(it) } ?: "Próximas clases", style = MaterialTheme.typography.titleMedium, color = Slou.ink, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { showFilters = true }, border = BorderStroke(1.dp, Slou.brand)) {
+                    Icon(Lucide.SlidersHorizontal, contentDescription = null, modifier = Modifier.size(16.dp), tint = Slou.ink)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (activeFilters == 0) "Filtros" else "Filtros ($activeFilters)", color = Slou.ink)
+                }
+            }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(days, key = { it }) { d -> DayChip(d, on = d == selected) { day = d } }
-            }
-        }
-        item {
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterMenu("Maestra", teacher, s.classes.distinctBy { it.teacherId ?: it.teacher }.map { (it.teacherId ?: it.teacher) to it.teacher }) { teacher = it }
-                FilterMenu("Tipo de clase", classType, s.classes.distinctBy { it.classTypeId ?: it.name }.map { (it.classTypeId ?: it.name) to it.name }) { classType = it }
-                FilterMenu("Horario", period, listOf("morning" to "Mañana", "afternoon" to "Tarde")) { period = it }
-                Row(verticalAlignment = Alignment.CenterVertically) { Text("Con lugares", Modifier.weight(1f)); Switch(checked = available, onCheckedChange = { available = it }) }
-                if (teacher.isNotEmpty() || classType.isNotEmpty() || period.isNotEmpty() || available) TextButton(onClick = { teacher = ""; classType = ""; period = ""; available = false }) { Text("Limpiar filtros") }
             }
         }
         val classes = s.classes.filter { it.date == selected && (!it.started || it.mine != null) && (teacher.isEmpty() || (it.teacherId ?: it.teacher) == teacher) && (classType.isEmpty() || (it.classTypeId ?: it.name) == classType) && (period.isEmpty() || if (period == "morning") it.time < "12:00" else it.time >= "12:00") && (!available || (!it.started && it.free > 0)) }
@@ -185,7 +192,24 @@ private fun Classes(model: AppViewModel) {
         }
     }
 
-    picked?.let { k -> BookSheet(model, k, onClose = { picked = null }) }
+    if (showFilters) ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = Slou.page) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Filtros", style = MaterialTheme.typography.titleLarge, color = Slou.ink)
+            FilterMenu("Maestra", teacher, s.classes.distinctBy { it.teacherId ?: it.teacher }.map { (it.teacherId ?: it.teacher) to it.teacher }) { teacher = it }
+            FilterMenu("Tipo de clase", classType, s.classes.distinctBy { it.classTypeId ?: it.name }.map { (it.classTypeId ?: it.name) to it.name }) { classType = it }
+            FilterMenu("Horario", period, listOf("morning" to "Mañana", "afternoon" to "Tarde")) { period = it }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Con lugares", Modifier.weight(1f))
+                Switch(checked = available, onCheckedChange = { available = it }, modifier = Modifier.semantics { contentDescription = "Con lugares" })
+            }
+            PrimaryButton("Ver clases", onClick = { showFilters = false })
+            if (activeFilters > 0) TextButton(onClick = clearFilters) { Text("Limpiar filtros") }
+        }
+    }
+    picked?.let { k -> BookSheet(model, k, onClose = { picked = null }, onBuy = onBuy) }
 }
 
 @Composable
@@ -247,7 +271,7 @@ private fun ClassRow(k: Schedule.Klass, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Unit) {
+private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Unit, onBuy: () -> Unit) {
     val sheet = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -256,6 +280,7 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
     var error by remember { mutableStateOf<String?>(null) }
     var waiverNotes by remember { mutableStateOf("") }
     var askWaiver by remember { mutableStateOf(false) }
+    var noCredits by remember { mutableStateOf(false) }
 
     fun dismiss() {
         scope.launch { sheet.hide() }.invokeOnCompletion { onClose() }
@@ -269,7 +294,7 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             dismiss()
         } catch (e: ApiError) {
-            error = e.message
+            if (e.code == "no_credits") noCredits = true else error = e.message
         }
         busy = false
     }
@@ -290,7 +315,18 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (askWaiver) {
+            if (noCredits) {
+                Text("No tienes clases disponibles", style = MaterialTheme.typography.headlineSmall, color = Slou.ink)
+                Text("Para reservar ${k.name} el ${Fmt.long(k.date)}, necesitas una clase disponible para ese día.", color = Slou.bodyText)
+                PrimaryButton("Comprar clases", onClick = {
+                    scope.launch {
+                        sheet.hide()
+                        onClose()
+                        onBuy()
+                    }
+                })
+                TextButton(onClick = ::dismiss) { Text("Volver a horarios") }
+            } else if (askWaiver) {
                 // iOS opens this as a second sheet; here it takes the place of the reservation details.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Antes de tu primera clase", style = MaterialTheme.typography.titleLarge, color = Slou.ink, modifier = Modifier.weight(1f))
@@ -360,7 +396,7 @@ private fun MyClasses(model: AppViewModel, onBuy: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     val upcoming = s.bookings.filter { it.status == "booked" || it.status == "waitlist" }.sortedWith(compareBy({ it.date }, { it.time }))
 
-    detail?.let { k -> BookSheet(model, k, onClose = { detail = null }) }
+    detail?.let { k -> BookSheet(model, k, onClose = { detail = null }, onBuy = onBuy) }
 
     suspend fun cancel(b: Schedule.Booking) {
         try {

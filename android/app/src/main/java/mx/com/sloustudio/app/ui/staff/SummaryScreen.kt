@@ -74,7 +74,7 @@ fun SummaryScreen(model: AppViewModel, onClients: () -> Unit) {
         "reports" -> { ReportsScreen(onClose = { pane = null }); return }
         "account" -> {
             FormScreen("Cuenta", onClose = { pane = null }) {
-                Panel { BiometricToggle() }
+                Panel { BiometricToggle(model.me?.user?.id) }
                 PrimaryButton("Salir", onClick = model::signOut)
             }
             return

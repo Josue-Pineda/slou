@@ -46,12 +46,7 @@ fun AccountScreen(model: AppViewModel, onBuy: () -> Unit, extraSettings: @Compos
     ) {
         Text("Cuenta", style = MaterialTheme.typography.headlineMedium, color = Slou.ink)
 
-        model.me?.user?.let { u ->
-            Panel(Modifier.riseIn(0)) {
-                Text(u.name ?: "", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
-                Text(u.email, style = MaterialTheme.typography.bodyLarge, color = Slou.muted)
-            }
-        }
+        Panel(Modifier.riseIn(0)) { ProfilePhoto(model) }
 
         Tag("Paquetes", Modifier.padding(start = 4.dp, top = 4.dp))
         Panel(Modifier.riseIn(1)) {

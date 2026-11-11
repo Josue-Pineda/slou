@@ -93,16 +93,17 @@ class MainActivity : FragmentActivity() {
     private fun BiometricOffer(model: AppViewModel) {
         val scope = rememberCoroutineScope()
         var error by remember { mutableStateOf<String?>(null) }
-        if (model.offerBiometric) AlertDialog(
+        val userId = model.me?.user?.id
+        if (model.offerBiometric && userId != null) AlertDialog(
             onDismissRequest = { model.offerBiometric = false },
             containerColor = Slou.surface,
             title = { Text("¿Entrar con huella o rostro la próxima vez?", style = MaterialTheme.typography.titleMedium, color = Slou.ink) },
-            text = { Text("Tu sesión queda guardada en este teléfono y solo se abre con tu huella o tu rostro.", color = Slou.bodyText) },
+            text = { Text("En este teléfono podrás volver a entrar con huella o rostro después de cerrar sesión. Actívalo solo si el teléfono es tuyo.", color = Slou.bodyText) },
             confirmButton = {
                 TextButton(onClick = {
                     model.offerBiometric = false
                     scope.launch {
-                        try { Biometric.enroll(this@MainActivity) } catch (e: Exception) {
+                        try { Biometric.enroll(this@MainActivity, userId) } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e
                             Log.w("SLOU", "biometric enroll failed", e)
                             error = "No se pudo activar la huella o el rostro. Intenta desde Cuenta más tarde."

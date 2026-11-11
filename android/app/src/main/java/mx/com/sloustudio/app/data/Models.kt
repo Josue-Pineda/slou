@@ -15,13 +15,19 @@ data class User(
     val lastName: String? = null,
     val name: String? = null,
     val role: String,
+    val photoUrl: String? = null,
 )
 
 @Serializable
 data class LoyaltyCard(val balance: Int, val rewardsAvailable: Int, val progress: Int, val stampsPerReward: Int)
 
 @Serializable
-data class Me(val user: User, val card: LoyaltyCard)
+data class Me(val user: User, val card: LoyaltyCard, val customPhoto: Boolean = false)
+
+@Serializable
+data class VisitRanking(val participating: Boolean, val entries: List<Entry>) {
+    @Serializable data class Entry(val place: Int, val firstName: String, val mine: Boolean)
+}
 
 @Serializable
 data class Schedule(

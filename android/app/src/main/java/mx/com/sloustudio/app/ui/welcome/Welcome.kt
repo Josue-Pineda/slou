@@ -88,9 +88,9 @@ private fun WelcomeScreen(model: AppViewModel, open: (String) -> Unit) {
         error = null
         try {
             if (activity != null && Biometric.signIn(activity)) model.start()
-        } catch (_: ApiError) {
+        } catch (e: ApiError) {
             biometric = Biometric.saved
-            error = "Tu acceso con huella o rostro venció. Entra de nuevo."
+            error = if (e.code == "device_expired") "Tu acceso con huella o rostro venció. Entra de nuevo." else e.message
         }
     }
 
