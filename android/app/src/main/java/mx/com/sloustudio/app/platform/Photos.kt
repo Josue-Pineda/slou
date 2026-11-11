@@ -35,7 +35,9 @@ object Photos {
     suspend fun shrunk(context: Context, uri: Uri, side: Int = 1600): Bitmap? = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return@withContext null
+        val boundsStream = resolver.openInputStream(uri) ?: return@withContext null
+        // Bounds-only decoding fills the options and returns no bitmap.
+        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= side) sample *= 2
