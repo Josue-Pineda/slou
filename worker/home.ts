@@ -179,12 +179,15 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
                 (SELECT e.amount_cents FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL LIMIT 1), r.expected_cents) AS cents
              FROM recurring_expenses r WHERE r.active = 1 AND r.due_day IS NOT NULL AND ${dueIn("?1")} AND NOT ${settledIn("?1")}`,
           ).bind(month),
-          // Platforms that paid two months ago but have nothing for last month yet.
+          // Platforms that paid two months ago but have nothing for last month yet:
+          // no income entry and no invoice for it, the same records Ingresos counts.
+          // An invoice still waiting to be collected is already registered.
           db.prepare(
             `SELECT s.name FROM income_sources s
              WHERE s.active = 1 AND s.kind = 'platform'
-               AND EXISTS (SELECT 1 FROM income_entries e WHERE e.source_id = s.id AND e.voided_at IS NULL AND e.period = ?)
-               AND NOT EXISTS (SELECT 1 FROM income_entries e WHERE e.source_id = s.id AND e.voided_at IS NULL AND e.period = ?)
+               AND EXISTS (SELECT 1 FROM income_entries e WHERE e.source_id = s.id AND e.voided_at IS NULL AND e.period = ?1)
+               AND NOT EXISTS (SELECT 1 FROM income_entries e WHERE e.source_id = s.id AND e.voided_at IS NULL AND e.period = ?2)
+               AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.source_id = s.id AND i.voided_at IS NULL AND i.period = ?2)
              ORDER BY s.name`,
           ).bind(shiftMonth(month, -2), prev),
         ]
