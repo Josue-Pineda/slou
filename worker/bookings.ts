@@ -7,6 +7,7 @@ import { requireRole } from "./auth";
 import { customerByPublicId, now } from "./db";
 import { STUDIO_BEDS } from "./rules";
 import { isDate, localToday, offsetHours } from "./util";
+import { capReached } from "./platform-cap";
 
 // Phase 2: classes booked in the app. A class is (date, time) because the studio
 // gives one class per hour. Bookings are the source of truth for who is in a
@@ -474,7 +475,13 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
        WHERE b.class_date = ? AND b.class_time = ? AND b.status IN ('booked', 'waitlist', 'attended', 'no_show')
        ORDER BY b.status = 'waitlist', b.bed, b.created_at`,
     ).bind(date, time).all();
-    return c.json({ class: k, beds: STUDIO_BEDS, bookings: results });
+    // Who already used every paid visit of the month on a capped platform (TotalPass: 12).
+    const capped = new Map((await capReached(c.env.DB, date.slice(0, 7))).filter((r) => r.userId).map((r) => [r.userId!, r]));
+    const bookings = results.map((b) => {
+      const cap = capped.get(b.userId as string);
+      return cap ? { ...b, platformCap: { platform: cap.platformName, visits: cap.visits, cap: cap.cap } } : b;
+    });
+    return c.json({ class: k, beds: STUDIO_BEDS, bookings });
   });
 
   app.post("/staff/bookings", staff, async (c) => {

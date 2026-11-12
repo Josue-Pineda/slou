@@ -7,6 +7,7 @@ import { CUSTOMER_SQL, type CustomerRow } from "./dashboard";
 import { STAMPS_PER_REWARD } from "./rules";
 import { localToday, offsetHours, tz } from "./util";
 import { USED_SQL } from "./bookings";
+import { capReached } from "./platform-cap";
 
 const daysBefore = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 
@@ -178,7 +179,10 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
     ]);
     const t = (totals.results[0] ?? {}) as Record<string, number | string | null>;
     const s = (spent.results[0] ?? {}) as { cents?: number; n?: number };
+    // Platforms where she already used every paid visit of this month (TotalPass: 12).
+    const platformCap = (await capReached(db, today.slice(0, 7), id)).map((r) => ({ platform: r.platformName, visits: r.visits, cap: r.cap }));
     return c.json({
+      platformCap,
       packages: (packs.results as { credits: number | null; used: number; expiresOn: string | null }[]).map((p) => ({
         ...p,
         left: p.credits == null ? null : Math.max(p.credits - p.used, 0),

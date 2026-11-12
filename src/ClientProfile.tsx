@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CalendarClock, CalendarDays, MessageSquare, Package, PenLine, ShoppingBag, TriangleAlert, type LucideIcon } from "lucide-react";
+import { BadgePercent, CalendarClock, CalendarDays, MessageSquare, Package, PenLine, ShoppingBag, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { api, dateOf, errorText, mxn, PAYMENT_LABEL } from "./api";
 import { Loading } from "./ui";
@@ -11,7 +11,7 @@ const PLATFORM: Record<string, string> = { fitpass: "Fitpass", totalpass: "Total
 interface Totals { attended: number; last30: number; noShow: number; cancelled: number; firstClass: string | null; lastClass: string | null; nextBooking: string | null; spentCents: number; sales: number }
 interface SaleRow { id: string; createdAt: string; totalCents: number; method: keyof typeof PAYMENT_LABEL; items: string }
 interface Message { createdAt: string; triggerKey: string | null; status: string; body: string; staffName: string | null }
-export interface Profile { packages: Pack[]; visits: Visit[]; totals: Totals; sales: SaleRow[]; messages: Message[]; bookings?: { id: string; date: string; time: string; bed: number | null; status: string }[]; waiverAt?: string | null; healthNotes?: string | null }
+export interface Profile { platformCap?: { platform: string; visits: number; cap: number }[]; packages: Pack[]; visits: Visit[]; totals: Totals; sales: SaleRow[]; messages: Message[]; bookings?: { id: string; date: string; time: string; bed: number | null; status: string }[]; waiverAt?: string | null; healthNotes?: string | null }
 
 const STATUS: Record<string, string> = { attended: "Asistió", booked: "Reservada", cancelled: "Canceló", no_show: "No llegó" };
 const STATE: Record<Pack["state"], string> = { active: "Vigente", used: "Sin clases", expired: "Vencido" };
@@ -56,6 +56,9 @@ export function ClientProfile({ id }: { id: string }) {
       </div>
 
       {data.healthNotes ? <p className="profile-alert"><TriangleAlert className="inline-icon" aria-hidden /> <span><strong>Salud:</strong> {data.healthNotes}</span></p> : null}
+      {(data.platformCap ?? []).map((p) => (
+        <p key={p.platform} className="profile-note"><BadgePercent className="inline-icon" aria-hidden /> <span><strong>Usó sus {p.cap} visitas pagadas de {p.platform} este mes</strong> (lleva {p.visits}). Las siguientes no se pagan: ofrécele un paquete del estudio.</span></p>
+      ))}
       {!data.waiverAt ? <p className="profile-note"><PenLine className="inline-icon" aria-hidden /> Todavía no firma el deslinde (se le pide en su primera reserva desde la app).</p> : null}
 
       {upcoming.length ? (

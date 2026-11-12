@@ -8,6 +8,7 @@ import { settleClass } from "./bookings";
 import { STUDIO_BEDS } from "./rules";
 import { FITUNE_SOURCE, fituneAutomatic } from "./fitune-sales";
 import { invoiceMath, ratesFor, splitWithVat, type InvoiceKind } from "./tax";
+import { paidVisits, personVisits, visitCaps } from "./platform-cap";
 
 // Studio bookkeeping (admin-only): teachers and their pay, income by platform,
 // fixed and variable expenses, and the month's income statement.
@@ -134,26 +135,13 @@ export type MonthInvoice = ReturnType<typeof shapeInvoice>;
 export type PlatformBasis = "collected" | "invoiced" | "classes" | "visits" | "none";
 const platformKey = (name: string) => name.toLowerCase().replace(/\s+/g, "");
 export async function platformIncome(db: D1Database, from: string, to: string) {
-  const [sources, classes, visits, entries, invoices, customers] = await db.batch([
+  const [sources, classes, entries, invoices, customers] = await db.batch([
     db.prepare("SELECT id, name, visit_rate_cents AS visitRateCents, visit_net_cents AS visitNetCents, class_rate_cents IS NOT NULL AS perClass FROM income_sources WHERE kind = 'platform' AND active = 1 ORDER BY name"),
     db.prepare(
       `SELECT s.id AS sourceId, substr(k.class_date, 1, 7) AS month, SUM(1 - k.cancelled) AS classes,
               COALESCE(SUM(CASE WHEN k.cancelled = 0 THEN COALESCE(${CLASS_GROUP_RATE_SQL}, 0) ELSE 0 END), 0) AS cents
        FROM teacher_classes k JOIN income_sources s ON s.id = k.source_id
        WHERE k.voided_at IS NULL AND substr(k.class_date, 1, 7) BETWEEN ? AND ? GROUP BY s.id, month`,
-    ).bind(from, to),
-    db.prepare(
-      // A day with the platform's check-ins loaded (0048) counts those; any other
-      // day, the attended visits (the rule of Finanzas → Plataformas).
-      `WITH k AS (SELECT platform, check_date AS d, COUNT(*) AS n FROM platform_checkins
-                  WHERE substr(check_date, 1, 7) BETWEEN ?1 AND ?2 GROUP BY platform, check_date),
-            v AS (SELECT platform, class_date AS d, COUNT(*) AS n FROM client_visits
-                  WHERE platform IS NOT NULL AND status = 'attended' AND substr(class_date, 1, 7) BETWEEN ?1 AND ?2 GROUP BY platform, class_date)
-       SELECT platform, substr(d, 1, 7) AS month, SUM(n) AS visits FROM (
-         SELECT platform, d, n FROM k
-         UNION ALL
-         SELECT platform, d, n FROM v WHERE NOT EXISTS (SELECT 1 FROM k WHERE k.platform = v.platform AND k.d = v.d))
-       GROUP BY platform, month`,
     ).bind(from, to),
     db.prepare(
       `SELECT source_id AS sourceId, period AS month, SUM(amount_cents) AS cents FROM income_entries
@@ -174,7 +162,8 @@ export async function platformIncome(db: D1Database, from: string, to: string) {
   const paidGross = sumBy(paid, (r) => key(r.sourceId, r.period), (r) => r.subtotalCents + r.vatCents);
   const recorded = sumBy(entries.results as { sourceId: string; month: string; cents: number }[], (r) => key(r.sourceId, r.month), (r) => r.cents);
   const classRows = new Map((classes.results as { sourceId: string; month: string; classes: number; cents: number }[]).map((r) => [key(r.sourceId, r.month), r]));
-  const visitRows = sumBy(visits.results as { platform: string; month: string; visits: number }[], (r) => key(r.platform, r.month), (r) => r.visits);
+  // Paid visits: each person up to the platform's monthly cap (TotalPass pays 12).
+  const visitRows = paidVisits(await personVisits(db, from, to), await visitCaps(db));
   const rates = new Map((customers.results as { sourceId: string; kind: InvoiceKind; retainsVat: number }[]).map((r) => [r.sourceId, ratesFor(r.kind, !!r.retainsVat)]));
   const months: string[] = [];
   for (let m = from; m <= to; m = shiftMonth(m, 1)) months.push(m);

@@ -1245,6 +1245,22 @@ const net_clear = await admin("PATCH", "/admin/finance/sources/src-fitpass", { v
 const est_fpc = (await admin("GET", `/admin/finance/income?month=${est_month}`)).body.totals.platforms.find((p) => p.sourceId === "src-fitpass");
 check("a net above the gross rate and an unknown source are refused; clearing the net goes back to rate minus withholdings", net_bad.body?.error === "net_above_rate" && net_404.status === 404
   && net_clear.body?.ok && est_fpc?.estimateCents === 21534 && est_fpc.visitRateCents === 8000, { net_bad: net_bad.body, net_404: net_404.status, est_fpc });
+// TotalPass pays at most 12 visits per person a month (0054): the estimate stops at 12,
+// and staff sees who reached it (home alert, roster, profile) to offer a studio package.
+const cap_month = "2031-05";
+await admin("PATCH", "/admin/finance/sources/src-totalpass", { visitRateCents: 21105, visitNetCents: 18995 });
+const capRows = (month, who, n, day = "01") => Array.from({ length: n }, (_, i) => ({ email: `${who}-${run}@slou.test`, name: `${who} T${run}`, phone: "", classDate: `${month}-${day}`, classTime: `${String(7 + i).padStart(2, "0")}:00`, className: "Pulse", status: "attended", payment: "totalpass" }));
+await admin("POST", "/admin/fitune/import", { kind: "attendance", commit: true, rows: [...capRows(cap_month, "Tope", 13), ...capRows(cap_month, "Poca", 1, "02")] });
+const cap_tp = (await admin("GET", `/admin/finance/income?month=${cap_month}`)).body.totals.platforms.find((p) => p.sourceId === "src-totalpass");
+check("TotalPass estimate counts each person up to 12 visits (13 + 1 -> 13 x $189.95)", cap_tp?.basis === "visits" && cap_tp.visits === 13 && cap_tp.estimateCents === 13 * 18995, cap_tp);
+await admin("POST", "/admin/fitune/import", { kind: "attendance", commit: true, rows: capRows(todayMonth, "Tope", 12) });
+const cap_user = (await admin("GET", `/admin/finance/platforms?month=${todayMonth}`)).body?.platforms?.find((p) => p.key === "totalpass")?.people.find((x) => x.name === `Tope T${run}`);
+const cap_prof = (await staff("GET", `/staff/customers/${cap_user?.id}/profile`)).body;
+check("her profile says she used her 12 paid TotalPass visits this month", cap_prof?.platformCap?.length === 1 && cap_prof.platformCap[0].platform === "TotalPass" && cap_prof.platformCap[0].visits === 12 && cap_prof.platformCap[0].cap === 12, { user: cap_user, cap: cap_prof?.platformCap });
+const cap_alert = ((await staff("GET", "/staff/home")).body?.alerts ?? []).find((a) => a.text.includes("tope de TotalPass"));
+check("home tells staff who reached the TotalPass cap, to offer a studio package", cap_alert?.text.includes(`Tope T${run} (12)`) && cap_alert.text.includes("paquete del estudio"), cap_alert);
+// No rate again, so this month's visits add no estimate to the checks that follow.
+await admin("PATCH", "/admin/finance/sources/src-totalpass", { visitRateCents: null, visitNetCents: null });
 const est_sum = (await admin("GET", `/admin/finance/summary?month=${est_month}`)).body;
 check("the estimate goes into the income statement, marked, and the trend", est_sum.income.estimated >= 21534 && est_sum.income.total === est_in.totals.income.total
   && est_sum.income.estimated_detail.some((r) => r.name === "Fitpass" && r.basis === "visits" && r.cents === 21534) && est_sum.trend.at(-1).result === est_sum.result, est_sum.income);

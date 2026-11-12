@@ -68,4 +68,15 @@ const bigInv = await call("POST", "/admin/invoices", { issuedOn: today, period: 
 await call("PATCH", `/admin/invoices/${bigInv.id}`, { paidOn: today });
 await call("POST", "/admin/invoices", { issuedOn: today, period: month, customer: `Plataforma de bienestar corporativo con nombre larguísimo ${run}`, rfc: "FIT150101AB1", kind: "moral", retainsVat: true, subtotalCents: 87654321 });
 
-console.log(`ui-seed ${run}: listo (${today}). Paquete en línea: /staff/productos/${pack.id}. Ahora corre uiAudit() en el navegador.`);
+// A TotalPass client past the 12 paid visits of the month, with the longest name, booked
+// in one of today's classes: the home alert, her row in the class list and her profile.
+const capName = `María Guadalupe Fernanda Villaseñor de la Garza ${run}`;
+// Registered first (with a phone) so she is in Clientas, where her profile opens.
+await call("POST", "/staff/customers", { firstName: "María Guadalupe Fernanda", lastName: `Villaseñor de la Garza ${run}`, phone: `55${String(Date.now()).slice(-8)}`, email: `tope-${run}@slou.test`, marketingOptIn: false });
+await call("POST", "/admin/fitune/import", { kind: "attendance", commit: true, rows: Array.from({ length: 14 }, (_, i) => ({ email: `tope-${run}@slou.test`, name: capName, phone: "", classDate: `${month}-01`, classTime: `${String(6 + i).padStart(2, "0")}:00`, className: "Pulse", status: "attended", payment: "totalpass" })) });
+const capUser = (await call("GET", `/admin/finance/platforms?month=${month}`)).platforms.find((p) => p.key === "totalpass")?.people.find((x) => x.name === capName);
+await call("POST", "/staff/classes/extra", { date: today, time: "21:30", teacherId: t2.id });
+await call("POST", "/staff/bookings", { userId: capUser.id, date: today, time: "21:30", via: "totalpass" });
+const capClass = "21:30";
+
+console.log(`ui-seed ${run}: listo (${today}). Paquete en línea: /staff/productos/${pack.id}. Tope de TotalPass en la clase de ${capClass ?? "—"}. Ahora corre uiAudit() en el navegador.`);

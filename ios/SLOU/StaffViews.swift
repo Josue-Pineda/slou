@@ -143,6 +143,10 @@ struct RosterView: View {
                 if r.firstVisit == 1 { Text("Primera visita").font(.caption).foregroundStyle(Color.muted) }
                 Text([Platform.label(via: r.via ?? "package", platform: r.platform), r.packageName, r.source == "fitune" ? "reservó en Fitune" : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Color.muted)
+                if let c = r.platformCap {
+                    Label("\(c.platform) \(c.visits)/\(c.cap) este mes · ofrécele un paquete", systemImage: "tag")
+                        .font(.caption.weight(.semibold)).foregroundStyle(Color.warnText)
+                }
                 if let h = r.healthNotes, !h.isEmpty { Label(h, systemImage: "cross.case").font(.caption).foregroundStyle(Color.danger) }
             }
             Spacer()

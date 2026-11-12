@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { TriangleAlert, UserRound } from "lucide-react";
+import { BadgePercent, TriangleAlert, UserRound } from "lucide-react";
 import { api, ApiError, errorText, type Member } from "./api";
 import { Loading, MemberSearch, Modal, useToast } from "./ui";
 import { clock } from "./time";
@@ -7,7 +7,7 @@ import { clock } from "./time";
 // One class at the counter: who reserved a place, how she pays, check-in, no-show,
 // and booking someone in (with a package, a platform or as a courtesy).
 
-interface Row { firstVisit?: number; id: string; userId: string; bed: number | null; via: string; platform?: string | null; status: string; name: string; phone: string | null; healthNotes: string | null; waiver: number; packageName: string | null; source?: string }
+interface Row { platformCap?: { platform: string; visits: number; cap: number }; firstVisit?: number; id: string; userId: string; bed: number | null; via: string; platform?: string | null; status: string; name: string; phone: string | null; healthNotes: string | null; waiver: number; packageName: string | null; source?: string }
 const VIA: Record<string, string> = { package: "Paquete", fitpass: "Fitpass", totalpass: "TotalPass", wellhub: "Wellhub", courtesy: "Cortesía" };
 // Platforms Fitune knows that count as courtesy here (booking.platform).
 const OTHER: Record<string, string> = { classpass: "ClassPass", koltin: "Koltin" };
@@ -65,6 +65,7 @@ export function Roster({ date, time, onClose, onChange }: { date: string; time: 
                   <span className="roster-who">
                     <strong>{r.name || "Clienta"}</strong>{r.firstVisit === 1 && <span className="muted small">Primera visita</span>}
                     <span className="muted small">{viaLabel(r)}{r.packageName ? ` · ${r.packageName}` : ""} · {STATUS[r.status]}{r.source === "fitune" ? " · reservó en Fitune" : ""}</span>
+                    {r.platformCap ? <span className="roster-cap"><BadgePercent className="inline-icon" aria-hidden /> {r.platformCap.platform} {r.platformCap.visits}/{r.platformCap.cap} este mes · ofrécele un paquete</span> : null}
                     {r.healthNotes ? <span className="roster-health"><TriangleAlert className="inline-icon" aria-hidden /> {r.healthNotes}</span> : null}
                     {!r.waiver && r.source !== "fitune" ? <span className="muted small">Falta firmar el deslinde en su app</span> : null}
                   </span>

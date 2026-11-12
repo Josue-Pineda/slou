@@ -712,12 +712,13 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .notice { background: var(--pass-mid); border-radius: 14px; padding: 10px 12px; margin: 0; }
 .book-chip { margin-left: auto; min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 0.8125rem; font-weight: 700; white-space: nowrap; }
 .roster { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.roster-row { display: grid; grid-template-columns: 36px 1fr; gap: 10px; align-items: start; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.roster-row { display: grid; grid-template-columns: 36px 1fr; gap: 10px; align-items: start; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .roster-row.attended { border-color: #8fb996; background: #eef5ef; }
 .roster-row.no_show { opacity: 0.7; }
 .roster-bed { width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: var(--pass-mid); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
 .roster-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .roster-health { color: #8a4b2c; font-size: 0.8125rem; }
+.roster-cap { color: #5f4a0a; font-size: 0.8125rem; font-weight: 600; }
 .roster-actions { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; }
 .roster-add { gap: 10px; }
 .booking-switch { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; }

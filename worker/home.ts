@@ -7,6 +7,7 @@ import { autoExpenses, dueIn, monthTotals, OWED_SQL, settledIn, unconfirmedIn, r
 import { STUDIO_BEDS } from "./rules";
 import { now } from "./db";
 import { followUps } from "./messages";
+import { capReached } from "./platform-cap";
 
 // Reception's day (today's classes, by timetable) and the home page with alerts.
 // Reception sees who taught and how many came, never what a class pays.
@@ -253,6 +254,18 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
     if (online?.pending) alerts.push({ tone: "info", text: `${online.pending} ${online.pending === 1 ? "pago en línea espera" : "pagos en línea esperan"} confirmación de OXXO o SPEI`, href: "/staff/hoy", action: "Ver" });
     const pendingFollowUps = (await followUps(c.env)).length;
     if (pendingFollowUps) alerts.push({ tone: "info", text: `${pendingFollowUps} ${pendingFollowUps === 1 ? "clienta de First Time espera" : "clientas de First Time esperan"} su mensaje de seguimiento`, href: "/staff/mensajes", action: "Escribir" });
+    // Platform clients who used every paid visit of the month (TotalPass pays 12):
+    // the next ones are free for the studio, so offer her a studio package.
+    const capped = await capReached(db, month);
+    if (capped.length) {
+      const byPlatform = [...new Set(capped.map((r) => r.platformName))];
+      alerts.push({
+        tone: "info",
+        text: `${capped.length === 1 ? "Llegó" : "Llegaron"} al tope de ${byPlatform.join(" y ")} este mes (${capped[0].cap} visitas pagadas): ${list(capped.map((r) => `${r.name} (${r.visits})`))}. Ofrécele${capped.length === 1 ? "" : "s"} un paquete del estudio`,
+        href: "/staff/clientas",
+        action: "Ver clientas",
+      });
+    }
 
     // Birthdays today and in the next six days: clients, the team, and teachers ('MM-DD').
     const days = Array.from({ length: 7 }, (_, i) => addDays(today, i).slice(5));
