@@ -1269,6 +1269,16 @@ const np_after = (await staff("GET", `/staff/customers?q=${np_phone}`)).body?.cu
 check("a client with visits and no phone shows in Clientas and search, and her phone can be added", np_list.some((x) => x.id === cap_user?.id && x.phone === null)
   && np_search.some((x) => x.id === cap_user?.id) && np_edit.status === 200 && np_after.some((x) => x.id === cap_user?.id), { np_list, np_search, np_edit: np_edit.body });
 check("staff accounts (no phone, no classes) are still not clients", !((await staff("GET", "/staff/customers?q=admin%40slou")).body?.customers ?? []).length && !((await staff("GET", "/staff/search?q=admin%40slou")).body?.members ?? []).length);
+// Reports count her too, from the day she first came (her first class), not the day
+// Fitune's import created her.
+const sd_day = new Date(Date.now() - 6 * 3_600_000 - 20 * 86_400_000).toISOString().slice(0, 10);
+const sd_week = (d) => { const t = new Date(`${d}T12:00:00Z`); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
+const sd_before = (await admin("GET", "/admin/dashboard?days=30")).body;
+await admin("POST", "/admin/fitune/import", { kind: "attendance", commit: true, rows: [{ email: `stat-${run}@slou.test`, name: `Stat T${run}`, phone: "", classDate: sd_day, classTime: "08:00", className: "Pulse", status: "attended", payment: "wellhub" }] });
+const sd_after = (await admin("GET", "/admin/dashboard?days=30")).body;
+const sd_n = (d) => d?.signupsByWeek?.find((w) => w.week === sd_week(sd_day))?.n ?? 0;
+check("Reports count a client with no phone, as new in the week of her first class", sd_after?.kpis?.customers === sd_before?.kpis?.customers + 1
+  && sd_after.kpis.newCustomers === sd_before.kpis.newCustomers + 1 && sd_n(sd_after) === sd_n(sd_before) + 1, { before: sd_before?.kpis, after: sd_after?.kpis, week: sd_week(sd_day), b: sd_n(sd_before), a: sd_n(sd_after) });
 // No rate again, so this month's visits add no estimate to the checks that follow.
 await admin("PATCH", "/admin/finance/sources/src-totalpass", { visitRateCents: null, visitNetCents: null });
 const est_sum = (await admin("GET", `/admin/finance/summary?month=${est_month}`)).body;

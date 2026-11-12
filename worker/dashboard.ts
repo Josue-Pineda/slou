@@ -172,6 +172,15 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
     const db = c.env.DB;
     const live = `s.voided_at IS NULL AND date(s.created_at, '${off}') >= '${from}'`;
 
+    // Every client (IS_CLIENT: a phone, a visit or a booking) and the local day she
+    // first showed up: her sign-up, first class or first booking, whichever came first.
+    // Fitune's import created hundreds of users on one day (2026-10-26); counting them
+    // from that day would show a jump that never happened.
+    const CLIENTS_SEEN = `WITH c AS (
+      SELECT u.marketing_opt_in, MIN(date(u.created_at, '${off}'),
+               COALESCE((SELECT MIN(v.class_date) FROM client_visits v WHERE v.user_id = u.id), '9999-12-31'),
+               COALESCE((SELECT MIN(b.class_date) FROM bookings b WHERE b.user_id = u.id), '9999-12-31')) AS first
+      FROM users u WHERE ${IS_CLIENT("u")} AND u.deleted_at IS NULL)`;
     const [kpi, items, byDay, byProduct, byHour, signups, pending, lowStock, customers] = await db.batch([
       db.prepare(`SELECT COUNT(*) AS sales, COALESCE(SUM(total_cents), 0) AS revenue,
                          COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_cents END), 0) AS cash,
@@ -196,17 +205,16 @@ export function registerDashboardRoutes(app: Hono<AppEnv>) {
       // Tickets per hour (it counted smoothies until they left the menu on 2026-10-29).
       db.prepare(`SELECT CAST(strftime('%H', s.created_at, '${off}') AS INTEGER) AS hour, COUNT(*) AS qty
                   FROM sales s WHERE ${live} GROUP BY hour`),
-      db.prepare(`SELECT date(created_at, '${off}', '-6 days', 'weekday 1') AS week, COUNT(*) AS n
-                  FROM users WHERE phone IS NOT NULL AND deleted_at IS NULL
-                    AND date(created_at, '${off}') >= date('${today}', '-83 days') GROUP BY week`),
+      db.prepare(`${CLIENTS_SEEN} SELECT date(first, '-6 days', 'weekday 1') AS week, COUNT(*) AS n
+                  FROM c WHERE first >= date('${today}', '-83 days') GROUP BY week`),
       db.prepare(`SELECT COALESCE(SUM(b / ${STAMPS_PER_REWARD}), 0) AS rewards FROM
                   (SELECT SUM(qty) AS b FROM stamp_events GROUP BY user_id)`),
       db.prepare(`SELECT p.name, (SELECT COALESCE(SUM(m.qty), 0) FROM inventory_movements m WHERE m.product_id = p.id) AS stock
                   FROM products p WHERE p.active = 1 AND p.track_stock = 1 AND stock <= 3 ORDER BY stock`),
-      db.prepare(`SELECT COUNT(*) AS total,
-                         COALESCE(SUM(CASE WHEN date(created_at, '${off}') >= '${from}' THEN 1 END), 0) AS fresh,
+      db.prepare(`${CLIENTS_SEEN} SELECT COUNT(*) AS total,
+                         COALESCE(SUM(CASE WHEN first >= '${from}' THEN 1 END), 0) AS fresh,
                          COALESCE(SUM(marketing_opt_in), 0) AS optIn
-                  FROM users WHERE phone IS NOT NULL AND deleted_at IS NULL`),
+                  FROM c`),
     ]);
 
     type R = Record<string, number>;
