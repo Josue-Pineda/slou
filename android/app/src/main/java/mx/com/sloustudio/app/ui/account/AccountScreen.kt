@@ -1,5 +1,7 @@
 package mx.com.sloustudio.app.ui.account
 
+import androidx.compose.material3.HorizontalDivider
+import com.composables.icons.lucide.ChevronRight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,9 +50,10 @@ fun AccountScreen(model: AppViewModel, onBuy: () -> Unit, extraSettings: @Compos
 
         Panel(Modifier.riseIn(0)) { ProfilePhoto(model) }
 
-        Tag("Paquetes", Modifier.padding(start = 4.dp, top = 4.dp))
+        Tag("Paquetes", Modifier.padding(top = 4.dp))
         Panel(Modifier.riseIn(1)) {
-            LinkRow("Comprar paquete", onClick = onBuy)
+            LinkRow("Comprar paquete", trailing = Lucide.ChevronRight, onClick = onBuy)
+            RowDivider()
             LinkRow("Horario de la semana", trailing = Lucide.ExternalLink) { uri.openUri(ApiConfig.page("sitio/horario")) }
         }
 
@@ -59,11 +62,16 @@ fun AccountScreen(model: AppViewModel, onBuy: () -> Unit, extraSettings: @Compos
         Panel(Modifier.riseIn(2)) {
             extraSettings()
             LinkRow("Aviso de privacidad", trailing = Lucide.ExternalLink) { uri.openUri(ApiConfig.page("privacidad")) }
+            RowDivider()
             LinkRow("Solicitar eliminación de cuenta", color = Slou.danger, trailing = Lucide.ExternalLink) { uri.openUri(ApiConfig.page("privacidad#eliminar-cuenta")) }
+            RowDivider()
             LinkRow("Cerrar sesión", color = Slou.danger, onClick = model::signOut)
         }
     }
 }
+
+@Composable
+private fun RowDivider() = HorizontalDivider(color = Slou.ink.copy(alpha = 0.08f))
 
 /** A tappable line in a card, like a Button or Link row in an iOS List. */
 @Composable
@@ -71,12 +79,12 @@ private fun LinkRow(text: String, color: Color = Slou.ink, trailing: ImageVector
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .clip(Slou.fieldShape)
             .clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, style = MaterialTheme.typography.bodyLarge, color = color, modifier = Modifier.weight(1f))
-        if (trailing != null) Icon(trailing, contentDescription = null, tint = Slou.muted, modifier = Modifier.size(16.dp))
+        if (trailing != null) Icon(trailing, contentDescription = null, tint = Slou.muted, modifier = Modifier.size(18.dp))
     }
 }

@@ -1,5 +1,6 @@
 package mx.com.sloustudio.app.ui.home
 
+import mx.com.sloustudio.app.ui.components.LinkButton
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -199,7 +200,7 @@ private fun NextClassCard(model: AppViewModel, modifier: Modifier = Modifier) {
             }
             Text("${k?.name ?: "Pilates"} · ${Fmt.long(b.date)}", style = MaterialTheme.typography.titleMedium, color = Slou.surface)
             k?.teacher?.let { Text("con $it", style = MaterialTheme.typography.bodyLarge, color = Slou.surface.copy(alpha = 0.75f)) }
-            CardLink("Ver mis clases", Modifier.padding(top = 2.dp)) { model.tab = "reservar"; model.showMine = true }
+            CardLink("Ver mis reservas") { model.tab = "reservar"; model.showMine = true }
         } else {
             Text("No tienes clases reservadas.", style = MaterialTheme.typography.titleMedium, color = Slou.surface)
             CardLink("Reservar una clase") { model.tab = "reservar"; model.showMine = false }
@@ -209,10 +210,7 @@ private fun NextClassCard(model: AppViewModel, modifier: Modifier = Modifier) {
 
 @Composable
 private fun CardLink(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Text(
-        text, style = MaterialTheme.typography.titleSmall, color = Slou.brand,
-        modifier = modifier.clip(Slou.fieldShape).clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
-    )
+    LinkButton(text, onClick, modifier, color = Slou.brand)
 }
 
 @Composable
@@ -238,7 +236,7 @@ private fun QuickAction(title: String, icon: ImageVector, modifier: Modifier, ba
 private fun PackagePanel(model: AppViewModel, onBuy: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().background(Slou.practice, Slou.tileShape).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Tag("TU PAQUETE")
+            Tag("Tu paquete")
             Spacer(Modifier.weight(1f))
             Icon(PilatesIcons.Packages, contentDescription = null, tint = Slou.muted, modifier = Modifier.size(24.dp))
         }
@@ -263,10 +261,7 @@ private fun PackagePanel(model: AppViewModel, onBuy: () -> Unit, modifier: Modif
             p.expiresOn?.let { Text("Vence el ${Fmt.long(it).lowercase()}", style = MaterialTheme.typography.bodyMedium, color = Slou.muted) }
         } else {
             Text("No tienes un paquete vigente.", style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText)
-            Text(
-                "Comprar paquete", style = MaterialTheme.typography.labelLarge, color = Slou.ink,
-                modifier = Modifier.clip(Slou.fieldShape).clickable(role = Role.Button, onClick = onBuy).padding(vertical = 4.dp),
-            )
+            LinkButton("Comprar paquete", onBuy)
         }
     }
 }
@@ -409,20 +404,20 @@ private fun MonthBars(months: List<MyStats.Month>) {
     val top = maxOf(months.maxOfOrNull { it.classes } ?: 1, 1)
     val said = months.joinToString(", ") { "${Fmt.monthShort(it.month)}: ${it.classes}" }
     Row(
-        Modifier.fillMaxWidth().height(104.dp).clearAndSetSemantics { contentDescription = said },
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = said },
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         months.forEach { m ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(if (m.classes > 0) "${m.classes}" else "", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Slou.ink)
+                Text(if (m.classes > 0) "${m.classes}" else "", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = Slou.ink)
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(maxOf(4f, m.classes.toFloat() / top * 70f).dp)
                         .background(if (m.month == months.last().month) Slou.ink else Slou.brand, RoundedCornerShape(5.dp))
                 )
-                Text(Fmt.monthShort(m.month), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Slou.muted)
+                Text(Fmt.monthShort(m.month), style = MaterialTheme.typography.labelSmall, color = Slou.muted, maxLines = 1)
             }
         }
     }

@@ -270,8 +270,8 @@ private fun PostCard(post: Post, onLike: (Post) -> Unit, onClick: () -> Unit, mo
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Logo(height = 14.dp)
             if (post.pinned) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Icon(Lucide.Pin, contentDescription = null, tint = Slou.brand, modifier = Modifier.size(12.dp))
-                Text("Fijada", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = Slou.brand)
+                Icon(Lucide.Pin, contentDescription = null, tint = Slou.brand, modifier = Modifier.size(14.dp))
+                Text("Fijada", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = Slou.muted)
             }
             Spacer(Modifier.weight(1f))
             Text(When.ago(post.createdAt), style = MaterialTheme.typography.bodySmall, color = Slou.muted)

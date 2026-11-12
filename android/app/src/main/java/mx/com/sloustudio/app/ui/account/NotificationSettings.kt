@@ -1,5 +1,10 @@
 package mx.com.sloustudio.app.ui.account
 
+import androidx.compose.material3.MaterialTheme
+import com.composables.icons.lucide.Bell
+import com.composables.icons.lucide.BellRing
+import com.composables.icons.lucide.Lucide
+import mx.com.sloustudio.app.ui.components.LinkButton
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -7,7 +12,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,14 +49,14 @@ fun NotificationSettings() {
                 else scope.launch { Reminders.enable() }
             }
         }, if (Reminders.busy) "Actualizando…" else "Recordatorios de clase")
-        Text("Te avisamos antes de cada clase. El tiempo del recordatorio lo define el estudio.", color = Slou.muted)
+        Text("Te avisamos antes de cada clase. El tiempo del recordatorio lo define el estudio.", style = MaterialTheme.typography.bodyMedium, color = Slou.muted)
         if (Reminders.enabled && allowed) {
-            TextButton(onClick = { scope.launch { Reminders.test() } }, enabled = !Reminders.busy) { Text("Probar notificación") }
-            TextButton(onClick = { Reminders.localTest() }) { Text("Probar aviso en este teléfono") }
+            LinkButton("Probar notificación", { scope.launch { Reminders.test() } }, enabled = !Reminders.busy, icon = Lucide.Bell)
+            LinkButton("Probar aviso en este teléfono", { Reminders.localTest() }, icon = Lucide.BellRing)
         }
         Reminders.status?.let { Text(it, color = Slou.bodyText) }
-        if (denied || !allowed) TextButton(onClick = {
+        if (denied || !allowed) LinkButton("Abrir ajustes de notificaciones", {
             context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-        }) { Text("Abrir ajustes de notificaciones") }
+        })
     }
 }

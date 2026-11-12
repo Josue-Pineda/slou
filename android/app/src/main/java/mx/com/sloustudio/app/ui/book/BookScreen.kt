@@ -1,5 +1,15 @@
 package mx.com.sloustudio.app.ui.book
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.SwitchDefaults
+import com.composables.icons.lucide.CalendarX
+import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.RefreshCw
+import mx.com.sloustudio.app.ui.components.EmptyState
+import mx.com.sloustudio.app.ui.components.LinkButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -102,7 +112,7 @@ fun BookScreen(model: AppViewModel, onBuy: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                if (model.showMine) "Mis clases" else "Reservar",
+                if (model.showMine) "Mis reservas" else "Reservar",
                 style = MaterialTheme.typography.headlineMedium, color = Slou.ink,
             )
             PillSwitch(model.showMine, listOf(false to "Explorar", true to "Mis reservas"), onSelect = { model.showMine = it })
@@ -110,13 +120,11 @@ fun BookScreen(model: AppViewModel, onBuy: () -> Unit) {
         model.error?.let { message ->
             Column(Modifier.padding(horizontal = 16.dp)) {
                 ErrorText(message)
-                TextButton(onClick = { scope.launch {
+                LinkButton("Reintentar", { scope.launch {
                     refreshing = true
                     model.refreshSchedule()
                     refreshing = false
-                } }, enabled = !refreshing) {
-                    Text("Reintentar")
-                }
+                } }, enabled = !refreshing, icon = Lucide.RefreshCw)
             }
         }
         PullToRefreshBox(
@@ -180,7 +188,7 @@ private fun Classes(model: AppViewModel, onBuy: () -> Unit) {
         }
         val classes = s.classes.filter { it.date == selected && (!it.started || it.mine != null) && (teacher.isEmpty() || (it.teacherId ?: it.teacher) == teacher) && (classType.isEmpty() || (it.classTypeId ?: it.name) == classType) && (period.isEmpty() || if (period == "morning") it.time < "12:00" else it.time >= "12:00") && (!available || (!it.started && it.free > 0)) }
         if (s.open && classes.isEmpty()) item {
-            Text(if (days.isEmpty()) "No hay clases publicadas por ahora." else "No hay clases disponibles para este día.", style = MaterialTheme.typography.bodyMedium, color = Slou.muted, modifier = Modifier.padding(16.dp))
+            EmptyState(Lucide.CalendarX, if (days.isEmpty()) "No hay clases publicadas por ahora." else "No hay clases disponibles para este día.")
         }
         if (classes.isNotEmpty()) item(key = selected) {
             Column(Modifier.padding(horizontal = 16.dp).riseIn(0).fillMaxWidth().background(Slou.surface, Slou.tileShape)) {
@@ -195,18 +203,24 @@ private fun Classes(model: AppViewModel, onBuy: () -> Unit) {
     if (showFilters) ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = Slou.page) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Filtros", style = MaterialTheme.typography.titleLarge, color = Slou.ink)
             FilterMenu("Maestra", teacher, s.classes.distinctBy { it.teacherId ?: it.teacher }.map { (it.teacherId ?: it.teacher) to it.teacher }) { teacher = it }
             FilterMenu("Tipo de clase", classType, s.classes.distinctBy { it.classTypeId ?: it.name }.map { (it.classTypeId ?: it.name) to it.name }) { classType = it }
             FilterMenu("Horario", period, listOf("morning" to "Mañana", "afternoon" to "Tarde")) { period = it }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Con lugares", Modifier.weight(1f))
-                Switch(checked = available, onCheckedChange = { available = it }, modifier = Modifier.semantics { contentDescription = "Con lugares" })
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).background(Slou.surface, Slou.fieldShape).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Solo con lugares", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = Slou.ink)
+                Switch(
+                    checked = available, onCheckedChange = { available = it }, modifier = Modifier.semantics { contentDescription = "Solo con lugares" },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Slou.surface, checkedTrackColor = Slou.ink,
+                        uncheckedThumbColor = Slou.muted, uncheckedTrackColor = Slou.passMid, uncheckedBorderColor = Slou.ink.copy(alpha = 0.15f),
+                    ),
+                )
             }
             PrimaryButton("Ver clases", onClick = { showFilters = false })
-            if (activeFilters > 0) TextButton(onClick = clearFilters) { Text("Limpiar filtros") }
+            if (activeFilters > 0) LinkButton("Limpiar filtros", clearFilters, Modifier.align(Alignment.CenterHorizontally), icon = Lucide.X)
         }
     }
     picked?.let { k -> BookSheet(model, k, onClose = { picked = null }, onBuy = onBuy) }
@@ -216,7 +230,19 @@ private fun Classes(model: AppViewModel, onBuy: () -> Unit) {
 private fun FilterMenu(label: String, selected: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { expanded = true }) { Text("$label: ${options.find { it.first == selected }?.second ?: "Todos"}") }
+        // A field with its label, the chosen value and a chevron: "Maestra: Todos" as
+        // loose bold text did not say it opens a list.
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Slou.fieldShape).background(Slou.surface)
+                .clickable(role = Role.DropdownList, onClick = { expanded = true }).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Tag(label)
+                Text(options.find { it.first == selected }?.second ?: "Todos", style = MaterialTheme.typography.bodyLarge, color = Slou.ink)
+            }
+            Icon(Lucide.ChevronDown, contentDescription = null, tint = Slou.muted, modifier = Modifier.size(20.dp))
+        }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(text = { Text("Todos") }, onClick = { onSelect(""); expanded = false })
             options.forEach { (id, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { onSelect(id); expanded = false }) }
@@ -228,11 +254,12 @@ private fun FilterMenu(label: String, selected: String, options: List<Pair<Strin
 private fun DayChip(iso: String, on: Boolean, onClick: () -> Unit) {
     Column(
         Modifier
-            .size(width = 56.dp, height = 62.dp)
+            .sizeIn(minWidth = 56.dp, minHeight = 62.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(if (on) Slou.ink else Slou.surface)
             .semantics { selected = on }
-            .clickable(role = Role.Tab, onClick = onClick),
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
@@ -249,8 +276,8 @@ private fun ClassRow(k: Schedule.Klass, onClick: () -> Unit) {
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(Modifier.width(82.dp).heightIn(min = 64.dp).background(Slou.passMid, RoundedCornerShape(10.dp)).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(Fmt.time(k.time), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Slou.ink)
+        Column(Modifier.width(82.dp * maxOf(1f, LocalDensity.current.fontScale)).heightIn(min = 64.dp).background(Slou.passMid, RoundedCornerShape(10.dp)).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(Fmt.time(k.time), style = MaterialTheme.typography.titleSmall, color = Slou.ink, maxLines = 1, softWrap = false)
             Icon(mx.com.sloustudio.app.ui.components.PilatesIcons.Booking, null, tint = Slou.ink, modifier = Modifier.size(22.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -325,7 +352,7 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
                         onBuy()
                     }
                 })
-                TextButton(onClick = ::dismiss) { Text("Volver a horarios") }
+                LinkButton("Volver a horarios", ::dismiss, Modifier.align(Alignment.CenterHorizontally), chevron = false)
             } else if (askWaiver) {
                 // iOS opens this as a second sheet; here it takes the place of the reservation details.
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -418,30 +445,32 @@ private fun MyClasses(model: AppViewModel, onBuy: () -> Unit) {
             }
         }
         if (upcoming.isEmpty()) item(key = "empty") {
-            Text(
-                "No tienes clases reservadas.", style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText,
-                modifier = Modifier.fillMaxWidth().background(Slou.surface, Slou.tileShape).padding(16.dp),
-            )
+            EmptyState(Lucide.CalendarX, "No tienes clases reservadas.")
         }
         items(upcoming.size, key = { upcoming[it].id }) { i ->
             val b = upcoming[i]
-            Row(
-                Modifier.riseIn(i).fillMaxWidth().background(Slou.surface, Slou.tileShape).padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val klass = s.classes.firstOrNull { it.date == b.date && it.time == b.time }
+            Column(Modifier.riseIn(i).fillMaxWidth().background(Slou.surface, Slou.tileShape).padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(Fmt.time(b.time), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Slou.ink, modifier = Modifier.weight(1f))
+                    val waiting = b.status == "waitlist"
                     Text(
-                        s.classes.firstOrNull { it.date == b.date && it.time == b.time }?.name ?: "Clase",
-                        style = MaterialTheme.typography.titleMedium, color = Slou.ink,
-                    )
-                    s.classes.firstOrNull { it.date == b.date && it.time == b.time }?.let { klass -> TextButton(onClick = { detail = klass }) { Text("Ver clase") } }
-                    Text("${Fmt.long(b.date)} · ${Fmt.time(b.time)}", style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText)
-                    Text(
-                        if (b.status == "waitlist") "Lista de espera${b.position?.let { " · posición $it" } ?: ""}" else "Lugar reservado",
-                        style = MaterialTheme.typography.bodyMedium, color = Slou.muted,
+                        if (waiting) "Lista de espera${b.position?.let { " · posición $it" } ?: ""}" else "Lugar reservado",
+                        style = MaterialTheme.typography.labelMedium, color = if (waiting) Slou.warnText else Slou.ok,
+                        modifier = Modifier.background(if (waiting) Slou.warnBg else Slou.practice, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
-                TextButton(onClick = { confirm = b }) { Text("Cancelar", style = MaterialTheme.typography.labelLarge, color = Slou.danger) }
+                Text(Fmt.long(b.date), style = MaterialTheme.typography.titleMedium, color = Slou.ink, modifier = Modifier.padding(top = 2.dp))
+                Text(
+                    listOfNotNull(klass?.name ?: "Clase", klass?.teacher?.let { "con $it" }).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText, modifier = Modifier.padding(top = 4.dp),
+                )
+                HorizontalDivider(Modifier.padding(top = 12.dp), color = Slou.ink.copy(alpha = 0.08f))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (klass != null) LinkButton("Ver clase", { detail = klass })
+                    Spacer(Modifier.weight(1f))
+                    LinkButton("Cancelar", { confirm = b }, color = Slou.danger, chevron = false)
+                }
             }
         }
         item(key = "buy") {
@@ -450,7 +479,8 @@ private fun MyClasses(model: AppViewModel, onBuy: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Icon(Lucide.ShoppingBag, contentDescription = null, tint = Slou.ink, modifier = Modifier.size(20.dp))
-                Text("Comprar paquete", style = MaterialTheme.typography.bodyLarge, color = Slou.ink)
+                Text("Comprar paquete", style = MaterialTheme.typography.bodyLarge, color = Slou.ink, modifier = Modifier.weight(1f))
+                Icon(Lucide.ChevronRight, contentDescription = null, tint = Slou.muted, modifier = Modifier.size(20.dp))
             }
         }
     }

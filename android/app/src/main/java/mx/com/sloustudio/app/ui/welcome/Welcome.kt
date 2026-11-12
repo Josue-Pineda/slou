@@ -1,5 +1,7 @@
 package mx.com.sloustudio.app.ui.welcome
 
+import mx.com.sloustudio.app.ui.components.LinkButton
+import mx.com.sloustudio.app.ui.components.SecondaryButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +15,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,11 +109,9 @@ private fun WelcomeScreen(model: AppViewModel, open: (String) -> Unit) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (biometric) PrimaryButton("Entrar con huella o rostro", onClick = { biometricSignIn() })
             PrimaryButton("Entrar", onClick = { open("entrar") }, tint = if (biometric) Slou.brand else Slou.ink)
-            PrimaryButton("Crear mi cuenta", onClick = { open("register") }, tint = Slou.brand)
+            SecondaryButton("Crear mi cuenta", onClick = { open("register") })
             if (error != null) Text(error!!, style = MaterialTheme.typography.bodySmall, color = Slou.danger, textAlign = TextAlign.Center)
-            TextButton(onClick = { uri.openUri(ApiConfig.page("sitio")) }) {
-                Text("Ver paquetes y horario", style = MaterialTheme.typography.bodySmall, color = Slou.muted)
-            }
+            LinkButton("Ver paquetes y horario", { uri.openUri(ApiConfig.page("sitio")) })
         }
     }
 }
@@ -173,8 +172,8 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
                     PrimaryButton(if (busy) "Entrando…" else "Entrar con contraseña", enabled = !busy && to.isNotBlank() && password.isNotEmpty(), onClick = {
                         act { handle(Api.postFor<SignInResult, Map<String, String>>("/auth/password", mapOf("email" to to, "password" to password))) }
                     })
-                    TextButton(enabled = !busy, onClick = { passwordMode = false; resetPassword = true; channel = "email"; sent = false; password = ""; error = null }) { Text("Crear o recuperar contraseña", color = Slou.ink) }
-                    TextButton(enabled = !busy, onClick = { passwordMode = false; resetPassword = false; password = ""; error = null }) { Text("Usar código por correo", color = Slou.ink) }
+                    LinkButton("Crear o recuperar contraseña", { passwordMode = false; resetPassword = true; channel = "email"; sent = false; password = ""; error = null }, enabled = !busy)
+                    LinkButton("Usar código por correo", { passwordMode = false; resetPassword = false; password = ""; error = null }, enabled = !busy)
                 }
                 if (!passwordMode && codes) Panel {
                     if (!sent) {
@@ -197,7 +196,7 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
                                 channel == "phone" -> ""
                                 else -> "Si es tu primera vez, con eso creas tu cuenta."
                             },
-                            style = MaterialTheme.typography.bodySmall, color = Slou.muted,
+                            style = MaterialTheme.typography.bodyMedium, color = Slou.muted,
                         )
                     } else {
                         Tag("Código de 6 dígitos")
@@ -211,15 +210,15 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
                         PrimaryButton(if (busy) "Revisando…" else "Entrar", enabled = !busy && code.length == 6 && (!resetPassword || (password.codePointCount(0, password.length) in 15..128)), onClick = {
                             act { handle(Api.postFor<SignInResult, Map<String, String>>("/auth/code/verify", mapOf("channel" to channel, "to" to to, "code" to code) + if (resetPassword) mapOf("newPassword" to password) else emptyMap())) }
                         })
-                        Text("Lo mandamos a $to. Vence en 10 minutos.", style = MaterialTheme.typography.bodySmall, color = Slou.muted)
-                        TextButton(enabled = !busy, onClick = {
+                        Text("Lo mandamos a $to. Vence en 10 minutos.", style = MaterialTheme.typography.bodyMedium, color = Slou.muted)
+                        LinkButton("Mandar otro código", {
                             act { Api.postFor<CodeSent, CodeBody>("/auth/code/send", CodeBody(channel, to, Integrity.proof(context, config!!))).devCode?.let { code = it } }
-                        }) { Text("Mandar otro código", color = Slou.ink) }
-                        TextButton(onClick = { sent = false; code = "" }) { Text("Cambiar ${if (channel == "email") "correo" else "celular"}", color = Slou.ink) }
+                        }, enabled = !busy)
+                        LinkButton("Cambiar ${if (channel == "email") "correo" else "celular"}", { sent = false; code = "" })
                     }
                 }
                 if (doors?.password == true && !passwordMode && !sent) {
-                    TextButton(enabled = !busy, onClick = { passwordMode = true; resetPassword = false; error = null }) { Text("Usar correo y contraseña", color = Slou.ink) }
+                    LinkButton("Usar correo y contraseña", { passwordMode = true; resetPassword = false; error = null }, enabled = !busy)
                 }
                 val googleClient = config?.googleClientId
                 if (doors?.google == true && googleClient != null) {

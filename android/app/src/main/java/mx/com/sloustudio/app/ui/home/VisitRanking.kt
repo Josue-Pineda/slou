@@ -1,5 +1,19 @@
 package mx.com.sloustudio.app.ui.home
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.Trophy
+import mx.com.sloustudio.app.ui.components.EmptyState
+import mx.com.sloustudio.app.ui.components.LinkButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,9 +46,19 @@ import mx.com.sloustudio.app.ui.theme.Slou
 
 @Composable
 fun VisitRankingCard(onOpen: () -> Unit) {
-    Panel {
-        Text("Ranking del mes", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
-        TextButton(onClick = onOpen) { Text("Ver ranking") }
+    // One whole row to tap, like "SLOU Studio" above it: a title with a loose
+    // "Ver ranking" under it did not read as a button.
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(Slou.tileShape).background(Slou.surface)
+            .clickable(role = Role.Button, onClick = onOpen).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Lucide.Trophy, contentDescription = null, tint = Slou.ink, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Ranking del mes", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
+            Text("Quién ha venido más este mes", style = MaterialTheme.typography.bodyMedium, color = Slou.muted)
+        }
+        Icon(Lucide.ChevronRight, contentDescription = null, tint = Slou.muted, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -61,7 +84,7 @@ fun VisitRankingScreen(onClose: () -> Unit) {
         val current = ranking
         if (current == null) {
             if (error == null) SkeletonList(rows = 3)
-            else TextButton(onClick = { scope.launch { load() } }) { Text("Reintentar") }
+            else LinkButton("Reintentar", { scope.launch { load() } }, icon = Lucide.RefreshCw)
         } else {
             Panel {
                 ToggleRow(current.participating, { participating ->
@@ -82,7 +105,7 @@ fun VisitRankingScreen(onClose: () -> Unit) {
                 }, "Mostrar mi primer nombre")
             }
             if (current.entries.isEmpty()) {
-                Text("Aún no hay participantes con asistencias este mes.", color = Slou.muted)
+                EmptyState(Lucide.Trophy, "Aún no hay participantes con asistencias este mes.")
             } else {
                 Panel {
                     current.entries.forEachIndexed { i, entry ->

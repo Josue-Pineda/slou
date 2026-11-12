@@ -1,5 +1,9 @@
 package mx.com.sloustudio.app.ui.account
 
+import com.composables.icons.lucide.Camera
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Trash2
+import mx.com.sloustudio.app.ui.components.LinkButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,11 +78,11 @@ fun ProfilePhoto(model: AppViewModel) {
             Text(user.email, style = MaterialTheme.typography.bodyMedium, color = Slou.muted)
         }
     }
-    TextButton(enabled = !busy, onClick = {
-        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-    }) { Text(if (busy) "Guardando…" else if (user.photoUrl == null) "Agregar foto" else "Cambiar foto") }
-    if (profile.customPhoto) TextButton(enabled = !busy, onClick = {
-        update { Api.delete("/me/profile-photo") }
-    }) { Text("Quitar foto elegida") }
+    LinkButton(
+        if (busy) "Guardando…" else if (user.photoUrl == null) "Agregar foto" else "Cambiar foto",
+        onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        enabled = !busy, icon = Lucide.Camera,
+    )
+    if (profile.customPhoto) LinkButton("Quitar foto elegida", onClick = { update { Api.delete("/me/profile-photo") } }, enabled = !busy, icon = Lucide.Trash2)
     ErrorText(error)
 }

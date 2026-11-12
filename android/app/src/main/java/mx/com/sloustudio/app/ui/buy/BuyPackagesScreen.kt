@@ -1,5 +1,10 @@
 package mx.com.sloustudio.app.ui.buy
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.text.font.FontWeight
 import android.content.ActivityNotFoundException
 import android.content.Context
 import androidx.browser.customtabs.CustomTabColorSchemeParams
@@ -109,12 +114,15 @@ fun BuyPackagesScreen(model: AppViewModel, onClose: () -> Unit) {
                     Text("Por ahora no hay paquetes a la venta en línea. Cómpralo en recepción.", color = Slou.bodyText)
                 }
                 s.packages.forEachIndexed { i, p ->
-                    Panel(Modifier.riseIn(i)) {
-                        Text(p.name, style = MaterialTheme.typography.titleMedium, color = Slou.ink)
+                    Column(
+                        Modifier.riseIn(i).fillMaxWidth().background(Slou.surface, Slou.tileShape).padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(p.name, style = MaterialTheme.typography.titleLarge, color = Slou.ink)
                         Text(p.terms, style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText)
-                        p.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText) }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(Money.mxn(p.priceCents), style = MaterialTheme.typography.titleLarge, color = Slou.ink)
+                        p.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Slou.muted) }
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(Money.mxn(p.priceCents), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = Slou.ink)
                             Spacer(Modifier.weight(1f))
                             Button(
                                 onClick = {
@@ -132,14 +140,14 @@ fun BuyPackagesScreen(model: AppViewModel, onClose: () -> Unit) {
                                     containerColor = Slou.ink, contentColor = Slou.surface,
                                     disabledContainerColor = Slou.ink.copy(alpha = 0.35f), disabledContentColor = Slou.surface.copy(alpha = 0.7f),
                                 ),
-                                modifier = Modifier.heightIn(min = 44.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) { Text(if (busy == p.id) "Abriendo…" else "Comprar", style = MaterialTheme.typography.labelLarge) }
                         }
                     }
                 }
                 Text(
                     "Pagas con tarjeta en la página segura de Stripe. Los paquetes son individuales.",
-                    style = MaterialTheme.typography.bodySmall, color = Slou.muted,
+                    style = MaterialTheme.typography.bodyMedium, color = Slou.muted,
                 )
             }
             s.url != null -> Panel {

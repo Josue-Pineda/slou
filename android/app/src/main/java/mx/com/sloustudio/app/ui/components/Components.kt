@@ -68,6 +68,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.Lucide
 import mx.com.sloustudio.app.R
 import mx.com.sloustudio.app.ui.theme.LocalReduceMotion
 import mx.com.sloustudio.app.ui.theme.Slou
@@ -129,6 +137,66 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
         ),
         modifier = modifier.fillMaxWidth().heightIn(min = 50.dp).pressable(interaction),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+}
+
+/** The second choice next to a PrimaryButton: same capsule, ink outline on the canvas. */
+@Composable
+fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val interaction = remember { MutableInteractionSource() }
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interaction,
+        shape = CircleShape,
+        border = BorderStroke(1.5.dp, Slou.ink.copy(alpha = if (enabled) 1f else 0.35f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Slou.ink, disabledContentColor = Slou.ink.copy(alpha = 0.5f)),
+        modifier = modifier.fillMaxWidth().heightIn(min = 50.dp).pressable(interaction),
+    ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+}
+
+/**
+ * A text action that reads as one: it starts at the content edge (a Material
+ * TextButton sits 12 dp in), is 48 dp tall and carries an icon or a chevron.
+ */
+@Composable
+fun LinkButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color = Slou.ink,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    chevron: Boolean = icon == null,
+) {
+    val tone = if (enabled) color else color.copy(alpha = 0.5f)
+    Row(
+        modifier
+            .heightIn(min = 48.dp)
+            .clip(Slou.fieldShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(18.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = tone, modifier = Modifier.weight(1f, fill = false))
+        if (chevron) Icon(Lucide.ChevronRight, contentDescription = null, tint = tone, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Nothing to show yet: an icon and one line, centered, instead of a stray grey sentence. */
+@Composable
+fun EmptyState(icon: ImageVector, text: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(56.dp).background(Slou.ink.copy(alpha = 0.06f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = Slou.muted, modifier = Modifier.size(26.dp))
+        }
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText, textAlign = TextAlign.Center)
+    }
 }
 
 /** A tap answers right away: the control gives a little under the finger. */

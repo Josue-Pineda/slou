@@ -122,7 +122,7 @@ fun SignedIn(model: AppViewModel) {
                         selected = tab == t.id,
                         onClick = { clients = false; model.tab = t.id },
                         icon = { Icon(t.icon, contentDescription = null) },
-                        label = { Text(t.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 11.sp)) },
+                        label = { Text(t.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, autoSize = TextAutoSize.StepBased(10.sp, 12.sp)) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Slou.ink, selectedTextColor = Slou.ink, indicatorColor = Slou.brand,
                             unselectedIconColor = Slou.muted, unselectedTextColor = Slou.muted,
