@@ -6,7 +6,7 @@ import { CustomerForm, ImportCustomers, type CustomerFields } from "./CustomerAd
 import { ClientProfile, Section } from "./ClientProfile";
 
 interface Row {
-  id: string; publicId: string; firstName: string; lastName: string; name: string; email: string; phone: string; createdAt: string; marketingOptIn: boolean; birthday: string | null;
+  id: string; publicId: string; firstName: string; lastName: string; name: string; email: string; phone: string | null; createdAt: string; marketingOptIn: boolean; birthday: string | null;
   referralSource?: string | null; favorite?: string | null; balance: number; rewardsAvailable?: number; smoothies: number; lastVisit: string | null;
 }
 interface Change { action: string; changes: Record<string, [unknown, unknown]> | null; createdAt: string; staffName: string }
@@ -53,7 +53,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
     }
   };
 
-  const edit = (r: Row) => setForm({ id: r.id, initial: { firstName: r.firstName, lastName: r.lastName, phone: r.phone, email: r.email, marketingOptIn: r.marketingOptIn } });
+  const edit = (r: Row) => setForm({ id: r.id, initial: { firstName: r.firstName, lastName: r.lastName, phone: r.phone ?? "", email: r.email, marketingOptIn: r.marketingOptIn } });
 
   const remove = async (r: Row) => {
     if (!window.confirm(`¿Borrar a ${r.name}? Se eliminan sus datos y su cuenta deja de funcionar. Sus ventas pasadas se conservan sin su nombre. No se puede deshacer.`)) return;
@@ -110,7 +110,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
               {rows.map((r) => (
                 <tr key={r.id} onClick={() => openRow(r)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && openRow(r)}>
                   <td><strong>{r.name}</strong><span className="muted block">{r.email}</span></td>
-                  <td className="mono">{r.phone}</td>
+                  <td className={r.phone ? "mono" : "muted"}>{r.phone ?? "Sin teléfono"}</td>
                   <td>{r.lastVisit ? dateOf(`${r.lastVisit}T12:00:00`) : <span className="muted">Nunca</span>}</td>
                   {isAdmin ? (
                     <>
@@ -130,7 +130,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
           <dl className="facts contact-facts">
             {isAdmin ? <div><dt>Cómo nos conoció</dt><dd>{open.row.referralSource ? REFERRAL[open.row.referralSource] ?? open.row.referralSource : "—"}</dd></div> : null}
             <div><dt>Registro</dt><dd>{dateOf(open.row.createdAt)}</dd></div>
-            <div><dt>Contacto</dt><dd className="mono">{open.row.phone}</dd></div>
+            <div><dt>Contacto</dt><dd className={open.row.phone ? "mono" : "muted"}>{open.row.phone ?? "Sin teléfono"}</dd></div>
             <div className="full"><dt>Correo</dt><dd>{open.row.email}</dd></div>
           </dl>
           <div className="head-actions">

@@ -85,18 +85,22 @@ export async function upsertGoogleUser(
   return row;
 }
 
-// Customers are the rows with a phone. Staff and admin Google accounts are
-// separate identities: they never show up in search and have no card to stamp.
+// A client registered (her phone) or came to class without registering: Fitune and
+// the platforms bring visits and bookings of people SLOU has no phone for. Staff
+// and admin Google accounts have neither, so they never show up as clients.
+export const IS_CLIENT = (u = "users") =>
+  `(${u}.phone IS NOT NULL OR EXISTS (SELECT 1 FROM client_visits cv WHERE cv.user_id = ${u}.id) OR EXISTS (SELECT 1 FROM bookings cb WHERE cb.user_id = ${u}.id))`;
+
 export async function customerByPublicId(env: Env, publicId: string): Promise<UserRow | null> {
   return env.DB.prepare(
-    `SELECT ${USER_COLUMNS} FROM users WHERE public_id = ? AND phone IS NOT NULL AND deleted_at IS NULL`,
+    `SELECT ${USER_COLUMNS} FROM users WHERE public_id = ? AND ${IS_CLIENT()} AND deleted_at IS NULL`,
   )
     .bind(publicId)
     .first<UserRow>();
 }
 
 export async function customerById(env: Env, id: string): Promise<UserRow | null> {
-  return env.DB.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ? AND phone IS NOT NULL AND deleted_at IS NULL`)
+  return env.DB.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ? AND ${IS_CLIENT()} AND deleted_at IS NULL`)
     .bind(id)
     .first<UserRow>();
 }

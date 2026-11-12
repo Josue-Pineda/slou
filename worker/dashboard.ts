@@ -4,6 +4,7 @@ import { requireRole } from "./auth";
 import { STAMPS_PER_REWARD, STUDIO_BEDS } from "./rules";
 import { localDate, localToday, offsetHours, tz } from "./util";
 import { RETURNED_SQL } from "./messages";
+import { IS_CLIENT } from "./db";
 
 const PERIODS = [7, 30, 90] as const;
 
@@ -31,7 +32,7 @@ export interface CustomerRow {
   first_name: string | null;
   last_name: string | null;
   email: string;
-  phone: string;
+  phone: string | null;
   created_at: string;
   marketing_opt_in: number;
   birthday: string | null;
@@ -66,7 +67,7 @@ export const CUSTOMER_SQL = (filter: string, off = "-6 hours", limit: number | n
                SELECT customer_id AS user_id, date(created_at, '${off}') AS d FROM sales WHERE voided_at IS NULL AND customer_id IS NOT NULL
                UNION ALL SELECT user_id, class_date FROM client_visits WHERE status = 'attended' AND class_date <= date('now', '${off}')
              ) GROUP BY user_id) lv ON lv.user_id = u.id
-  WHERE u.phone IS NOT NULL AND u.deleted_at IS NULL ${(CUSTOMER_FILTERS[filter] ?? "").replace("{OFF}", off)}
+  WHERE ${IS_CLIENT("u")} AND u.deleted_at IS NULL ${(CUSTOMER_FILTERS[filter] ?? "").replace("{OFF}", off)}
     AND (? = '' OR LOWER(u.first_name || ' ' || COALESCE(u.last_name, '')) LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)
   ORDER BY u.created_at DESC
   ${limit ? `LIMIT ${limit}` : ""}`;

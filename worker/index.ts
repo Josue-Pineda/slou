@@ -7,7 +7,7 @@ import { Hono, type Context } from "hono";
 import type { AppEnv } from "./env";
 import { getCookie } from "hono/cookie";
 import { devLoginEnabled, endSession, requireRole, sameOrigin, SESSION_DAYS, startSession, verifyGoogleCredential } from "./auth";
-import { balanceOf, now, randomToken, roleFor, toSessionUser, upsertGoogleUser, USER_COLUMNS, customerById, customerByPublicId, type UserRow } from "./db";
+import { balanceOf, now, randomToken, roleFor, toSessionUser, upsertGoogleUser, USER_COLUMNS, customerById, customerByPublicId, IS_CLIENT, type UserRow } from "./db";
 import { cleanName, normalizeEmail, normalizePhone, REFERRAL_SOURCES } from "./validate";
 import { memberView } from "./members";
 import { registerProductRoutes } from "./products";
@@ -277,7 +277,7 @@ app.get("/staff/search", requireRole("staff"), async (c) => {
   const digits = q.replace(/\D/g, "");
   const { results } = await c.env.DB.prepare(
     `SELECT ${USER_COLUMNS} FROM users
-     WHERE phone IS NOT NULL AND deleted_at IS NULL AND (
+     WHERE ${IS_CLIENT()} AND deleted_at IS NULL AND (
        LOWER(first_name || ' ' || COALESCE(last_name, '')) LIKE ? OR email LIKE ?
        OR (? <> '' AND phone LIKE ?)
      )

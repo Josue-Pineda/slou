@@ -401,7 +401,7 @@ struct ClientDetail: View {
                 }
                 .padding(.vertical, 4)
                 Button("Nueva venta") { staff.sell(to: member) }
-                if profile?.phone != nil { Button("Editar sus datos") { editing = true } }
+                if profile != nil { Button("Editar sus datos") { editing = true } }
             }
             if let p = profile {
                 Section("Paquetes") {

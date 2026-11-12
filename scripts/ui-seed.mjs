@@ -79,4 +79,7 @@ await call("POST", "/staff/classes/extra", { date: today, time: "21:30", teacher
 await call("POST", "/staff/bookings", { userId: capUser.id, date: today, time: "21:30", via: "totalpass" });
 const capClass = "21:30";
 
+// A client Fitune brought with no phone: she is in Clientas as «Sin teléfono».
+await call("POST", "/admin/fitune/import", { kind: "attendance", commit: true, rows: [{ email: `sintel-${run}@slou.test`, name: `Ximena Alejandra Bustamante Echeverría ${run}`, phone: "", classDate: `${month}-01`, classTime: "07:00", className: "Pulse", status: "attended", payment: "wellhub" }] });
+
 console.log(`ui-seed ${run}: listo (${today}). Paquete en línea: /staff/productos/${pack.id}. Tope de TotalPass en la clase de ${capClass ?? "—"}. Ahora corre uiAudit() en el navegador.`);

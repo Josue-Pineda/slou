@@ -1259,6 +1259,16 @@ const cap_prof = (await staff("GET", `/staff/customers/${cap_user?.id}/profile`)
 check("her profile says she used her 12 paid TotalPass visits this month", cap_prof?.platformCap?.length === 1 && cap_prof.platformCap[0].platform === "TotalPass" && cap_prof.platformCap[0].visits === 12 && cap_prof.platformCap[0].cap === 12, { user: cap_user, cap: cap_prof?.platformCap });
 const cap_alert = ((await staff("GET", "/staff/home")).body?.alerts ?? []).find((a) => a.text.includes("tope de TotalPass"));
 check("home tells staff who reached the TotalPass cap, to offer a studio package", cap_alert?.text.includes(`Tope T${run} (12)`) && cap_alert.text.includes("paquete del estudio"), cap_alert);
+// A client Fitune brought with no phone is still a client: Clientas and the Front Desk
+// search find her, and staff can add her phone.
+const np_list = (await staff("GET", `/staff/customers?q=${encodeURIComponent(`Tope T${run}`)}`)).body?.customers ?? [];
+const np_search = (await staff("GET", `/staff/search?q=${encodeURIComponent(`Tope T${run}`)}`)).body?.members ?? [];
+const np_phone = `57${String(Date.now()).slice(-8)}`;
+const np_edit = await staff("PATCH", `/staff/customers/${cap_user?.id}`, { firstName: "Tope", lastName: `T${run}`, phone: np_phone, email: `tope-${run}@slou.test`, marketingOptIn: false });
+const np_after = (await staff("GET", `/staff/customers?q=${np_phone}`)).body?.customers ?? [];
+check("a client with visits and no phone shows in Clientas and search, and her phone can be added", np_list.some((x) => x.id === cap_user?.id && x.phone === null)
+  && np_search.some((x) => x.id === cap_user?.id) && np_edit.status === 200 && np_after.some((x) => x.id === cap_user?.id), { np_list, np_search, np_edit: np_edit.body });
+check("staff accounts (no phone, no classes) are still not clients", !((await staff("GET", "/staff/customers?q=admin%40slou")).body?.customers ?? []).length && !((await staff("GET", "/staff/search?q=admin%40slou")).body?.members ?? []).length);
 // No rate again, so this month's visits add no estimate to the checks that follow.
 await admin("PATCH", "/admin/finance/sources/src-totalpass", { visitRateCents: null, visitNetCents: null });
 const est_sum = (await admin("GET", `/admin/finance/summary?month=${est_month}`)).body;

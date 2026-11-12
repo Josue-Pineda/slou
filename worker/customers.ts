@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { requireRole } from "./auth";
-import { now, randomToken, USER_COLUMNS, customerById, type UserRow } from "./db";
+import { now, randomToken, USER_COLUMNS, customerById, IS_CLIENT, type UserRow } from "./db";
 import { cleanName, normalizeEmail, normalizePhone } from "./validate";
 import { CUSTOMER_SQL, type CustomerRow } from "./dashboard";
 import { STAMPS_PER_REWARD } from "./rules";
@@ -90,10 +90,10 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
   app.patch("/staff/customers/:id", requireRole("staff"), async (c) => {
     const current = await c.env.DB.prepare(
       `SELECT id, first_name, last_name, phone, email, marketing_opt_in FROM users
-       WHERE id = ? AND phone IS NOT NULL AND deleted_at IS NULL`,
+       WHERE id = ? AND ${IS_CLIENT()} AND deleted_at IS NULL`,
     )
       .bind(c.req.param("id"))
-      .first<{ id: string; first_name: string; last_name: string; phone: string; email: string; marketing_opt_in: number }>();
+      .first<{ id: string; first_name: string; last_name: string; phone: string | null; email: string; marketing_opt_in: number }>();
     if (!current) return c.json({ error: "member_not_found" }, 404);
     const input = parseCustomer(await c.req.json());
     if ("error" in input) return c.json(input, 400);
