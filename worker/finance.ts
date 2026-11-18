@@ -824,7 +824,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   app.post("/admin/finance/payments/batch", admin, async (c) => {
     const b = await c.req.json<{ date?: string; weekStart?: string; payments?: { teacherId?: string; amountCents?: number; method?: string; paidFrom?: string }[] }>();
     const date = b.date ?? localToday(c.env);
-    if (!isDate(date)) return bad(c, "invalid_date");
+    // A payment already made: any past day, never a future one.
+    if (!isDate(date) || date > localToday(c.env)) return bad(c, "invalid_date");
     // The week it settles: the one chosen on the board, else the week of the payment.
     const weekStart = weekOf(isDate(b.weekStart) ? b.weekStart : date)[0];
     if (!Array.isArray(b.payments) || !b.payments.length || b.payments.length > 30) return bad(c, "invalid_amount");
@@ -1298,7 +1299,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (!spec || !b.id) return bad(c, "not_found", 404);
     if (!isCents(b.amountCents, b.table === "income" ? 0 : 1)) return bad(c, "invalid_amount");
     if (b.date && !isDate(b.date)) return bad(c, "invalid_date");
-    if (b.table === "payments" && !b.date) return bad(c, "invalid_date");
+    if (b.table === "payments" && (!b.date || b.date > localToday(c.env))) return bad(c, "invalid_date");
     const row = await c.env.DB.prepare(`SELECT * FROM ${spec.table} WHERE id = ? AND voided_at IS NULL`).bind(b.id).first<Record<string, unknown>>();
     if (!row) return bad(c, "not_found", 404);
     const concept = b.table === "expenses" && b.concept !== undefined ? optText(b.concept, 80) : null;

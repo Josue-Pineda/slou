@@ -70,6 +70,9 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
   const [other, setOther] = useState<Row | null>(null);
   const [extra, setExtra] = useState<Row | null>(null);
   const [edit, setEdit] = useState<{ row: Row; item: Item; date: string } | null>(null);
+  // The day the quick payments ("Pagar semana", "Pagar a todas") are dated: today unless changed.
+  const [payDate, setPayDate] = useState<string | null>(null);
+  const [redate, setRedate] = useState<Recent | null>(null);
   const [all, setAll] = useState(false);
   const [sort, setSort] = useState(remembered);
   const [show, setShow] = useState("all");
@@ -88,7 +91,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
     api(`/admin/finance/extras/${k.id}/void`, { method: "POST" })
       .then(() => { toast(`Monto adicional de ${r.name} anulado`, "ok", { label: "Deshacer", run: () => api(`/admin/finance/extras/${k.id}/restore`, { method: "POST" }).then(load) }); load(); })
       .catch((e) => toast(errorText(e), "error"));
-  const pay = async (rows: { row: Row; cents: number; method: Method; paidFrom: string }[], date?: string) => {
+  const pay = async (rows: { row: Row; cents: number; method: Method; paidFrom: string }[], date = payDate ?? undefined) => {
     setBusy(rows.length === 1 ? rows[0].row.id : "all");
     try {
       const { ids } = await api<{ ids: string[] }>("/admin/finance/payments/batch", {
@@ -96,7 +99,8 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
         body: { date, weekStart: d!.week.start, payments: rows.map((r) => ({ teacherId: r.row.id, amountCents: r.cents, method: r.method, paidFrom: r.paidFrom })) },
       });
       const total = rows.reduce((n, r) => n + r.cents, 0);
-      toast(rows.length === 1 ? `Pagado a ${rows[0].row.name}: ${mxn(total)} · ${METHOD[rows[0].method]}` : `${rows.length} pagos registrados: ${mxn(total)}`, "ok", { label: "Deshacer", run: undo(ids) });
+      const when = date && date !== d!.today ? ` · ${day(date)}` : "";
+      toast(rows.length === 1 ? `Pagado a ${rows[0].row.name}: ${mxn(total)} · ${METHOD[rows[0].method]}${when}` : `${rows.length} pagos registrados: ${mxn(total)}${when}`, "ok", { label: "Deshacer", run: undo(ids) });
       load();
     } catch (e) {
       toast(errorText(e), "error");
@@ -157,6 +161,10 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
                 <span className="tag">Mostrar</span>
                 {SHOW.map((x) => <button key={x.key} role="radio" aria-checked={show === x.key} className={show === x.key ? "chip on" : "chip"} onClick={() => setShow(x.key)}>{x.label}</button>)}
               </div>
+              <label className="pay-date">
+                <span className="tag">Día del pago</span>
+                <input type="date" required max={d.today} value={payDate ?? d.today} onChange={(e) => setPayDate(e.target.value && e.target.value !== d.today ? e.target.value : null)} />
+              </label>
             </div>
           </div>
           {shown.length === 0 ? <p className="muted">{q.trim() ? `Ninguna maestra coincide con "${q.trim()}".` : "No hay maestras en este filtro."}</p> : null}
@@ -232,6 +240,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
                 {d.recent.map((p) => (
                   <li key={p.id}>
                     <strong>{p.teacher}</strong> · {mxn(p.amountCents)} · {METHOD[p.method]} · {day(p.date)}{p.weekStart ? ` · semana del ${short(p.weekStart)}` : ""}{` · de ${p.paidFrom}`}{" "}
+                    <button className="link" onClick={() => setRedate(p)}>Cambiar fecha</button>{" "}
                     <button className="link" onClick={() => api(`/admin/finance/payments/${p.id}/void`, { method: "POST" }).then(() => { toast(`Pago a ${p.teacher} anulado`, "ok", { label: "Deshacer", run: () => api(`/admin/finance/payments/${p.id}/restore`, { method: "POST" }).then(load) }); load(); }).catch((e) => toast(errorText(e), "error"))}>Anular</button>
                   </li>
                 ))}
@@ -247,7 +256,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
             {payable.map((r) => <li key={r.id}><span>{r.name}</span><span className="muted">{METHOD[methodOf(r)]}</span><strong>{mxn(due(r))}</strong></li>)}
             <li className="total"><span>Total</span><span /><strong>{mxn(totals.pending)}</strong></li>
           </ul>
-          <p className="muted hint">Semana del {short(d.week.start)} al {short(d.week.end)}, con fecha de hoy. La forma de pago de cada una se cambia en su tarjeta.</p>
+          <p className="muted hint">Semana del {short(d.week.start)} al {short(d.week.end)}, con fecha {payDate ? `del ${day(payDate)}` : "de hoy"} (se cambia en «Día del pago»). La forma de pago de cada una se cambia en su tarjeta.</p>
           <button className="primary big" disabled={!!busy} onClick={() => { setAll(false); pay(payable.map((r) => ({ row: r, cents: due(r), method: methodOf(r), paidFrom: r.lastPaidFrom }))); }}>Registrar {payable.length} pagos · {mxn(totals.pending)}</button>
         </Modal>
       ) : null}
@@ -265,8 +274,37 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
           }} />
       ) : null}
       {extra && d ? <ExtraAmount row={extra} today={d.today} weekEnd={d.week.end} onClose={() => setExtra(null)} onSaved={(msg) => { setExtra(null); toast(msg, "ok"); load(); }} /> : null}
+      {redate && d ? <PaymentDate payment={redate} today={d.today} onClose={() => setRedate(null)} onSaved={(msg, undoIt) => { setRedate(null); toast(msg, "ok", { label: "Deshacer", run: () => undoIt().then(load).catch((e) => toast(errorText(e), "error")) }); load(); }} /> : null}
       {edit ? <ClassAmount row={edit.row} item={edit.item} date={edit.date} onClose={() => setEdit(null)} onSaved={(msg) => { setEdit(null); toast(msg, "ok"); load(); }} /> : null}
     </main>
+  );
+}
+
+// A payment registered with the wrong day (it was paid days before): the day is
+// corrected the way Finanzas corrects anything (/admin/finance/correct): the
+// original is voided and a copy with the new day is saved, so the history stays.
+// The week it settles does not change; the day is what Resumen and the cash flow use.
+function PaymentDate({ payment, today, onClose, onSaved }: { payment: Recent; today: string; onClose: () => void; onSaved: (msg: string, undo: () => Promise<unknown>) => void }) {
+  const [date, setDate] = useState(payment.date);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const { id } = await api<{ id: string }>("/admin/finance/correct", { method: "POST", body: { table: "payments", id: payment.id, amountCents: payment.amountCents, date, note: "Fecha del pago corregida" } });
+      onSaved(`Pago a ${payment.teacher} con fecha del ${day(date)}`, () =>
+        api(`/admin/finance/payments/${id}/void`, { method: "POST" }).then(() => api(`/admin/finance/payments/${payment.id}/restore`, { method: "POST" })));
+    } catch (err) { setError(errorText(err)); }
+  };
+  return (
+    <Modal title={`Fecha del pago a ${payment.teacher}`} onClose={onClose}>
+      <form className="product-form pay-form" onSubmit={submit}>
+        <p className="muted">{mxn(payment.amountCents)} · {METHOD[payment.method]}{payment.weekStart ? ` · semana del ${short(payment.weekStart)}` : ""}. Registrado con fecha del {day(payment.date)}.</p>
+        <label><span className="tag">Día en que se pagó</span><input type="date" required autoFocus max={today} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+        <p className="muted hint">Cuenta en el día que elijas: en la nómina del mes y en el flujo de caja. Sigue cubriendo la misma semana de clases.</p>
+        {error ? <p className="error">{error}</p> : null}
+        <button type="submit" className="primary big" disabled={!date || date === payment.date}>Guardar fecha</button>
+      </form>
+    </Modal>
   );
 }
 

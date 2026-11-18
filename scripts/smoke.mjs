@@ -1751,5 +1751,25 @@ check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
   check("cash flow: day 1 makes cycles calendar months; the day is 1 to 28", day1.status === 200 && cal.from === "2026-07-01" && cal.to === "2026-07-31" && day0.status === 400, { from: cal?.from, to: cal?.to, day0: day0.status });
 }
 
+// ---------- A teacher payment made days before: dated on its day, and its day corrected later ----------
+{
+  const today = new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10);
+  const shiftDay = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const past = shiftDay(today, -5), earlier = shiftDay(today, -9), tomorrow = shiftDay(today, 1);
+  const week = (d) => { const x = new Date(`${d}T00:00:00Z`); return new Date(x.getTime() - ((x.getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10); };
+  const pd = await admin("POST", "/admin/finance/payments/batch", { date: past, weekStart: week(earlier), payments: [{ teacherId: meli, amountCents: 90000, method: "transfer", paidFrom: "SLOU" }] });
+  const future = await admin("POST", "/admin/finance/payments/batch", { date: tomorrow, payments: [{ teacherId: meli, amountCents: 1000, method: "cash", paidFrom: "SLOU" }] });
+  const listed = async (m) => (await admin("GET", `/admin/finance/payments?month=${m}`)).body?.payments ?? [];
+  const row = (await listed(past.slice(0, 7))).find((p) => p.id === pd.body?.ids?.[0]);
+  check("payroll: a quick payment can carry the day it was made (not today); a future day is refused", pd.status === 200 && row?.date === past && future.status === 400, { pd: pd.body, row, future: future.status });
+  const fixed = await admin("POST", "/admin/finance/correct", { table: "payments", id: pd.body?.ids?.[0], amountCents: 90000, date: earlier, note: "Fecha del pago corregida" });
+  const tooLate = await admin("POST", "/admin/finance/correct", { table: "payments", id: fixed.body?.id, amountCents: 90000, date: tomorrow });
+  const after = [...(await listed(earlier.slice(0, 7))), ...(await listed(past.slice(0, 7)))];
+  const copy = after.find((p) => p.id === fixed.body?.id), original = after.find((p) => p.id === pd.body?.ids?.[0]);
+  const board = (await admin("GET", `/admin/finance/payroll?week=${week(earlier)}`)).body;
+  check("payroll: changing a payment's day voids it and saves it on the new day, for the same week; never in the future", fixed.status === 200 && copy?.date === earlier && copy.amountCents === 90000
+    && original?.voidedAt && tooLate.status === 400 && board?.recent.some((p) => p.id === fixed.body?.id && p.date === earlier && p.weekStart === week(earlier)), { copy, original, tooLate: tooLate.status });
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
 process.exit(failures ? 1 : 0);
