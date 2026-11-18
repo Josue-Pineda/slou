@@ -9,7 +9,7 @@ import { STUDIO_BEDS } from "./rules";
 import { FITUNE_SOURCE, fituneAutomatic } from "./fitune-sales";
 import { invoiceMath, ratesFor, splitWithVat, type InvoiceKind } from "./tax";
 import { paidVisits, personVisits, visitCaps } from "./platform-cap";
-import { cardFeesByMonth } from "./card-fees";
+import { paymentFees } from "./card-fees";
 
 // Studio bookkeeping (admin-only): teachers and their pay, income by platform,
 // fixed and variable expenses, and the month's income statement.
@@ -118,6 +118,12 @@ function shapeInvoice(r: InvoiceRow) {
   };
 }
 export type MonthInvoice = ReturnType<typeof shapeInvoice>;
+// Invoices collected between two days that Ingresos does not have (status
+// "counted"): money in on their paid_on day, for the cash flow.
+export async function collectedInvoices(db: D1Database, from: string, to: string) {
+  const rows = (await db.prepare(`${INVOICE_SQL} AND i.paid_on BETWEEN ? AND ?`).bind(from, to).all<InvoiceRow>()).results;
+  return rows.map(shapeInvoice).filter((r) => r.status === "counted");
+}
 // ---------- income per platform: collected, or estimated until it is ----------
 //
 // Per platform and service month: what is collected = income entries of that
@@ -219,8 +225,8 @@ export async function monthTotals(db: D1Database, month: string, off: string) {
   ]);
   const platforms = await platformIncome(db, month, month);
   const extras = monthExtras(platforms, month);
-  // The terminal's fee on card sales: the card sales' net is smaller by it.
-  const card = (await cardFeesByMonth(db, month, month, off)).get(month)!;
+  // What charging the month's card sales cost (terminal and Stripe): their net is smaller by it.
+  const fees = (await paymentFees(db, month, month, off)).get(month)!;
   const kind = (rows: unknown[], k: string) => (rows as { kind: string; cents: number }[]).find((r) => r.kind === k)?.cents ?? 0;
   const ct = counter.results[0] as { cents: number; n: number };
   const income = {
@@ -231,48 +237,66 @@ export async function monthTotals(db: D1Database, month: string, off: string) {
     invoices: extras.invoices,
     // Not collected yet: visits, classes or open invoices of platforms with nothing recorded for the month.
     estimated: extras.estimated,
-    // Subtracted: what the bank kept from card sales (from its statement, or estimated at its last rate).
-    cardFees: card.cents,
+    // Subtracted: card fees, by where the sales are counted (Fitune is a platform; Nueva venta is the counter).
+    platformFees: fees.fitune.feeCents,
+    counterFees: fees.counter.feeCents,
   };
   const expenses = { teachers: (teachers.results[0] as { cents: number }).cents, fixed: kind(spend.results, "fixed"), variable: kind(spend.results, "variable") };
-  const totalIn = income.platforms + income.other + income.counter + income.invoices + income.estimated - income.cardFees;
+  const totalIn = income.platforms + income.other + income.counter + income.invoices + income.estimated - income.platformFees - income.counterFees;
   const totalOut = expenses.teachers + expenses.fixed + expenses.variable;
-  return { income: { ...income, total: totalIn }, expenses: { ...expenses, total: totalOut }, result: totalIn - totalOut, platforms: platforms.rows, card };
+  return { income: { ...income, total: totalIn }, expenses: { ...expenses, total: totalOut }, result: totalIn - totalOut, platforms: platforms.rows, fees };
 }
 export type MonthTotals = Awaited<ReturnType<typeof monthTotals>>;
 
-// ---------- the month's close (corte): the 17th of the next month ----------
+// ---------- the month's payments: when each platform pays it ----------
 //
-// Finanzas keeps calendar months: each platform pays a service month in the
-// next one (TotalPass and Fitpass around the 6th–7th, Wellhub around the 15th),
-// so a month is complete by the 17th of the next — the day its RESICO and VAT
-// monthly payments are due as well (LISR 113-G fr. VI; LIVA 5-D). Until then
-// the month is open: its checklist says which of its payments are still
-// estimates, whether the bank statement's card fees were read, and which fixed
-// costs wait for "Ya se pagó". From the 17th on it is closed, with or without
-// pending items.
-export const CLOSE_DAY = 17;
-export type CloseItem = { key: string; label: string; done: boolean; note: string; cents: number };
-export async function monthClose(db: D1Database, month: string, today: string, platforms: PlatformIncome[]) {
-  const closesOn = `${shiftMonth(month, 1)}-${String(CLOSE_DAY).padStart(2, "0")}`;
-  const [statement, unconfirmed] = await db.batch([
-    db.prepare("SELECT 1 AS ok FROM card_statements WHERE period = ? AND voided_at IS NULL LIMIT 1").bind(month),
-    db.prepare(`SELECT r.name, r.expected_cents AS cents FROM recurring_expenses r WHERE r.active = 1 AND ${dueIn("?1")} AND ${unconfirmedIn("?1")} IS NOT NULL ORDER BY r.name`).bind(month),
+// Finanzas keeps calendar months (1st to last day): that is how the platforms
+// count visits and check-ins, and how RESICO and VAT are declared. They pay
+// each month later, in the next one, each on its own day (income_sources.pay_day,
+// 0056: Fitpass ~9, TotalPass ~11, Koltin ~14, Wellhub ~17). A month is closed
+// when the last of its platform payments has arrived, whatever the date; until
+// then each platform shows when its payment is due, and a payment past its day
+// shows as late. What arrived when, for paying the bills, is the cash flow
+// (cashFlow below), which groups money by the day it arrived.
+export type PaymentStatus = "received" | "pending" | "late";
+export type MonthPayment = { sourceId: string; name: string; expectedOn: string; receivedOn: string | null; cents: number; estimated: boolean; status: PaymentStatus };
+export async function monthPayments(db: D1Database, month: string, today: string, platforms: PlatformIncome[]) {
+  const next = shiftMonth(month, 1);
+  const [sources, received] = await db.batch([
+    db.prepare("SELECT id, name, pay_day AS payDay FROM income_sources WHERE kind = 'platform' AND active = 1 AND pay_day IS NOT NULL ORDER BY pay_day, name"),
+    // The day each platform's payment for the month arrived: its income entries, or its invoices collected.
+    db.prepare(
+      `SELECT sourceId, MAX(day) AS day FROM (
+         SELECT source_id AS sourceId, received_on AS day FROM income_entries WHERE voided_at IS NULL AND period = ?1
+         UNION ALL SELECT source_id, paid_on FROM invoices WHERE voided_at IS NULL AND period = ?1 AND paid_on IS NOT NULL
+       ) GROUP BY sourceId`,
+    ).bind(month),
   ]);
-  const items: CloseItem[] = platforms
-    .filter((p) => p.month === month && (p.basis !== "none" || p.visits || p.classes))
-    .map((p) => ({
-      key: `platform:${p.sourceId}`, label: p.name, done: p.basis === "collected", cents: p.basis === "collected" ? p.collectedCents : p.estimateCents,
-      note: p.basis === "collected" ? "Cobrado" : p.basis === "invoiced" ? "Facturado, falta el depósito" : p.basis === "none" ? "Sin tarifa: registra lo que pague" : "Estimado, falta el depósito",
-    }));
-  items.push({ key: "card", label: "Comisión de tarjeta", done: statement.results.length > 0, cents: 0, note: statement.results.length ? "Estado de cuenta del banco leído" : "Falta pegar el estado de cuenta del banco" });
-  for (const r of unconfirmed.results as { name: string; cents: number }[]) items.push({ key: `fixed:${r.name}`, label: r.name, done: false, cents: r.cents, note: "Gasto fijo sin confirmar el pago" });
-  const monthStart = `${month}-01`;
-  const state = today < monthStart ? "future" : today.slice(0, 7) === month ? "running" : today < closesOn ? "open" : "closed";
-  const daysLeft = Math.max(0, Math.round((Date.parse(`${closesOn}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000));
-  return { closesOn, state, daysLeft, pending: items.filter((i) => !i.done).length, items };
+  const days = new Map((received.results as { sourceId: string; day: string | null }[]).map((r) => [r.sourceId, r.day]));
+  const items: MonthPayment[] = [];
+  for (const src of sources.results as { id: string; name: string; payDay: number }[]) {
+    const row = platforms.find((p) => p.month === month && p.sourceId === src.id);
+    if (!row || (row.basis === "none" && !row.visits && !row.classes)) continue;
+    const expectedOn = `${next}-${String(src.payDay).padStart(2, "0")}`;
+    const done = row.basis === "collected";
+    items.push({
+      sourceId: src.id, name: src.name, expectedOn, receivedOn: done ? days.get(src.id) ?? null : null,
+      cents: done ? row.collectedCents : row.estimateCents, estimated: !done,
+      status: done ? "received" : today > expectedOn ? "late" : "pending",
+    });
+  }
+  const open = items.filter((i) => i.status !== "received");
+  const state = today < `${month}-01` ? "future" : today.slice(0, 7) === month ? "running" : open.length ? "waiting" : "closed";
+  const dated = items.map((i) => i.receivedOn).filter((d): d is string => !!d).sort();
+  return {
+    state, items,
+    pending: open.length, late: items.filter((i) => i.status === "late").length,
+    // The day the last payment arrived (when known): the month is closed from then on.
+    closedOn: state === "closed" ? dated.at(-1) ?? null : null,
+    nextExpectedOn: open.map((i) => i.expectedOn).sort()[0] ?? null,
+  };
 }
-export type MonthClose = Awaited<ReturnType<typeof monthClose>>;
+export type MonthPayments = Awaited<ReturnType<typeof monthPayments>>;
 
 // Expense categories and the accounts money leaves from are catalogs in D1
 // (migration 0032). Forms send the id of an existing entry or a new name; a
@@ -839,7 +863,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const db = c.env.DB;
     const [sources, entries, prev, inv, counterDays] = await db.batch([
       db.prepare(
-        `SELECT s.id, s.name, s.kind, s.visit_rate_cents AS visitRateCents, s.visit_net_cents AS visitNetCents, CASE WHEN s.class_rate_cents IS NOT NULL THEN COALESCE(${classGroupRateSQL("?2")}, 0) END AS classRateCents, s.active,
+        `SELECT s.id, s.name, s.kind, s.visit_rate_cents AS visitRateCents, s.visit_net_cents AS visitNetCents, s.pay_day AS payDay, CASE WHEN s.class_rate_cents IS NOT NULL THEN COALESCE(${classGroupRateSQL("?2")}, 0) END AS classRateCents, s.active,
                 (SELECT COALESCE(SUM(CASE WHEN k.cancelled = 0 THEN COALESCE(${CLASS_GROUP_RATE_SQL}, 0) ELSE 0 END), 0) FROM teacher_classes k WHERE k.source_id = s.id AND k.voided_at IS NULL AND substr(k.class_date, 1, 7) = ?1) AS expectedCents,
                 CASE WHEN s.class_rate_cents IS NOT NULL THEN (SELECT COUNT(*) FROM teacher_classes k
                   WHERE k.source_id = s.id AND k.voided_at IS NULL AND k.cancelled = 0 AND substr(k.class_date, 1, 7) = ?1) END AS classes
@@ -931,9 +955,9 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   // Change a source's per-visit rates (null clears one). Only the estimate of
   // months not yet collected moves: recorded income keeps its amounts.
   app.patch("/admin/finance/sources/:id", admin, async (c) => {
-    const b = await c.req.json<{ visitRateCents?: number | null; visitNetCents?: number | null }>();
-    const cur = await c.env.DB.prepare("SELECT visit_rate_cents AS visitRateCents, visit_net_cents AS visitNetCents FROM income_sources WHERE id = ?")
-      .bind(c.req.param("id")).first<{ visitRateCents: number | null; visitNetCents: number | null }>();
+    const b = await c.req.json<{ visitRateCents?: number | null; visitNetCents?: number | null; payDay?: number | null }>();
+    const cur = await c.env.DB.prepare("SELECT visit_rate_cents AS visitRateCents, visit_net_cents AS visitNetCents, pay_day AS payDay FROM income_sources WHERE id = ?")
+      .bind(c.req.param("id")).first<{ visitRateCents: number | null; visitNetCents: number | null; payDay: number | null }>();
     if (!cur) return bad(c, "source_not_found", 404);
     const next = {
       visitRateCents: b.visitRateCents === undefined ? cur.visitRateCents : b.visitRateCents,
@@ -941,8 +965,11 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     };
     const rateError = visitRates(next);
     if (rateError) return bad(c, rateError);
-    await c.env.DB.prepare("UPDATE income_sources SET visit_rate_cents = ?, visit_net_cents = ? WHERE id = ?")
-      .bind(next.visitRateCents, next.visitNetCents, c.req.param("id")).run();
+    // The day of the month, at the latest, it pays the month before (Resumen → Pagos del mes).
+    const payDay = b.payDay === undefined ? cur.payDay : b.payDay;
+    if (payDay !== null && !(Number.isInteger(payDay) && payDay >= 1 && payDay <= 28)) return bad(c, "invalid_day");
+    await c.env.DB.prepare("UPDATE income_sources SET visit_rate_cents = ?, visit_net_cents = ?, pay_day = ? WHERE id = ?")
+      .bind(next.visitRateCents, next.visitNetCents, payDay, c.req.param("id")).run();
     return c.json({ ok: true });
   });
 
@@ -1417,18 +1444,24 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       .map((r) => ({
         name: r.name, basis: r.basis, visits: r.visits, classes: r.classes, visitRateCents: r.visitRateCents,
         estimated: r.basis !== "collected" && r.estimateCents > 0,
-        grossCents: r.collectedGrossCents + r.estimateGrossCents, netCents: r.collectedCents + r.estimateCents,
+        // Fitune's card sales: their net is minus the terminal's and Stripe's fees.
+        feeCents: r.sourceId === FITUNE_SOURCE ? totals.fees.fitune.feeCents : 0,
+        grossCents: r.collectedGrossCents + r.estimateGrossCents,
+        netCents: r.collectedCents + r.estimateCents - (r.sourceId === FITUNE_SOURCE ? totals.fees.fitune.feeCents : 0),
       }))
       .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
     const sum = (rows: { cents?: number; netCents?: number; grossCents?: number }[], f: "cents" | "netCents" | "grossCents") => rows.reduce((n, r) => n + (r[f] ?? 0), 0);
     const sheetSales = [
-      ...(counter.results as { category: string; cents: number; units: number }[]).map((r) => ({ label: r.category, kind: "counter" as const, units: r.units, cents: r.cents })),
-      ...(otherRows as unknown as { name: string; cents: number }[]).map((r) => ({ label: r.name, kind: "other" as const, units: null, cents: r.cents })),
+      // Nueva venta's card sales carry the terminal's fee in their net.
+      ...(counter.results as { category: string; cents: number; units: number }[]).map((r) => {
+        const feeCents = totals.fees.counter.byCategory[r.category] ?? 0;
+        return { label: r.category, kind: "counter" as const, units: r.units, cents: r.cents, feeCents, netCents: r.cents - feeCents };
+      }),
+      ...(otherRows as unknown as { name: string; cents: number }[]).map((r) => ({ label: r.name, kind: "other" as const, units: null, cents: r.cents, feeCents: 0, netCents: r.cents })),
     ];
-    const platformsNet = sum(sheetPlatforms, "netCents"), platformsGross = sum(sheetPlatforms, "grossCents"), salesCents = sum(sheetSales, "cents");
+    const platformsNet = sum(sheetPlatforms, "netCents"), platformsGross = sum(sheetPlatforms, "grossCents"), salesCents = sum(sheetSales, "cents"), salesNetCents = sum(sheetSales, "netCents");
     // Anything monthTotals counts that the lines above do not show (an inactive platform, an invoice of another customer).
-    const cardFeeCents = totals.card.cents;
-    const otherIncomeCents = totalIn - platformsNet - salesCents + cardFeeCents;
+    const otherIncomeCents = totalIn - platformsNet - salesNetCents;
     const weeks = new Map<string, { weekStart: string; weekEnd: string; cents: number; teachers: { name: string; cents: number; paidFrom: string }[] }>();
     for (const p of payRows.results as { name: string; paidOn: string; weekStart: string | null; cents: number; paidFrom: string }[]) {
       const [start, end] = weekOf(p.weekStart ?? p.paidOn);
@@ -1441,9 +1474,9 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const incomeGross = platformsGross + salesCents + otherIncomeCents;
     const sheet = {
       platforms: sheetPlatforms, platformsGross, platformsNet,
-      sales: sheetSales, salesCents, otherIncomeCents,
-      // The terminal's fee: gross "—", net negative (it is why net sales are below gross).
-      cardFee: totals.card,
+      sales: sheetSales, salesCents, salesNetCents, otherIncomeCents,
+      // Card fees netted in the lines above, and any rate still unknown.
+      fees: totals.fees,
       incomeGross, incomeNet: totalIn,
       payroll: [...weeks.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart)), payrollCents: spend.teachers,
       fixed: (fixedRows as unknown as { concept: string; cents: number }[]).map((r) => ({ concept: r.concept, cents: r.cents })), fixedCents: spend.fixed,
@@ -1455,15 +1488,15 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
 
     const byMonth = (rows: unknown[]) => new Map((rows as { month: string }[]).map((r) => [r.month, r as unknown as Record<string, number>]));
     const ins = byMonth(trendIn.results), sales = byMonth(trendSales.results), outs = byMonth(trendOut.results);
-    const cardFees = await cardFeesByMonth(db, first, month, off);
+    const fees = await paymentFees(db, first, month, off);
     const trend = Array.from({ length: 12 }, (_, i) => {
       const m = shiftMonth(first, i);
       const a = ins.get(m), s = sales.get(m), o = outs.get(m);
       const { invoices, estimated } = monthExtras(byPlatform, m);
-      const cardFee = cardFees.get(m)?.cents ?? 0;
-      const inc = (a?.platforms ?? 0) + (a?.other ?? 0) + (s?.sales ?? 0) + invoices + estimated - cardFee;
+      const feeCents = fees.get(m)?.feeCents ?? 0;
+      const inc = (a?.platforms ?? 0) + (a?.other ?? 0) + (s?.sales ?? 0) + invoices + estimated - feeCents;
       const out = (o?.teachers ?? 0) + (o?.fixed ?? 0) + (o?.variable ?? 0);
-      return { month: m, platforms: a?.platforms ?? 0, other: a?.other ?? 0, counter: s?.sales ?? 0, invoices, estimated, cardFee, teachers: o?.teachers ?? 0, fixed: o?.fixed ?? 0, variable: o?.variable ?? 0, income: inc, expenses: out, result: inc - out };
+      return { month: m, platforms: a?.platforms ?? 0, other: a?.other ?? 0, counter: s?.sales ?? 0, invoices, estimated, feeCents, teachers: o?.teachers ?? 0, fixed: o?.fixed ?? 0, variable: o?.variable ?? 0, income: inc, expenses: out, result: inc - out };
     });
 
     return c.json({
@@ -1488,7 +1521,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       teachersOwedCents: (owed.results[0] as { cents: number }).cents,
       paidFrom: fromAccounts.results,
       trend,
-      close: await monthClose(db, month, localToday(c.env), totals.platforms),
+      payments: await monthPayments(db, month, localToday(c.env), totals.platforms),
     });
   });
 }

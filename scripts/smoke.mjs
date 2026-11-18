@@ -1637,7 +1637,7 @@ check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
     const sh = v.sh;
     const payroll = sh.payroll.reduce((n, w) => n + w.cents, 0), fixed = sh.fixed.reduce((n, r) => n + r.cents, 0), general = sh.general.reduce((n, r) => n + r.cents, 0);
     return sh.incomeNet === v.sum.income.total && v.inc.totals.income.total === v.sum.income.total
-      && sh.platformsNet + sh.salesCents + sh.otherIncomeCents - sh.cardFee.cents === sh.incomeNet
+      && sh.platformsNet + sh.salesNetCents + sh.otherIncomeCents === sh.incomeNet
       && sh.expensesCents === v.sum.expenses.total && payroll === sh.payrollCents && fixed === sh.fixedCents && general === sh.generalCents
       && sh.payrollCents + sh.fixedCents + sh.generalCents === sh.expensesCents
       && sh.balanceNet === sh.incomeNet - sh.expensesCents && sh.balanceNet === v.sum.result;
@@ -1666,64 +1666,89 @@ check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
   check("e2e: corrections refuse voided records, other tables and bad amounts", badFix.status === 404 && badTable.status === 404 && badAmount.status === 400, [badFix.status, badTable.status, badAmount.status]);
 }
 
-// ---------- Card fees from the bank statement, and the month's close on the 17th ----------
+// ---------- Card fees inside the lines that charge cards, the month's payments, and the cash flow ----------
 {
   const { readFileSync } = await import("node:fs");
-  // The October 2026 BBVA statement (movement lines only), moved to 2032 so it never meets other data.
+  const fee = (cents, n, ppm, fixed = 0) => Math.round((((cents * ppm) / 1_000_000 + n * fixed) * 1_160_000) / 1_000_000);
+  // The bank statement (October 2026 BBVA, moved to 2032) only checks the terminal's rate; its service fees are an expense.
   const text = readFileSync(new URL("./fixtures/bbva-estado-2026-10.txt", import.meta.url), "utf8").replace(/2026/g, "2032");
   const M = "2032-10";
   const pre = await admin("POST", "/admin/finance/card/preview", { text });
   const t = pre.body?.totals;
   check("card: the statement is read (68 movements; fees 342.36 + VAT 54.77, as printed)", pre.status === 200 && pre.body.period === M && pre.body.movements.length === 68
-    && t.feeCents === 34236 && t.vatCents === 5477 && pre.body.readFeesMatch === true, { status: pre.status, period: pre.body?.period, n: pre.body?.movements?.length, t });
-  const debit = t?.byType.find((r) => r.cardType === "debit"), amex = t?.byType.find((r) => r.cardType === "amex"), intl = t?.byType.find((r) => r.cardType === "international");
-  check("card: per type — debit 9,640 at 2.5% + VAT, AMEX and foreign cards apart, 2.93% overall", debit?.sales === 964000 && debit.fee === 24099 && debit.vat === 3856
-    && amex?.fee === 1542 && intl?.fee === 450 && t.netDepositedCents === 1239549 && t.effectivePpm === 29327, t?.byType);
+    && t.feeCents === 34236 && t.vatCents === 5477 && pre.body.readFeesMatch === true && t.effectivePpm === 29327, { status: pre.status, n: pre.body?.movements?.length, t });
   const before = (await admin("GET", `/admin/finance/summary?month=${M}`)).body;
   const saved = await admin("POST", "/admin/finance/card", { text });
   const again = await admin("POST", "/admin/finance/card", { text });
   const after = (await admin("GET", `/admin/finance/summary?month=${M}`)).body;
   const line = after?.sheet?.general.filter((r) => r.concept === "Servicios bancarios BBVA · octubre 2032");
-  // The terminal's 374.51 (fee + VAT) lowers the card sales' net; the bank's own 22.62 is an expense.
-  check("card: the terminal fee lowers the month's net income, the bank's service fees are one expense; pasting again replaces both", saved.status === 200 && again.status === 200 && saved.body.expenseId
-    && before.income.total - after.income.total === 37451 && after.income.cardFees === 37451 && after.sheet.cardFee.cents === 37451 && !after.sheet.cardFee.estimated
-    && after.sheet.cardFee.chargedCents === 1277000 && after.sheet.incomeGross === before.sheet.incomeGross
-    && after.expenses.variable - before.expenses.variable === 2262 && line?.length === 1 && line[0].cents === 2262 && line[0].category === "Comisiones bancarias"
-    && after.result === before.result - 39713 && after.trend.at(-1).result === after.result, { saved: saved.body, again: again.status, line, income: after?.income, card: after?.sheet?.cardFee, before: before?.expenses, after: after?.expenses });
-  check("card: the month's sheet adds up with the fee line", after.sheet.platformsNet + after.sheet.salesCents + after.sheet.otherIncomeCents - after.sheet.cardFee.cents === after.sheet.incomeNet
-    && after.sheet.incomeNet === after.income.total && after.sheet.balanceNet === after.result, after?.sheet);
+  check("card: a statement only books the bank's service fees (22.62); pasting it again replaces them; income does not move", saved.status === 200 && again.status === 200
+    && after.income.total === before.income.total && after.expenses.variable - before.expenses.variable === 2262 && line?.length === 1 && line[0].category === "Comisiones bancarias", { line, before: before?.expenses, after: after?.expenses });
   const card = (await admin("GET", `/admin/finance/card?month=${M}`)).body;
-  check("card: the page shows the statement and what the terminal charged with no card sale in Slou", card?.statement?.id === again.body?.id && card.statement.readFeesMatch === true
-    && card.recordedCents === 0 && card.gapCents === 1277000 && card.days.some((d) => d.day === "2032-10-30" && d.terminalCents === 262500), { statement: card?.statement, gap: card?.gapCents });
-  check("close: a month closes on the 17th of the next; the card item is done once the statement is in", after.close?.closesOn === "2032-11-17" && after.close.items.some((i) => i.key === "card" && i.done)
-    && !before.close.items.find((i) => i.key === "card")?.done, { before: before?.close, after: after?.close });
-  const next = (await admin("GET", `/admin/finance/card?month=2032-11`)).body;
-  check("card: a month without a statement expects the latest rate on its recorded card sales", next?.statement === null && next.expected?.basedOn === M && next.expected.effectivePpm === 29327, next?.expected);
+  check("card: the statement checks the terminal's rate (374.51 taken; 2.5% + VAT of 12,770 is 370.33) and shows what has no card sale", card?.statement?.id === again.body?.id
+    && card.check?.actualCents === 37451 && card.check.atRateCents === fee(1277000, 22, 25000) && card.gapCents === 1277000 && card.rates.terminal.ratePpm === 25000, { check: card?.check, gap: card?.gapCents });
   const mismatch = await admin("POST", "/admin/finance/card", { text: text.replace("Total Comisiones 342.36", "Total Comisiones 300.00") });
   const unreadable = await admin("POST", "/admin/finance/card/preview", { text: "hola" });
-  const noCard = await admin("POST", "/admin/finance/card/preview", { text: "Periodo DEL 01/10/2032 AL 31/10/2032\n02/OCT 02/OCT PAGO CUENTA DE TERCERO 3,550.00" });
-  check("card: a reading that does not match the printed total, or text with no period or no card lines, is refused", mismatch.status === 409 && unreadable.status === 400 && noCard.status === 400,
-    [mismatch.status, unreadable.status, noCard.status]);
-  // The next month, with card sales recorded and no statement, carries an estimate at October's rate.
-  // This month (card sales from Nueva venta above) after last month's statement: an estimate at its rate.
-  const cur = new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 7);
-  const pd = new Date(Date.UTC(Number(cur.slice(0, 4)), Number(cur.slice(5)) - 2, 1));
-  const [py, pm] = [pd.getUTCFullYear(), String(pd.getUTCMonth() + 1).padStart(2, "0")];
-  const pMon = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"][Number(pm) - 1];
-  const prevText = readFileSync(new URL("./fixtures/bbva-estado-2026-10.txt", import.meta.url), "utf8")
-    .replace("DEL 01/10/2026 AL 31/10/2026", `DEL 01/${pm}/${py} AL 28/${pm}/${py}`).replace(/\/OCT/g, `/${pMon}`).replace(/^(29|30|31)\//gm, "28/");
-  const prevSaved = await admin("POST", "/admin/finance/card", { text: prevText });
-  const curSum = (await admin("GET", `/admin/finance/summary?month=${cur}`)).body;
-  const curCard = (await admin("GET", `/admin/finance/card?month=${cur}`)).body;
-  check("card: a month without a statement estimates its fee at the latest rate, marked as such", prevSaved.status === 200 && curCard.recordedCents > 0
-    && curSum.sheet.cardFee.estimated && curSum.sheet.cardFee.basedOn === `${py}-${pm}` && curSum.sheet.cardFee.cents === Math.round((curCard.recordedCents * 29327) / 1_000_000)
-    && curSum.income.cardFees === curSum.sheet.cardFee.cents, { prev: prevSaved.status, recorded: curCard?.recordedCents, fee: curSum?.sheet?.cardFee });
-  await admin("POST", `/admin/finance/card/${prevSaved.body?.id}/void`);
+  check("card: a reading that does not match the printed total, or text with no period, is refused", mismatch.status === 409 && unreadable.status === 400, [mismatch.status, unreadable.status]);
   const removed = await admin("POST", `/admin/finance/card/${again.body?.id}/void`);
   const gone = (await admin("GET", `/admin/finance/summary?month=${M}`)).body;
-  check("card: removing the statement removes its fee and its expense", removed.status === 200 && gone.expenses.variable === before.expenses.variable && gone.result === before.result && gone.income.cardFees === 0, { exp: gone?.expenses, inc: gone?.income });
-  const now = (await admin("GET", "/admin/finance/card?month=" + new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 7))).body;
-  check("card: this month's card sales from Nueva venta are listed", now?.recordedCents > 0 && now.days.some((d) => d.slouCents > 0), { recorded: now?.recordedCents });
+  check("card: removing the statement removes its expense", removed.status === 200 && gone.expenses.variable === before.expenses.variable, gone?.expenses);
+
+  // Fitune's online card sales pay Stripe; with no Stripe rate yet they carry no fee, and say so.
+  const fsM = "2032-04"; // its web card sales: 780.00 in 2 orders (Fitune block above)
+  const noRate = (await admin("GET", `/admin/finance/summary?month=${fsM}`)).body;
+  const badRate = await admin("PUT", "/admin/finance/fee-rates/stripe", { ratePpm: 300000, fixedCents: 300 });
+  const setRate = await admin("PUT", "/admin/finance/fee-rates/stripe", { ratePpm: 36000, fixedCents: 300, source: "smoke" });
+  const withRate = (await admin("GET", `/admin/finance/summary?month=${fsM}`)).body;
+  const fit = withRate?.sheet?.platforms.find((p) => p.name === "Fitune");
+  const stripeFee = fee(78000, 2, 36000, 300);
+  check("fees: Fitune's line nets the Stripe fee of its online card sales (3.6% + $3 + VAT); unknown rate = no fee, flagged", badRate.status === 400 && setRate.status === 200
+    && noRate.sheet.fees.missing.includes("stripe") && noRate.income.platformFees === 0
+    && fit?.feeCents === stripeFee && fit.grossCents - fit.netCents === stripeFee && withRate.income.platformFees === stripeFee
+    && withRate.income.total === noRate.income.total - stripeFee && withRate.result === noRate.result - stripeFee, { fit, fees: withRate?.sheet?.fees, noRate: noRate?.income });
+  check("fees: the sheet adds up with fees inside the lines", withRate.sheet.platformsNet + withRate.sheet.salesNetCents + withRate.sheet.otherIncomeCents === withRate.sheet.incomeNet
+    && withRate.sheet.incomeNet === withRate.income.total && withRate.sheet.balanceNet === withRate.result && withRate.trend.at(-1).result === withRate.result, withRate?.sheet);
+  // A front-desk card sale in Fitune goes through the terminal: 2.5% + VAT.
+  const fs_post = (body) => fetch(`${BASE}/api/fitune/sales`, { method: "POST", headers: { "Content-Type": "application/json", Origin: "chrome-extension://slou", Authorization: "Bearer dev-fitune-token" }, body: JSON.stringify(body) }).then((r) => r.status);
+  const posSync = await fs_post({ from: "2032-06-01", to: "2032-06-30", rows: [
+    { id: `fee-${run}-1`, orderNumber: 1, paidAt: "2032-06-10 17:00:00", channel: "pos", method: "card", status: "paid", amountCents: 95000, product: "4 Clases", customer: "Clienta" },
+    { id: `fee-${run}-2`, orderNumber: 2, paidAt: "2032-06-11 17:00:00", channel: "pos", method: "cash", status: "paid", amountCents: 50000, product: "4 Clases", customer: "Clienta" },
+  ] });
+  const jun = (await admin("GET", `/admin/finance/summary?month=2032-06`)).body;
+  check("fees: Fitune's front-desk card sales pay the terminal (2.5% + VAT); cash pays nothing", posSync === 200 && jun.sheet.fees.fitune.pos.feeCents === fee(95000, 1, 25000)
+    && jun.sheet.platforms.find((p) => p.name === "Fitune")?.netCents === 145000 - fee(95000, 1, 25000), jun?.sheet?.fees);
+  // Nueva venta's card sales (this month) carry the terminal's fee in their own lines.
+  const cur = new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 7);
+  const now = (await admin("GET", `/admin/finance/summary?month=${cur}`)).body;
+  const cardCounter = now.sheet.fees.counter;
+  check("fees: Nueva venta's card sales net the terminal fee in their category lines", cardCounter.chargedCents > 0 && cardCounter.feeCents > 0
+    && now.sheet.sales.filter((r) => r.kind === "counter").reduce((n, r) => n + r.cents - r.netCents, 0) === cardCounter.feeCents && now.income.counterFees === cardCounter.feeCents, cardCounter);
+  await admin("PUT", "/admin/finance/fee-rates/stripe", { ratePpm: null, fixedCents: 0 });
+
+  // The month's payments: each platform pays the calendar month on its day of the next one.
+  const PM = "2026-06";
+  await admin("POST", "/admin/finance/income", { sourceId: "src-totalpass", period: PM, receivedOn: "2026-07-10", amountCents: 900000 });
+  await admin("POST", "/admin/fitune/import", { kind: "attendance", commit: true, rows: [{ email: `wh-${run}@slou.test`, name: `Wh Pago ${run}`, phone: "", classDate: `${PM}-12`, classTime: "08:00", className: "Pulse", status: "attended", payment: "wellhub" }] });
+  const pay = (await admin("GET", `/admin/finance/summary?month=${PM}`)).body?.payments;
+  const tp = pay?.items.find((i) => i.sourceId === "src-totalpass"), wh = pay?.items.find((i) => i.sourceId === "src-wellhub");
+  check("payments: a payment arrived says when; one past its day is late; the month waits for it", tp?.status === "received" && tp.receivedOn === "2026-07-10" && tp.expectedOn === "2026-07-11"
+    && wh?.status === "late" && wh.expectedOn === "2026-07-17" && pay.state === "waiting" && pay.late === 1, pay);
+  const badDay = await admin("PATCH", "/admin/finance/sources/src-wellhub", { payDay: 31 });
+  check("payments: the pay day is 1 to 28", badDay.status === 400, badDay.body);
+
+  // The cash flow: by the day money moved, in cycles from the 18th (June's: 18 Jun–17 Jul, with June's platform payments).
+  await admin("POST", "/admin/finance/expenses", { concept: `Flujo ${run}`, category: "Limpieza", period: "2026-07", spentOn: "2026-07-05", amountCents: 120000, paidFrom: "SLOU" });
+  await admin("POST", "/admin/finance/expenses", { concept: `Sin fecha ${run}`, category: "Limpieza", period: "2026-06", amountCents: 5000, paidFrom: "SLOU" });
+  const flow = (await admin("GET", "/admin/finance/cashflow?month=2026-06")).body;
+  const tpIn = flow?.income.payments.find((p) => p.label === "TotalPass");
+  check("cash flow: the cycle runs 18 Jun–17 Jul; June's TotalPass payment counts on the day it arrived, saying which month it pays", flow?.from === "2026-06-18" && flow.to === "2026-07-17"
+    && tpIn?.cents === 900000 && tpIn.period === "2026-06" && tpIn.on === "2026-07-10" && flow.expenses.spent.some((e) => e.concept === `Flujo ${run}`)
+    && flow.undated.expenses.some((e) => e.concept === `Sin fecha ${run}`) && flow.result === flow.income.total - flow.expenses.total, flow);
+  const day1 = await admin("PUT", "/admin/finance/cashflow/cycle-day", { day: 1 });
+  const cal = (await admin("GET", "/admin/finance/cashflow?month=2026-07")).body;
+  const day0 = await admin("PUT", "/admin/finance/cashflow/cycle-day", { day: 0 });
+  await admin("PUT", "/admin/finance/cashflow/cycle-day", { day: 18 });
+  check("cash flow: day 1 makes cycles calendar months; the day is 1 to 28", day1.status === 200 && cal.from === "2026-07-01" && cal.to === "2026-07-31" && day0.status === 400, { from: cal?.from, to: cal?.to, day0: day0.status });
 }
 
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");

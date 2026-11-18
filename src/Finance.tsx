@@ -4,7 +4,8 @@ import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
 import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 import { Invoices, Platforms } from "./Invoices";
-import { CardFeesSheet, type CardFee } from "./CardFees";
+import { FituneFees, type MonthFees } from "./CardFees";
+import { CashFlow } from "./CashFlow";
 import { clock, plural } from "./time";
 
 // Studio bookkeeping, replacing the "Pagos maestras" spreadsheet. Four views
@@ -95,8 +96,21 @@ export function useAction() {
   };
 }
 
+// Resumen shows the month as earned (service month) or as cash (by the day money moved).
+function useView(): ["mes" | "flujo", (v: "mes" | "flujo") => void] {
+  const [view, setView] = useState<"mes" | "flujo">(() => (new URLSearchParams(location.search).get("vista") === "flujo" ? "flujo" : "mes"));
+  const set = (v: "mes" | "flujo") => {
+    const url = new URL(location.href);
+    if (v === "flujo") url.searchParams.set("vista", v); else url.searchParams.delete("vista");
+    history.replaceState(history.state, "", url);
+    setView(v);
+  };
+  return [view, set];
+}
+
 export default function Finance({ user, onLogout, section }: { user: User; onLogout: () => void; section: Section }) {
   const [month, setMonth] = useMonth();
+  const [view, setView] = useView();
   const isCurrent = month === todayLocal().slice(0, 7);
   return (
     <main className="work">
@@ -109,7 +123,13 @@ export default function Finance({ user, onLogout, section }: { user: User; onLog
           <button className="small ghost" onClick={() => setMonth(shift(month, 1))} aria-label="Mes siguiente" disabled={isCurrent}>›</button>
         </div>
       </div>
-      {section === "resumen" ? <Summary month={month} /> : null}
+      {section === "resumen" ? (
+        <div className="seg kind" role="radiogroup" aria-label="Vista del resumen">
+          <button type="button" role="radio" aria-checked={view === "mes"} className={view === "mes" ? "on" : ""} onClick={() => setView("mes")}>Mes de servicio</button>
+          <button type="button" role="radio" aria-checked={view === "flujo"} className={view === "flujo" ? "on" : ""} onClick={() => setView("flujo")}>Flujo de caja</button>
+        </div>
+      ) : null}
+      {section === "resumen" ? (view === "flujo" ? <CashFlow month={month} /> : <Summary month={month} />) : null}
       {section === "maestras" ? <Teachers month={month} /> : null}
       {section === "ingresos" ? <Income month={month} /> : null}
       {section === "gastos" ? <Expenses month={month} /> : null}
@@ -122,7 +142,7 @@ export default function Finance({ user, onLogout, section }: { user: User; onLog
 // ---------------------------------------------------------------- Resumen
 
 interface SummaryData {
-  income: { platforms: number; counter: number; other: number; invoices: number; estimated: number; cardFees: number; estimated_detail: { name: string; cents: number; basis: PlatformBasis; visits: number; classes: number }[]; total: number; platforms_detail: { name: string; cents: number; visits: number | null }[]; other_detail: { name: string; cents: number }[]; counter_detail: { category: string; cents: number; units: number }[] };
+  income: { platforms: number; counter: number; other: number; invoices: number; estimated: number; platformFees: number; counterFees: number; estimated_detail: { name: string; cents: number; basis: PlatformBasis; visits: number; classes: number }[]; total: number; platforms_detail: { name: string; cents: number; visits: number | null }[]; other_detail: { name: string; cents: number }[]; counter_detail: { category: string; cents: number; units: number }[] };
   expenses: { teachers: number; fixed: number; variable: number; total: number; teachers_detail: { name: string; cents: number }[]; fixed_detail: { concept: string; cents: number }[]; variable_detail: { category: string; cents: number }[] };
   result: number;
   sheet: Sheet;
@@ -134,7 +154,7 @@ interface SummaryData {
   clients: { id: string; name: string; rateCents: number; classes: number; people: number; teacherCents: number; receivedCents: number; expectedCents: number; marginCents: number }[];
   paidFrom: { account: string; cents: number }[];
   trend: { month: string; platforms: number; invoices: number; estimated: number; counter: number; other: number; teachers: number; fixed: number; variable: number; income: number; expenses: number; result: number }[];
-  close: MonthClose;
+  payments: MonthPayments;
 }
 
 const COUNTER_LABEL: Record<string, string> = { smoothie: "Smoothies", merch: "Tienda", other: "Otros" };
@@ -153,7 +173,6 @@ function Summary({ month }: { month: string }) {
   const { data: d, error, reload } = useLoad<SummaryData>(`/admin/finance/summary?month=${month}`);
   const [detail, setDetail] = useState<LineDetail | null>(null);
   const opener = (kind: LineDetail["kind"], key: string, title: string) => () => setDetail({ kind, key, title });
-  const [card, setCard] = useState<null | "detail" | "paste">(null);
   if (error) return <p className="error">{error}</p>;
   if (!d) return <Loading />;
   const empty = d.income.total === 0 && d.expenses.total === 0;
@@ -174,7 +193,7 @@ function Summary({ month }: { month: string }) {
         <div className="kpi"><span className="tag">Por pagar a maestras</span><strong>{money(Math.max(0, d.teachersOwedCents))}</strong><span className="muted">Clases dadas que aún no se pagan</span></div>
       </div>
 
-      {d.close.state !== "future" ? <MonthCloseCard month={month} close={d.close} onPaste={() => setCard("paste")} /> : null}
+      {d.payments.state !== "future" && d.payments.items.length ? <MonthPaymentsCard month={month} p={d.payments} /> : null}
 
       {empty ? (
         <Empty title={`Aún no hay movimientos en ${monthName(month, { month: "long" })}`}>
@@ -188,15 +207,14 @@ function Summary({ month }: { month: string }) {
             <thead><tr><th>Concepto</th><th className="num">Bruto</th><th className="num">Neto</th></tr></thead>
             <tbody>
               <tr className="group"><th colSpan={3}>Ingresos plataformas</th></tr>
-              {s.platforms.map((p) => <Line2 key={p.name} label={p.estimated ? `${p.name} · estimado` : p.name} note={sheetNote(p)} gross={p.grossCents} net={p.netCents} indent open={opener("platform", p.name, p.name)} />)}
+              {s.platforms.map((p) => <Line2 key={p.name} label={p.estimated ? `${p.name} · estimado` : p.name} note={[sheetNote(p), p.feeCents ? `${money(p.feeCents)} de comisiones de tarjeta` : null].filter(Boolean).join(" · ")} gross={p.grossCents} net={p.netCents} indent kind={p.name === "Fitune" ? "fitune" : undefined} open={opener("platform", p.name, p.name)} />)}
               <Line2 label="Total plataformas" gross={s.platformsGross} net={s.platformsNet} strong />
 
               <tr className="group"><th colSpan={3}>Ventas generales</th></tr>
-              {s.sales.length ? s.sales.map((r) => <Line2 key={`${r.kind}-${r.label}`} label={r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label} note={r.units ? `${r.units} pzas` : undefined} gross={r.cents} net={r.cents} indent
+              {s.sales.length ? s.sales.map((r) => <Line2 key={`${r.kind}-${r.label}`} label={r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label} note={[r.units ? `${r.units} pzas` : null, r.feeCents ? `${money(r.feeCents)} de comisión de tarjeta` : null].filter(Boolean).join(" · ") || undefined} gross={r.cents} net={r.netCents} indent
                 open={opener(r.kind === "counter" ? "sale" : "other", r.label, r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label)} />) : <Line2 label="Sin ventas" gross={0} net={0} indent />}
               {s.otherIncomeCents ? <Line2 label="Otros ingresos registrados" gross={s.otherIncomeCents} net={s.otherIncomeCents} indent /> : null}
-              {s.cardFee.cents ? <Line2 label={s.cardFee.estimated ? "Comisión de tarjeta · estimado" : "Comisión de tarjeta"} note={cardNote(s.cardFee)} gross={null} net={-s.cardFee.cents} indent open={() => setCard("detail")} /> : null}
-              <Line2 label="Total ventas generales" gross={s.salesCents + s.otherIncomeCents} net={s.salesCents + s.otherIncomeCents - s.cardFee.cents} strong />
+              <Line2 label="Total ventas generales" gross={s.salesCents + s.otherIncomeCents} net={s.salesNetCents + s.otherIncomeCents} strong />
               <tr className="subtotal"><td>Ingresos totales</td><td className="num">{money(s.incomeGross)}</td><td className="num">{money(s.incomeNet)}</td></tr>
 
               <tr className="group"><th colSpan={3}>Sueldos</th></tr>
@@ -228,11 +246,10 @@ function Summary({ month }: { month: string }) {
               ))}
             </div>
           ) : null}
-          <p className="muted hint">Sueldos = lo que se pagó en el mes. Las ventas del Front Desk se suman solas desde Nueva venta. Las ventas generales van en bruto; su neto descuenta la comisión que retiene el banco por los cobros con tarjeta.</p>
+          <p className="muted hint">Sueldos = lo que se pagó en el mes. Las ventas del Front Desk se suman solas desde Nueva venta. En los cobros con tarjeta (Fitune y Nueva venta), el neto ya descuenta la comisión de la terminal o de Stripe; ábrelos para ver el desglose.</p>
         </section>
       )}
       {detail ? <LineDetailModal month={month} detail={detail} onClose={() => setDetail(null)} onChanged={reload} /> : null}
-      {card ? <CardFeesSheet month={month} pasting={card === "paste"} onClose={() => setCard(null)} onChanged={reload} /> : null}
       {!empty && s.bookings.length ? <BookingOrigins rows={s.bookings} /> : null}
 
       <TeacherDetail month={month} income={d.income.total} />
@@ -318,40 +335,45 @@ function Summary({ month }: { month: string }) {
   );
 }
 
-// ---------------------------------------------------------------- Corte del 17
+// ---------------------------------------------------------------- Pagos del mes
 
-// The month's close as the server decides it (monthClose in worker/finance.ts):
-// a calendar month closes on the 17th of the next, when every platform has paid
-// it and its monthly tax payments are due.
-type MonthClose = {
-  closesOn: string; state: "future" | "running" | "open" | "closed"; daysLeft: number; pending: number;
-  items: { key: string; label: string; done: boolean; note: string; cents: number }[];
+// When each platform pays the month (monthPayments in worker/finance.ts): the
+// platforms count a calendar month and pay it in the next one, each on its day.
+// The month is closed when its last payment arrives.
+type PaymentStatus = "received" | "pending" | "late";
+type MonthPayments = {
+  state: "future" | "running" | "waiting" | "closed"; pending: number; late: number; closedOn: string | null; nextExpectedOn: string | null;
+  items: { sourceId: string; name: string; expectedOn: string; receivedOn: string | null; cents: number; estimated: boolean; status: PaymentStatus }[];
 };
-function MonthCloseCard({ month, close, onPaste }: { month: string; close: MonthClose; onPaste: () => void }) {
-  const when = dayLabel(close.closesOn);
-  const left = close.daysLeft === 1 ? "falta 1 día" : `faltan ${close.daysLeft} días`;
+const PAY_LABEL: Record<PaymentStatus, string> = { received: "Llegó", pending: "Por llegar", late: "Atrasado" };
+function MonthPaymentsCard({ month, p }: { month: string; p: MonthPayments }) {
+  const name = monthName(month, { month: "long" });
   const status = {
     future: "",
-    running: `El mes sigue en curso. Su corte es el ${when}, cuando ya pagaron todas las plataformas.`,
-    open: close.pending ? `Cierra el ${when} (${left}). ${plural(close.pending, "pendiente", "pendientes")}.` : `Cierra el ${when} (${left}). Ya llegó todo.`,
-    closed: close.pending ? `Corte del ${when} con ${plural(close.pending, "pendiente", "pendientes")}.` : `Cerrado el ${when}. Todo llegó.`,
-  }[close.state];
-  const link = (key: string) => key.startsWith("platform:") ? `/admin/finanzas/plataformas?mes=${month}` : `/admin/finanzas/gastos?mes=${month}`;
+    running: `${Cap(name)} sigue en curso. Las plataformas lo pagan el mes siguiente, a partir del ${dayLabel(p.items.map((i) => i.expectedOn).sort()[0] ?? null)}.`,
+    waiting: `${p.pending === 1 ? "Falta 1 pago" : `Faltan ${p.pending} pagos`}${p.late ? `, ${p.late === 1 ? "1 atrasado" : `${p.late} atrasados`}` : ""}. ${Cap(name)} se cierra cuando llegue el último.`,
+    closed: p.closedOn ? `Cerrado el ${dayLabel(p.closedOn)}: llegaron todos los pagos de ${name}.` : `Cerrado: llegaron todos los pagos de ${name}.`,
+  }[p.state];
   return (
     <section className="panel">
-      <h2>Corte de {monthName(month, { month: "long" })}</h2>
-      <p className={close.state === "closed" && close.pending ? "error" : "muted"}>{status}</p>
+      <h2>Pagos de {name}</h2>
+      <p className={p.late ? "error" : "muted"}>{status}</p>
       <ul className="checklist">
-        {close.items.map((i) => (
-          <li key={i.key} className={i.done ? "is-paid" : ""}>
-            <span className="check" aria-hidden>{i.done ? <Check size={14} /> : null}</span>
-            <span className="grow"><strong>{i.label}</strong><span className="muted block">{i.note}</span></span>
-            {i.cents ? <strong className="num">{money(i.cents)}</strong> : null}
-            {i.done ? null : i.key === "card" ? <button type="button" className="ghost small" onClick={onPaste}>Pegar estado de cuenta</button> : <a className="link small" href={link(i.key)}>Ver</a>}
+        {p.items.map((i) => (
+          <li key={i.sourceId} className={i.status === "received" ? "is-paid" : ""}>
+            <span className="check" aria-hidden>{i.status === "received" ? <Check size={14} /> : null}</span>
+            <span className="grow">
+              <strong>{i.name}</strong>
+              <span className={i.status === "late" ? "error block" : "muted block"}>
+                {i.status === "received" ? (i.receivedOn ? `Llegó el ${dayLabel(i.receivedOn)}` : "Llegó (sin fecha registrada)") : `${PAY_LABEL[i.status]} · se espera a más tardar el ${dayLabel(i.expectedOn)}`}
+              </span>
+            </span>
+            <strong className="num">{i.estimated ? "≈ " : ""}{money(i.cents)}</strong>
+            {i.status === "received" ? null : <a className="link small" href={`/admin/finanzas/ingresos?mes=${month}`}>Registrar</a>}
           </li>
         ))}
       </ul>
-      <p className="muted hint">El {when} también vence el pago mensual de RESICO e IVA de {monthName(month, { month: "long" })}.</p>
+      <p className="muted hint">Cada pago se registra en el mes que paga ({name}), con el día que llegó. Ese día es el que cuenta en el flujo de caja.</p>
     </section>
   );
 }
@@ -401,11 +423,11 @@ function TeacherDetail({ month, income }: { month: string; income: number }) {
 
 const pctOf = (part: number, whole: number) => `${whole ? Math.round((part / whole) * 100) : 0}%`;
 // The month as the reception spreadsheet reads it (see /admin/finance/summary → sheet).
-interface SheetPlatform { name: string; basis: PlatformBasis; visits: number; classes: number; visitRateCents: number | null; estimated: boolean; grossCents: number; netCents: number }
+interface SheetPlatform { name: string; basis: PlatformBasis; visits: number; classes: number; visitRateCents: number | null; estimated: boolean; feeCents: number; grossCents: number; netCents: number }
 interface Sheet {
-  cardFee: CardFee;
+  fees: MonthFees;
   platforms: SheetPlatform[]; platformsGross: number; platformsNet: number;
-  sales: { label: string; kind: "counter" | "other"; units: number | null; cents: number }[]; salesCents: number; otherIncomeCents: number;
+  sales: { label: string; kind: "counter" | "other"; units: number | null; cents: number; feeCents: number; netCents: number }[]; salesCents: number; salesNetCents: number; otherIncomeCents: number;
   incomeGross: number; incomeNet: number;
   payroll: { weekStart: string; weekEnd: string; cents: number; teachers: { name: string; cents: number; paidFrom: string }[] }[]; payrollCents: number;
   fixed: { concept: string; cents: number }[]; fixedCents: number;
@@ -452,11 +474,6 @@ function BookingOrigins({ rows }: { rows: Sheet["bookings"] }) {
   );
 }
 
-// "2.93 % de $12,770 con tarjeta" (with "tasa de octubre" when estimated).
-const cardNote = (c: CardFee) => {
-  const rate = c.ppm === null ? "" : `${(c.ppm / 10_000).toLocaleString("es-MX", { maximumFractionDigits: 2 })} % de `;
-  return `${rate}${money(c.chargedCents)} con tarjeta${c.estimated && c.basedOn ? ` · tasa de ${monthName(c.basedOn, { month: "long" })}` : ""}`;
-};
 function Line2({ label, note, gross, net, strong, indent, open, kind }: { label: string; note?: string; gross: number | null; net: number; strong?: boolean; indent?: boolean; open?: () => void; kind?: string }) {
   return (
     <tr className={`${strong ? "strong" : indent ? "indent" : ""}${open ? " openable" : ""}`} onClick={open}>
@@ -819,12 +836,12 @@ function TiersForm({ tiers, onClose, onSaved }: { tiers: Tier[]; onClose: () => 
 
 // ---------------------------------------------------------------- Ingresos
 
-interface Source { id: string; name: string; kind: "platform" | "other"; visitRateCents: number | null; visitNetCents: number | null; classRateCents: number | null; expectedCents: number; classes: number | null; active: number }
+interface Source { id: string; name: string; kind: "platform" | "other"; visitRateCents: number | null; visitNetCents: number | null; payDay: number | null; classRateCents: number | null; expectedCents: number; classes: number | null; active: number }
 interface IncomeRow { id: string; sourceId: string; source: string; kind: string; period: string; receivedOn: string | null; amountCents: number; visits: number | null; note: string | null; voidedAt: string | null }
 
 // The month's totals, shared by Ingresos, Gastos, Resumen and Inicio (server: monthTotals).
 interface MonthTotals {
-  income: { platforms: number; other: number; counter: number; counterSales: number; invoices: number; estimated: number; cardFees: number; total: number };
+  income: { platforms: number; other: number; counter: number; counterSales: number; invoices: number; estimated: number; platformFees: number; counterFees: number; total: number };
   expenses: { teachers: number; fixed: number; variable: number; total: number };
   result: number;
   platforms: PlatformIncome[];
@@ -1022,17 +1039,21 @@ function Income({ month }: { month: string }) {
 function IncomeForm({ month, sources, initial, onClose, onSaved, onRates }: { month: string; sources: Source[]; initial?: Source; onClose: () => void; onSaved: () => void; onRates: (x: Source) => void }) {
   const act = useAction();
   const expected = (x?: Source) => (x?.classRateCents && x.classes ? String(x.expectedCents / 100) : "");
-  const [f, setF] = useState({ sourceId: initial?.id ?? sources[0]?.id ?? "", amount: expected(initial), visits: "", receivedOn: "", note: "" });
+  // Platforms pay a month in arrears: registering in the current month, the payment is for the one before.
+  const current = month === todayLocal().slice(0, 7);
+  const [f, setF] = useState({ sourceId: initial?.id ?? sources[0]?.id ?? "", amount: expected(initial), visits: "", receivedOn: current ? todayLocal() : "", note: "", period: "" });
   const source = sources.find((x) => x.id === f.sourceId);
+  const paysLater = source?.kind === "platform" && !!source.payDay;
+  const period = f.period || (paysLater && current ? shift(month, -1) : month);
   // What lands in the bank per visit: the net rate when the platform keeps a commission, else the rate.
   const perVisit = source?.visitNetCents ?? source?.visitRateCents ?? null;
   const setVisits = (v: string) => setF((cur) => ({ ...cur, visits: v, amount: perVisit && v ? String((Number(v) * perVisit) / 100) : cur.amount }));
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    act(() => api("/admin/finance/income", { method: "POST", body: { sourceId: f.sourceId, period: month, amountCents: pesos(f.amount), visits: f.visits ? Number(f.visits) : null, receivedOn: f.receivedOn || null, note: f.note || null } }), "Ingreso registrado", onSaved);
+    act(() => api("/admin/finance/income", { method: "POST", body: { sourceId: f.sourceId, period, amountCents: pesos(f.amount), visits: f.visits ? Number(f.visits) : null, receivedOn: f.receivedOn || null, note: f.note || null } }), "Ingreso registrado", onSaved);
   };
   return (
-    <Modal title={`Ingreso de ${monthName(month)}`} onClose={onClose}>
+    <Modal title="Registrar ingreso" onClose={onClose}>
       <form className="product-form" onSubmit={submit}>
         <label><span className="tag">Origen</span>
           <select value={f.sourceId} onChange={(e) => setF({ ...f, sourceId: e.target.value })}>{sources.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
@@ -1047,9 +1068,14 @@ function IncomeForm({ month, sources, initial, onClose, onSaved, onRates }: { mo
             <button type="button" className="link" onClick={() => onRates(source)}>Cambiar tarifa</button>
           </p>
         ) : null}
+        <label><span className="tag">¿Qué mes paga?</span>
+          <select value={period} onChange={(e) => setF({ ...f, period: e.target.value })}>
+            {[shift(month, -1), month].map((m) => <option key={m} value={m}>{Cap(monthName(m))}</option>)}
+          </select>
+        </label>
         <label><span className="tag">Día que llegó el dinero <span className="muted">(opcional)</span></span><input type="date" value={f.receivedOn} onChange={(e) => setF({ ...f, receivedOn: e.target.value })} /></label>
         <label><span className="tag">Nota <span className="muted">(opcional)</span></span><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
-        <p className="muted hint">Se cuenta en {monthName(month)} aunque la plataforma pague después.</p>
+        <p className="muted hint">Cuenta en {monthName(period)}, el mes que paga, aunque haya llegado después; el día que llegó es el que cuenta en el flujo de caja.</p>
         <button type="submit" className="primary">Guardar ingreso</button>
       </form>
     </Modal>
@@ -1059,11 +1085,11 @@ function IncomeForm({ month, sources, initial, onClose, onSaved, onRates }: { mo
 function SourceForm({ source, onClose, onSaved }: { source?: Source; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
   const pesosOf = (c: number | null | undefined) => (c != null ? String(c / 100) : "");
-  const [f, setF] = useState({ name: source?.name ?? "", kind: source?.kind ?? "platform", rate: pesosOf(source?.visitRateCents), net: pesosOf(source?.visitNetCents) });
+  const [f, setF] = useState({ name: source?.name ?? "", kind: source?.kind ?? "platform", rate: pesosOf(source?.visitRateCents), net: pesosOf(source?.visitNetCents), payDay: source?.payDay ? String(source.payDay) : "" });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const rates = { visitRateCents: centsOrNull(f.rate), visitNetCents: f.kind === "platform" ? centsOrNull(f.net) : null };
-    if (source) act(() => api(`/admin/finance/sources/${source.id}`, { method: "PATCH", body: rates }), "Tarifa guardada", onSaved);
+    if (source) act(() => api(`/admin/finance/sources/${source.id}`, { method: "PATCH", body: { ...rates, ...(f.kind === "platform" ? { payDay: f.payDay ? Number(f.payDay) : null } : {}) } }), "Tarifa guardada", onSaved);
     else act(() => api("/admin/finance/sources", { method: "POST", body: { name: f.name, kind: f.kind, ...rates } }), "Origen agregado", onSaved);
   };
   return (
@@ -1082,6 +1108,7 @@ function SourceForm({ source, onClose, onSaved }: { source?: Source; onClose: ()
           <label><span className="tag">Pago por visita, con IVA <span className="muted">(opcional)</span></span><input autoFocus={!!source} inputMode="decimal" placeholder="$" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} /></label>
           {f.kind === "platform" ? <label><span className="tag">Neto que deposita <span className="muted">(opcional)</span></span><input inputMode="decimal" placeholder="$" value={f.net} onChange={(e) => setF({ ...f, net: e.target.value })} /></label> : null}
         </div>
+        {source && f.kind === "platform" ? <label><span className="tag">Paga a más tardar el día <span className="muted">(del mes siguiente)</span></span><input type="number" min={1} max={28} placeholder="Ej. 15" value={f.payDay} onChange={(e) => setF({ ...f, payDay: e.target.value })} /></label> : null}
         {f.kind === "platform" ? <p className="muted hint">Llena el neto si la plataforma cobra comisión: el estimado del mes usa visitas × neto. Sin neto, se calcula con la tarifa menos las retenciones de su cliente fiscal. Los ingresos ya registrados no cambian.</p> : null}
         <button type="submit" className="primary">{source ? "Guardar tarifa" : "Agregar"}</button>
       </form>
@@ -1143,10 +1170,9 @@ function Expenses({ month }: { month: string }) {
             <div className="statement-scroll" role="region" aria-label="Balance del mes" tabIndex={0}><table className="data statement-table">
               <tbody>
                 <Line label="Ingresos" cents={tt.income.total} strong />
-                {tt.income.platforms + tt.income.invoices + tt.income.estimated ? <Line label="Plataformas y convenios" cents={tt.income.platforms + tt.income.invoices + tt.income.estimated} indent note={tt.income.estimated ? `${money(tt.income.estimated)} estimado` : undefined} /> : null}
-                {tt.income.counter ? <Line label="Front Desk" cents={tt.income.counter} indent /> : null}
+                {tt.income.platforms + tt.income.invoices + tt.income.estimated ? <Line label="Plataformas y convenios" cents={tt.income.platforms + tt.income.invoices + tt.income.estimated - tt.income.platformFees} indent note={[tt.income.estimated ? `${money(tt.income.estimated)} estimado` : null, tt.income.platformFees ? "neto de comisiones de tarjeta" : null].filter(Boolean).join(" · ") || undefined} /> : null}
+                {tt.income.counter ? <Line label="Front Desk" cents={tt.income.counter - tt.income.counterFees} indent note={tt.income.counterFees ? "neto de comisión de tarjeta" : undefined} /> : null}
                 {tt.income.other ? <Line label="Otros ingresos" cents={tt.income.other} indent /> : null}
-                {tt.income.cardFees ? <Line label="Comisión de tarjeta" cents={-tt.income.cardFees} indent note="lo que retuvo el banco" /> : null}
                 <Line label="Nómina de maestras" cents={-tt.expenses.teachers} strong />
                 <Line label="Gastos fijos" cents={-tt.expenses.fixed} strong />
                 <Line label="Gastos variables" cents={-tt.expenses.variable} strong />
@@ -1413,6 +1439,7 @@ function LineDetailModal({ month, detail, onClose, onChanged }: { month: string;
             ))}
           </ul>
         )}
+        {detail.kind === "platform" && detail.key === "Fitune" ? <FituneFees month={month} onChanged={onChanged} /> : null}
         {data ? <div className="detail-foot"><span>Total <strong>{money(data.totalCents)}</strong></span>{data.link ? <a href={data.link.href} className="ghost small">{data.link.label}<ChevronRight aria-hidden /></a> : null}</div> : null}
       </div>
     </Modal>

@@ -4,21 +4,22 @@ import { requireRole } from "./auth";
 import { now } from "./db";
 import { tz } from "./util";
 
-// Card fees: what the bank keeps from card payments at the front desk.
-// The admin pastes the text of the bank statement (BBVA "Maestra PyME") from the
-// month's close in Resumen; every terminal movement is read and kept: card sales
-// deposited, the discount rate ("APLI TASA DE DES") and its VAT, AMEX and
-// international fees, and the bank's own service fees.
-// The terminal's fees (with VAT) are not an expense: they make the card sales'
-// net smaller. monthTotals subtracts them from the month's income (cardFeesByMonth),
-// and the month's sheet shows them as one line, gross "—", net negative. Until a
-// month's statement is in, its fee is estimated from the latest statement's rate
-// on the card sales Slou recorded (Nueva venta and Fitune's front desk), marked
-// as such. The bank's service fees, which no card sale causes, are booked as one
-// variable expense of the month ("Comisiones bancarias").
-// The detail also lines the terminal's deposits up, day by day, with the card
-// sales Slou recorded, so a sale charged at the terminal but recorded as cash,
-// or not recorded, stands out.
+// What charging a card costs, and the bank statement that checks it.
+// Card sales carry their net: each one minus the fee of the way it was charged
+// (paymentFees below, at the fixed rates of payment_fee_rates): the bank's
+// terminal at the front desk, Stripe (Fitune Pay) online. monthTotals subtracts
+// those fees from the month's income, and the month's sheet nets them inside
+// the line they belong to (Fitune, Nueva venta's categories): there is no
+// separate fee line.
+// The admin pastes the bank statement (BBVA "Maestra PyME") from Fitune's sheet
+// in Resumen. Every terminal movement is kept: card sales deposited, the
+// discount rate ("APLI TASA DE DES") and its VAT, AMEX and international fees,
+// and the bank's own service fees. It checks the terminal's rate (what the bank
+// really took against the rate on what it deposited) and lines the terminal's
+// deposits up, day by day, with the card sales recorded, so a sale charged at
+// the terminal but recorded as cash, or not at all, stands out. The bank's
+// service fees, which no card sale causes, are one variable expense of the
+// month ("Comisiones bancarias").
 
 type Ctx = Context<AppEnv>;
 export type CardType = "debit" | "credit" | "amex" | "international" | "bank";
@@ -121,34 +122,68 @@ async function recordedCardSales(c: Ctx, from: string, to: string) {
   return rows.results;
 }
 
-// The terminal's fee (with VAT) of each month from `from` to `to`: the month's
-// statement when it is in; else the rate of the latest earlier statement on the
-// card sales Slou recorded that month, marked estimated; else nothing.
-export type CardFee = { cents: number; estimated: boolean; chargedCents: number; ppm: number | null; basedOn: string | null };
-export async function cardFeesByMonth(db: D1Database, from: string, to: string, off: string) {
-  const [stmts, recorded] = await db.batch([
+// ---------- what charging a card costs, per sale ----------
+//
+// Each way of charging a card has a fixed rate (payment_fee_rates, 0056): the
+// bank's terminal at the front desk and Stripe (Fitune Pay) online. A card
+// sale's net is its amount minus that fee, VAT included. Fitune's card sales
+// are packages: online ones go through Stripe, front-desk ones through the
+// terminal; Nueva venta's card sales go through the terminal too. Cash and
+// transfers cost nothing. The bank statement only checks the terminal's rate.
+export type FeeRate = { id: "terminal" | "stripe"; label: string; ratePpm: number | null; fixedCents: number; vatPpm: number; source: string | null; updatedAt: string };
+export async function feeRates(db: D1Database) {
+  const rows = (await db.prepare(
+    "SELECT id, label, rate_ppm AS ratePpm, fixed_cents AS fixedCents, vat_ppm AS vatPpm, source, updated_at AS updatedAt FROM payment_fee_rates",
+  ).all<FeeRate>()).results;
+  const none: FeeRate = { id: "terminal", label: "", ratePpm: null, fixedCents: 0, vatPpm: 0, source: null, updatedAt: "" };
+  return { terminal: rows.find((r) => r.id === "terminal") ?? none, stripe: rows.find((r) => r.id === "stripe") ?? { ...none, id: "stripe" as const } };
+}
+// Fee with VAT on `cents` charged in `charges` charges.
+export const feeOf = (r: FeeRate, cents: number, charges: number) =>
+  r.ratePpm === null || cents <= 0 ? 0 : Math.round((((cents * r.ratePpm) / 1_000_000 + charges * r.fixedCents) * (1_000_000 + r.vatPpm)) / 1_000_000);
+
+type Channel = { chargedCents: number; charges: number; feeCents: number };
+export type MonthFees = {
+  // Fitune: online (Stripe) and front desk (terminal) card sales.
+  fitune: { web: Channel; pos: Channel; feeCents: number };
+  // Nueva venta: card sales by category, as the month's sheet lists them.
+  counter: { chargedCents: number; feeCents: number; byCategory: Record<string, number> };
+  feeCents: number;
+  // A rate still unknown (Stripe before it is read): those sales carry no fee yet.
+  missing: ("terminal" | "stripe")[];
+};
+export async function paymentFees(db: D1Database, from: string, to: string, off: string) {
+  const rates = await feeRates(db);
+  const [fitune, counter] = await db.batch([
     db.prepare(
-      `SELECT s.period, SUM(CASE WHEN m.kind = 'sale' THEN m.amount_cents ELSE 0 END) AS sales, SUM(CASE WHEN m.kind <> 'sale' THEN m.amount_cents ELSE 0 END) AS fees
-       FROM card_statements s JOIN card_movements m ON m.statement_id = s.id
-       WHERE s.voided_at IS NULL AND m.card_type <> 'bank' AND s.period <= ? GROUP BY s.period ORDER BY s.period`,
-    ).bind(to),
+      `SELECT substr(paid_on, 1, 7) AS month, channel, SUM(amount_cents) AS cents, COUNT(*) AS n FROM fitune_sales
+       WHERE status = 'paid' AND method = 'card' AND amount_cents > 0 AND substr(paid_on, 1, 7) BETWEEN ? AND ? GROUP BY month, channel`,
+    ).bind(from, to),
     db.prepare(
-      `SELECT month, SUM(cents) AS cents FROM (
-         SELECT strftime('%Y-%m', created_at, '${off}') AS month, total_cents AS cents FROM sales WHERE voided_at IS NULL AND payment_method = 'card'
-         UNION ALL SELECT substr(paid_on, 1, 7), amount_cents FROM fitune_sales WHERE channel = 'pos' AND method = 'card' AND status = 'paid'
-       ) WHERE month BETWEEN ? AND ? GROUP BY month`,
+      `SELECT strftime('%Y-%m', s.created_at, '${off}') AS month, i.category, SUM(i.qty * i.unit_price_cents) AS cents, COUNT(DISTINCT s.id) AS n
+       FROM sale_items i JOIN sales s ON s.id = i.sale_id
+       WHERE s.voided_at IS NULL AND s.payment_method = 'card' AND strftime('%Y-%m', s.created_at, '${off}') BETWEEN ? AND ? GROUP BY month, i.category`,
     ).bind(from, to),
   ]);
-  const actual = (stmts.results as { period: string; sales: number; fees: number }[]).filter((r) => r.sales > 0);
-  const rec = new Map((recorded.results as { month: string; cents: number }[]).map((r) => [r.month, r.cents]));
-  const out = new Map<string, CardFee>();
-  for (let m = from; m <= to; m = nextMonth(m)) {
-    const own = actual.find((r) => r.period === m);
-    const prior = [...actual].reverse().find((r) => r.period < m);
-    const ppmOf = (r: { sales: number; fees: number }) => Math.round((r.fees * 1_000_000) / r.sales);
-    if (own) out.set(m, { cents: own.fees, estimated: false, chargedCents: own.sales, ppm: ppmOf(own), basedOn: m });
-    else if (prior && rec.get(m)) out.set(m, { cents: Math.round((rec.get(m)! * ppmOf(prior)) / 1_000_000), estimated: true, chargedCents: rec.get(m)!, ppm: ppmOf(prior), basedOn: prior.period });
-    else out.set(m, { cents: 0, estimated: false, chargedCents: rec.get(m) ?? 0, ppm: null, basedOn: null });
+  const out = new Map<string, MonthFees>();
+  const get = (m: string) => out.get(m) ?? out.set(m, {
+    fitune: { web: { chargedCents: 0, charges: 0, feeCents: 0 }, pos: { chargedCents: 0, charges: 0, feeCents: 0 }, feeCents: 0 },
+    counter: { chargedCents: 0, feeCents: 0, byCategory: {} }, feeCents: 0, missing: [],
+  }).get(m)!;
+  for (let m = from; m <= to; m = nextMonth(m)) get(m);
+  for (const r of fitune.results as { month: string; channel: "web" | "pos"; cents: number; n: number }[]) {
+    const f = get(r.month), rate = r.channel === "web" ? rates.stripe : rates.terminal;
+    f.fitune[r.channel] = { chargedCents: r.cents, charges: r.n, feeCents: feeOf(rate, r.cents, r.n) };
+    if (rate.ratePpm === null && !f.missing.includes(rate.id)) f.missing.push(rate.id);
+  }
+  for (const r of counter.results as { month: string; category: string; cents: number; n: number }[]) {
+    const f = get(r.month), fee = feeOf(rates.terminal, r.cents, r.n);
+    f.counter.chargedCents += r.cents; f.counter.feeCents += fee; f.counter.byCategory[r.category] = (f.counter.byCategory[r.category] ?? 0) + fee;
+    if (rates.terminal.ratePpm === null && !f.missing.includes("terminal")) f.missing.push("terminal");
+  }
+  for (const f of out.values()) {
+    f.fitune.feeCents = f.fitune.web.feeCents + f.fitune.pos.feeCents;
+    f.feeCents = f.fitune.feeCents + f.counter.feeCents;
   }
   return out;
 }
@@ -189,18 +224,21 @@ export function registerCardFeeRoutes(app: Hono<AppEnv>) {
     const dayRow = (day: string) => days.get(day) ?? days.set(day, { day, slouCents: 0, fituneCents: 0, terminalCents: 0, deposits: 0 }).get(day)!;
     for (const r of recorded) Object.assign(dayRow(r.day), { slouCents: r.slouCents, fituneCents: r.fituneCents });
     for (const m of movements) if (m.kind === "sale") { const d = dayRow(m.settledOn); d.terminalCents += m.amountCents; d.deposits += 1; }
-    const latest = stmt ? null : await db.prepare(
-      `SELECT s.id, s.period FROM card_statements s WHERE s.voided_at IS NULL AND s.period < ? ORDER BY s.period DESC LIMIT 1`,
-    ).bind(month).first<{ id: string; period: string }>();
-    let expected: { basedOn: string; effectivePpm: number; feeCents: number } | null = null;
-    if (latest) {
-      const prev = statementTotals((await db.prepare("SELECT card_type AS cardType, kind, amount_cents AS amountCents FROM card_movements WHERE statement_id = ?")
-        .bind(latest.id).all<Movement>()).results);
-      if (prev.effectivePpm) expected = { basedOn: latest.period, effectivePpm: prev.effectivePpm, feeCents: Math.round((recordedCents * prev.effectivePpm) / 1_000_000) };
-    }
     const totals = statementTotals(movements);
+    const rates = await feeRates(db);
+    const fees = (await paymentFees(db, month, month, tz(c.env))).get(month)!;
+    const deposits = totals.byType.filter((t) => t.cardType !== "bank");
+    const terminalSales = deposits.reduce((n, t) => n + t.sales, 0);
+    // The terminal's rate against what the bank really took on what it deposited.
+    const check = stmt ? {
+      actualCents: totals.terminalFeeCents + totals.terminalVatCents,
+      atRateCents: feeOf(rates.terminal, terminalSales, deposits.reduce((n, t) => n + t.deposits, 0)),
+    } : null;
     return c.json({
       month,
+      rates,
+      fees,
+      check,
       statement: stmt ? { ...stmt, readFeesMatch: stmt.printedFeesCents === null ? null : stmt.printedFeesCents === totals.feeCents } : null,
       totals,
       movements,
@@ -209,8 +247,22 @@ export function registerCardFeeRoutes(app: Hono<AppEnv>) {
       // the terminal charged that Slou has no card sale for (edges aside).
       gapCents: stmt ? totals.byType.filter((t) => t.cardType !== "bank").reduce((n, t) => n + t.sales, 0) - recordedCents : null,
       days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
-      expected,
     });
+  });
+
+  // The fixed rate of a way of charging cards: % before VAT (ppm) and a fixed
+  // amount per charge before VAT, with where it was read.
+  app.put("/admin/finance/fee-rates/:id", admin, async (c) => {
+    const id = c.req.param("id");
+    if (id !== "terminal" && id !== "stripe") return c.json({ error: "not_found" }, 404);
+    const b = await c.req.json<{ ratePpm?: number | null; fixedCents?: number; source?: string | null }>();
+    const okRate = b.ratePpm === null || (Number.isInteger(b.ratePpm) && b.ratePpm! >= 0 && b.ratePpm! <= 200_000);
+    const okFixed = Number.isInteger(b.fixedCents ?? 0) && (b.fixedCents ?? 0) >= 0 && (b.fixedCents ?? 0) <= 10_000;
+    if (!okRate || !okFixed) return c.json({ error: "invalid_rate" }, 400);
+    const source = typeof b.source === "string" && b.source.trim() ? b.source.trim().slice(0, 200) : null;
+    await c.env.DB.prepare("UPDATE payment_fee_rates SET rate_ppm = ?, fixed_cents = ?, source = ?, updated_at = ? WHERE id = ?")
+      .bind(b.ratePpm ?? null, b.fixedCents ?? 0, source, now(), id).run();
+    return c.json({ ok: true });
   });
 
   // Reads pasted statement text without saving it, so the admin sees what was

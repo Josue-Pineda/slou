@@ -32,22 +32,21 @@
 // on a page is opened, its dialog audited, then closed.
 const FORM_BUTTONS = ["Registrar clase", "Agregar maestra", "Tarifa por asistencia", "Otro monto", "Monto adicional", "Registrar gasto", "Registrar pago", "Registrar ingreso",
   "Agregar plataforma u origen", "Nueva clienta", "Nueva factura", "Tus datos fiscales", "+ Clase extra", "Agregar cliente", "Agregar convenio", "Agregar tipo de clase", "Agregar categoría", "Agregar cuenta",
-  // Resumen → corte del mes: the bank statement paste box (nothing is saved until "Guardar").
-  "Pegar estado de cuenta",
   // Editors that open in a dialog from the menu itself (nothing is saved until "Guardar orden").
   "Ordenar"];
 
 // Openers found by selector, for sheets whose button text changes (a summary line).
 // A platform card in Ingresos opens its income form, whose "Cambiar tarifa" opens the rates form.
-const OPENERS = [".line-open", '.line-open[data-kind="general"]', ".source-grid .panel.source"];
+const OPENERS = [".line-open", '.line-open[data-kind="general"]', '.line-open[data-kind="fitune"]', ".source-grid .panel.source"];
 // Buttons inside an opened sheet that open a second form (nothing is saved by clicking them).
-const INNER_FORMS = ["Corregir", "Cambiar tarifa", "Volver a pegar"];
+// Fitune's sheet: its card fee rates and the bank statement box (nothing is saved until "Guardar").
+const INNER_FORMS = ["Corregir", "Cambiar tarifa", "Tarifa de Stripe", "Pegar estado de cuenta", "Volver a pegar"];
 
 // Every page of the work area (staffNav in src/ui.tsx, plus the ones reached from it).
 // A page added to the menu should be added here too; links on the current page are
 // included anyway.
 const PAGES = ["/admin", "/admin/catalogos", "/admin/ventas", "/admin/clientas", "/admin/equipo", "/admin/productos", "/admin/horario", "/admin/reservas", "/admin/pagos",
-  "/admin/finanzas", "/admin/finanzas/ingresos", "/admin/finanzas/gastos", "/admin/finanzas/maestras", "/admin/finanzas/plataformas", "/admin/finanzas/facturas",
+  "/admin/finanzas", "/admin/finanzas?vista=flujo", "/admin/finanzas/ingresos", "/admin/finanzas/gastos", "/admin/finanzas/maestras", "/admin/finanzas/plataformas", "/admin/finanzas/facturas",
   "/staff", "/staff/hoy", "/staff/clases", "/staff/clientas", "/staff/productos", "/staff/inventario", "/staff/reportes", "/staff/mensajes",
   // Public pages of the online purchase (the client's /cuenta needs her session: run uiAudit({ paths: ["/cuenta"] }) signed in as her).
   "/sitio", "/sitio/horario", "/sitio/comprar", "/compra?compra=ok"];

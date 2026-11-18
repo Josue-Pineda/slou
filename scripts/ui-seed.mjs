@@ -95,4 +95,13 @@ await call("POST", "/admin/fitune/import", { kind: "attendance", commit: true, r
   await call("POST", "/admin/finance/card", { text });
 }
 
+// Fitune's sales this month (web through Stripe, front desk by card and cash) and a
+// Stripe rate, so Fitune's line shows card fees netted and its sheet has them.
+{
+  const post = (body) => fetch(`${BASE}/api/fitune/sales`, { method: "POST", headers: { "Content-Type": "application/json", Origin: "chrome-extension://slou", Authorization: "Bearer dev-fitune-token" }, body: JSON.stringify(body) });
+  const row = (n, day, channel, method, amountCents) => ({ id: `seed-${run}-${n}`, orderNumber: n, paidAt: `${month}-${day} 17:00:00`, channel, method, status: "paid", amountCents, product: "SLOU Membership 12 Clases Mensuales", customer: `Clienta ${n}` });
+  await post({ from: `${month}-01`, to: today, rows: [row(1, "01", "website", "card", 351800), row(2, "01", "website", "card", 28000), row(3, "01", "pos", "card", 262500), row(4, "01", "pos", "cash", 95000)] });
+  await call("PUT", "/admin/finance/fee-rates/stripe", { ratePpm: 36000, fixedCents: 300, source: "ui-seed" });
+}
+
 console.log(`ui-seed ${run}: listo (${today}). Paquete en línea: /staff/productos/${pack.id}. Tope de TotalPass en la clase de ${capClass ?? "—"}. Ahora corre uiAudit() en el navegador.`);
