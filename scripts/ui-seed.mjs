@@ -82,4 +82,17 @@ const capClass = "21:30";
 // A client Fitune brought with no phone: she is in Clientas as «Sin teléfono».
 await call("POST", "/admin/fitune/import", { kind: "attendance", commit: true, rows: [{ email: `sintel-${run}@slou.test`, name: `Ximena Alejandra Bustamante Echeverría ${run}`, phone: "", classDate: `${month}-01`, classTime: "07:00", className: "Pulse", status: "attended", payment: "wellhub" }] });
 
+// Last month's bank statement (the October 2026 BBVA one, moved to the month before this one):
+// Comisiones de tarjeta with every card type, and its fee line in the month's sheet.
+{
+  const { readFileSync } = await import("node:fs");
+  const prev = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 2, 1));
+  const [y, m] = [prev.getUTCFullYear(), String(prev.getUTCMonth() + 1).padStart(2, "0")];
+  const MON = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"][Number(m) - 1];
+  const last = new Date(Date.UTC(y, Number(m), 0)).getUTCDate();
+  const text = readFileSync(new URL("./fixtures/bbva-estado-2026-10.txt", import.meta.url), "utf8")
+    .replace("DEL 01/10/2026 AL 31/10/2026", `DEL 01/${m}/${y} AL ${last}/${m}/${y}`).replace(/\/OCT/g, `/${MON}`).replace(/^31\//gm, `${String(last).padStart(2, "0")}/`);
+  await call("POST", "/admin/finance/card", { text });
+}
+
 console.log(`ui-seed ${run}: listo (${today}). Paquete en línea: /staff/productos/${pack.id}. Tope de TotalPass en la clase de ${capClass ?? "—"}. Ahora corre uiAudit() en el navegador.`);

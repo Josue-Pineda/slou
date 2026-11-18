@@ -24,6 +24,7 @@ import { challengeCutoff, isHuman } from "./human";
 import { loginOptions, registerLoginRoutes } from "./login";
 import { registerFinanceRoutes } from "./finance";
 import { registerInvoiceRoutes } from "./invoices";
+import { registerCardFeeRoutes } from "./card-fees";
 import { registerPlatformCheckinRoutes } from "./platform-checkins";
 import { registerFituneSalesRoutes } from "./fitune-sales";
 import { registerSiteRoutes } from "./site";
@@ -363,6 +364,8 @@ registerBookingRoutes(app);
 registerKioskRoutes(app);
 registerTeacherRoutes(app);
 registerPushRoutes(app);
+// Before Finanzas: its /admin/finance/:table/:id/void would take the card statement's.
+registerCardFeeRoutes(app);
 registerFinanceRoutes(app);
 registerInvoiceRoutes(app);
 registerPlatformCheckinRoutes(app);

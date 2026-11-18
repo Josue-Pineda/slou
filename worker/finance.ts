@@ -9,6 +9,7 @@ import { STUDIO_BEDS } from "./rules";
 import { FITUNE_SOURCE, fituneAutomatic } from "./fitune-sales";
 import { invoiceMath, ratesFor, splitWithVat, type InvoiceKind } from "./tax";
 import { paidVisits, personVisits, visitCaps } from "./platform-cap";
+import { cardFeesByMonth } from "./card-fees";
 
 // Studio bookkeeping (admin-only): teachers and their pay, income by platform,
 // fixed and variable expenses, and the month's income statement.
@@ -218,6 +219,8 @@ export async function monthTotals(db: D1Database, month: string, off: string) {
   ]);
   const platforms = await platformIncome(db, month, month);
   const extras = monthExtras(platforms, month);
+  // The terminal's fee on card sales: the card sales' net is smaller by it.
+  const card = (await cardFeesByMonth(db, month, month, off)).get(month)!;
   const kind = (rows: unknown[], k: string) => (rows as { kind: string; cents: number }[]).find((r) => r.kind === k)?.cents ?? 0;
   const ct = counter.results[0] as { cents: number; n: number };
   const income = {
@@ -228,13 +231,48 @@ export async function monthTotals(db: D1Database, month: string, off: string) {
     invoices: extras.invoices,
     // Not collected yet: visits, classes or open invoices of platforms with nothing recorded for the month.
     estimated: extras.estimated,
+    // Subtracted: what the bank kept from card sales (from its statement, or estimated at its last rate).
+    cardFees: card.cents,
   };
   const expenses = { teachers: (teachers.results[0] as { cents: number }).cents, fixed: kind(spend.results, "fixed"), variable: kind(spend.results, "variable") };
-  const totalIn = income.platforms + income.other + income.counter + income.invoices + income.estimated;
+  const totalIn = income.platforms + income.other + income.counter + income.invoices + income.estimated - income.cardFees;
   const totalOut = expenses.teachers + expenses.fixed + expenses.variable;
-  return { income: { ...income, total: totalIn }, expenses: { ...expenses, total: totalOut }, result: totalIn - totalOut, platforms: platforms.rows };
+  return { income: { ...income, total: totalIn }, expenses: { ...expenses, total: totalOut }, result: totalIn - totalOut, platforms: platforms.rows, card };
 }
 export type MonthTotals = Awaited<ReturnType<typeof monthTotals>>;
+
+// ---------- the month's close (corte): the 17th of the next month ----------
+//
+// Finanzas keeps calendar months: each platform pays a service month in the
+// next one (TotalPass and Fitpass around the 6th–7th, Wellhub around the 15th),
+// so a month is complete by the 17th of the next — the day its RESICO and VAT
+// monthly payments are due as well (LISR 113-G fr. VI; LIVA 5-D). Until then
+// the month is open: its checklist says which of its payments are still
+// estimates, whether the bank statement's card fees were read, and which fixed
+// costs wait for "Ya se pagó". From the 17th on it is closed, with or without
+// pending items.
+export const CLOSE_DAY = 17;
+export type CloseItem = { key: string; label: string; done: boolean; note: string; cents: number };
+export async function monthClose(db: D1Database, month: string, today: string, platforms: PlatformIncome[]) {
+  const closesOn = `${shiftMonth(month, 1)}-${String(CLOSE_DAY).padStart(2, "0")}`;
+  const [statement, unconfirmed] = await db.batch([
+    db.prepare("SELECT 1 AS ok FROM card_statements WHERE period = ? AND voided_at IS NULL LIMIT 1").bind(month),
+    db.prepare(`SELECT r.name, r.expected_cents AS cents FROM recurring_expenses r WHERE r.active = 1 AND ${dueIn("?1")} AND ${unconfirmedIn("?1")} IS NOT NULL ORDER BY r.name`).bind(month),
+  ]);
+  const items: CloseItem[] = platforms
+    .filter((p) => p.month === month && (p.basis !== "none" || p.visits || p.classes))
+    .map((p) => ({
+      key: `platform:${p.sourceId}`, label: p.name, done: p.basis === "collected", cents: p.basis === "collected" ? p.collectedCents : p.estimateCents,
+      note: p.basis === "collected" ? "Cobrado" : p.basis === "invoiced" ? "Facturado, falta el depósito" : p.basis === "none" ? "Sin tarifa: registra lo que pague" : "Estimado, falta el depósito",
+    }));
+  items.push({ key: "card", label: "Comisión de tarjeta", done: statement.results.length > 0, cents: 0, note: statement.results.length ? "Estado de cuenta del banco leído" : "Falta pegar el estado de cuenta del banco" });
+  for (const r of unconfirmed.results as { name: string; cents: number }[]) items.push({ key: `fixed:${r.name}`, label: r.name, done: false, cents: r.cents, note: "Gasto fijo sin confirmar el pago" });
+  const monthStart = `${month}-01`;
+  const state = today < monthStart ? "future" : today.slice(0, 7) === month ? "running" : today < closesOn ? "open" : "closed";
+  const daysLeft = Math.max(0, Math.round((Date.parse(`${closesOn}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000));
+  return { closesOn, state, daysLeft, pending: items.filter((i) => !i.done).length, items };
+}
+export type MonthClose = Awaited<ReturnType<typeof monthClose>>;
 
 // Expense categories and the accounts money leaves from are catalogs in D1
 // (migration 0032). Forms send the id of an existing entry or a new name; a
@@ -1389,7 +1427,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     ];
     const platformsNet = sum(sheetPlatforms, "netCents"), platformsGross = sum(sheetPlatforms, "grossCents"), salesCents = sum(sheetSales, "cents");
     // Anything monthTotals counts that the lines above do not show (an inactive platform, an invoice of another customer).
-    const otherIncomeCents = totalIn - platformsNet - salesCents;
+    const cardFeeCents = totals.card.cents;
+    const otherIncomeCents = totalIn - platformsNet - salesCents + cardFeeCents;
     const weeks = new Map<string, { weekStart: string; weekEnd: string; cents: number; teachers: { name: string; cents: number; paidFrom: string }[] }>();
     for (const p of payRows.results as { name: string; paidOn: string; weekStart: string | null; cents: number; paidFrom: string }[]) {
       const [start, end] = weekOf(p.weekStart ?? p.paidOn);
@@ -1403,6 +1442,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const sheet = {
       platforms: sheetPlatforms, platformsGross, platformsNet,
       sales: sheetSales, salesCents, otherIncomeCents,
+      // The terminal's fee: gross "—", net negative (it is why net sales are below gross).
+      cardFee: totals.card,
       incomeGross, incomeNet: totalIn,
       payroll: [...weeks.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart)), payrollCents: spend.teachers,
       fixed: (fixedRows as unknown as { concept: string; cents: number }[]).map((r) => ({ concept: r.concept, cents: r.cents })), fixedCents: spend.fixed,
@@ -1414,13 +1455,15 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
 
     const byMonth = (rows: unknown[]) => new Map((rows as { month: string }[]).map((r) => [r.month, r as unknown as Record<string, number>]));
     const ins = byMonth(trendIn.results), sales = byMonth(trendSales.results), outs = byMonth(trendOut.results);
+    const cardFees = await cardFeesByMonth(db, first, month, off);
     const trend = Array.from({ length: 12 }, (_, i) => {
       const m = shiftMonth(first, i);
       const a = ins.get(m), s = sales.get(m), o = outs.get(m);
       const { invoices, estimated } = monthExtras(byPlatform, m);
-      const inc = (a?.platforms ?? 0) + (a?.other ?? 0) + (s?.sales ?? 0) + invoices + estimated;
+      const cardFee = cardFees.get(m)?.cents ?? 0;
+      const inc = (a?.platforms ?? 0) + (a?.other ?? 0) + (s?.sales ?? 0) + invoices + estimated - cardFee;
       const out = (o?.teachers ?? 0) + (o?.fixed ?? 0) + (o?.variable ?? 0);
-      return { month: m, platforms: a?.platforms ?? 0, other: a?.other ?? 0, counter: s?.sales ?? 0, invoices, estimated, teachers: o?.teachers ?? 0, fixed: o?.fixed ?? 0, variable: o?.variable ?? 0, income: inc, expenses: out, result: inc - out };
+      return { month: m, platforms: a?.platforms ?? 0, other: a?.other ?? 0, counter: s?.sales ?? 0, invoices, estimated, cardFee, teachers: o?.teachers ?? 0, fixed: o?.fixed ?? 0, variable: o?.variable ?? 0, income: inc, expenses: out, result: inc - out };
     });
 
     return c.json({
@@ -1445,6 +1488,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       teachersOwedCents: (owed.results[0] as { cents: number }).cents,
       paidFrom: fromAccounts.results,
       trend,
+      close: await monthClose(db, month, localToday(c.env), totals.platforms),
     });
   });
 }

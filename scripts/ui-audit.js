@@ -32,6 +32,8 @@
 // on a page is opened, its dialog audited, then closed.
 const FORM_BUTTONS = ["Registrar clase", "Agregar maestra", "Tarifa por asistencia", "Otro monto", "Monto adicional", "Registrar gasto", "Registrar pago", "Registrar ingreso",
   "Agregar plataforma u origen", "Nueva clienta", "Nueva factura", "Tus datos fiscales", "+ Clase extra", "Agregar cliente", "Agregar convenio", "Agregar tipo de clase", "Agregar categoría", "Agregar cuenta",
+  // Resumen → corte del mes: the bank statement paste box (nothing is saved until "Guardar").
+  "Pegar estado de cuenta",
   // Editors that open in a dialog from the menu itself (nothing is saved until "Guardar orden").
   "Ordenar"];
 
@@ -39,7 +41,7 @@ const FORM_BUTTONS = ["Registrar clase", "Agregar maestra", "Tarifa por asistenc
 // A platform card in Ingresos opens its income form, whose "Cambiar tarifa" opens the rates form.
 const OPENERS = [".line-open", '.line-open[data-kind="general"]', ".source-grid .panel.source"];
 // Buttons inside an opened sheet that open a second form (nothing is saved by clicking them).
-const INNER_FORMS = ["Corregir", "Cambiar tarifa"];
+const INNER_FORMS = ["Corregir", "Cambiar tarifa", "Volver a pegar"];
 
 // Every page of the work area (staffNav in src/ui.tsx, plus the ones reached from it).
 // A page added to the menu should be added here too; links on the current page are

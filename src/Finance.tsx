@@ -4,6 +4,7 @@ import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
 import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 import { Invoices, Platforms } from "./Invoices";
+import { CardFeesSheet, type CardFee } from "./CardFees";
 import { clock, plural } from "./time";
 
 // Studio bookkeeping, replacing the "Pagos maestras" spreadsheet. Four views
@@ -121,7 +122,7 @@ export default function Finance({ user, onLogout, section }: { user: User; onLog
 // ---------------------------------------------------------------- Resumen
 
 interface SummaryData {
-  income: { platforms: number; counter: number; other: number; invoices: number; estimated: number; estimated_detail: { name: string; cents: number; basis: PlatformBasis; visits: number; classes: number }[]; total: number; platforms_detail: { name: string; cents: number; visits: number | null }[]; other_detail: { name: string; cents: number }[]; counter_detail: { category: string; cents: number; units: number }[] };
+  income: { platforms: number; counter: number; other: number; invoices: number; estimated: number; cardFees: number; estimated_detail: { name: string; cents: number; basis: PlatformBasis; visits: number; classes: number }[]; total: number; platforms_detail: { name: string; cents: number; visits: number | null }[]; other_detail: { name: string; cents: number }[]; counter_detail: { category: string; cents: number; units: number }[] };
   expenses: { teachers: number; fixed: number; variable: number; total: number; teachers_detail: { name: string; cents: number }[]; fixed_detail: { concept: string; cents: number }[]; variable_detail: { category: string; cents: number }[] };
   result: number;
   sheet: Sheet;
@@ -133,6 +134,7 @@ interface SummaryData {
   clients: { id: string; name: string; rateCents: number; classes: number; people: number; teacherCents: number; receivedCents: number; expectedCents: number; marginCents: number }[];
   paidFrom: { account: string; cents: number }[];
   trend: { month: string; platforms: number; invoices: number; estimated: number; counter: number; other: number; teachers: number; fixed: number; variable: number; income: number; expenses: number; result: number }[];
+  close: MonthClose;
 }
 
 const COUNTER_LABEL: Record<string, string> = { smoothie: "Smoothies", merch: "Tienda", other: "Otros" };
@@ -151,6 +153,7 @@ function Summary({ month }: { month: string }) {
   const { data: d, error, reload } = useLoad<SummaryData>(`/admin/finance/summary?month=${month}`);
   const [detail, setDetail] = useState<LineDetail | null>(null);
   const opener = (kind: LineDetail["kind"], key: string, title: string) => () => setDetail({ kind, key, title });
+  const [card, setCard] = useState<null | "detail" | "paste">(null);
   if (error) return <p className="error">{error}</p>;
   if (!d) return <Loading />;
   const empty = d.income.total === 0 && d.expenses.total === 0;
@@ -171,6 +174,8 @@ function Summary({ month }: { month: string }) {
         <div className="kpi"><span className="tag">Por pagar a maestras</span><strong>{money(Math.max(0, d.teachersOwedCents))}</strong><span className="muted">Clases dadas que aún no se pagan</span></div>
       </div>
 
+      {d.close.state !== "future" ? <MonthCloseCard month={month} close={d.close} onPaste={() => setCard("paste")} /> : null}
+
       {empty ? (
         <Empty title={`Aún no hay movimientos en ${monthName(month, { month: "long" })}`}>
           Empieza por <a href={`/admin/finanzas/ingresos?mes=${month}`}>Ingresos</a> (lo que pagaron las plataformas), luego <a href={`/admin/finanzas/maestras?mes=${month}`}>Nómina del mes</a> y <a href={`/admin/finanzas/gastos?mes=${month}`}>Gastos</a>.
@@ -190,7 +195,8 @@ function Summary({ month }: { month: string }) {
               {s.sales.length ? s.sales.map((r) => <Line2 key={`${r.kind}-${r.label}`} label={r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label} note={r.units ? `${r.units} pzas` : undefined} gross={r.cents} net={r.cents} indent
                 open={opener(r.kind === "counter" ? "sale" : "other", r.label, r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label)} />) : <Line2 label="Sin ventas" gross={0} net={0} indent />}
               {s.otherIncomeCents ? <Line2 label="Otros ingresos registrados" gross={s.otherIncomeCents} net={s.otherIncomeCents} indent /> : null}
-              <Line2 label="Total ventas generales" gross={s.salesCents + s.otherIncomeCents} net={s.salesCents + s.otherIncomeCents} strong />
+              {s.cardFee.cents ? <Line2 label={s.cardFee.estimated ? "Comisión de tarjeta · estimado" : "Comisión de tarjeta"} note={cardNote(s.cardFee)} gross={null} net={-s.cardFee.cents} indent open={() => setCard("detail")} /> : null}
+              <Line2 label="Total ventas generales" gross={s.salesCents + s.otherIncomeCents} net={s.salesCents + s.otherIncomeCents - s.cardFee.cents} strong />
               <tr className="subtotal"><td>Ingresos totales</td><td className="num">{money(s.incomeGross)}</td><td className="num">{money(s.incomeNet)}</td></tr>
 
               <tr className="group"><th colSpan={3}>Sueldos</th></tr>
@@ -222,10 +228,11 @@ function Summary({ month }: { month: string }) {
               ))}
             </div>
           ) : null}
-          <p className="muted hint">Sueldos = lo que se pagó en el mes. Las ventas del Front Desk se suman solas desde Nueva venta.</p>
+          <p className="muted hint">Sueldos = lo que se pagó en el mes. Las ventas del Front Desk se suman solas desde Nueva venta. Las ventas generales van en bruto; su neto descuenta la comisión que retiene el banco por los cobros con tarjeta.</p>
         </section>
       )}
       {detail ? <LineDetailModal month={month} detail={detail} onClose={() => setDetail(null)} onChanged={reload} /> : null}
+      {card ? <CardFeesSheet month={month} pasting={card === "paste"} onClose={() => setCard(null)} onChanged={reload} /> : null}
       {!empty && s.bookings.length ? <BookingOrigins rows={s.bookings} /> : null}
 
       <TeacherDetail month={month} income={d.income.total} />
@@ -311,6 +318,44 @@ function Summary({ month }: { month: string }) {
   );
 }
 
+// ---------------------------------------------------------------- Corte del 17
+
+// The month's close as the server decides it (monthClose in worker/finance.ts):
+// a calendar month closes on the 17th of the next, when every platform has paid
+// it and its monthly tax payments are due.
+type MonthClose = {
+  closesOn: string; state: "future" | "running" | "open" | "closed"; daysLeft: number; pending: number;
+  items: { key: string; label: string; done: boolean; note: string; cents: number }[];
+};
+function MonthCloseCard({ month, close, onPaste }: { month: string; close: MonthClose; onPaste: () => void }) {
+  const when = dayLabel(close.closesOn);
+  const left = close.daysLeft === 1 ? "falta 1 día" : `faltan ${close.daysLeft} días`;
+  const status = {
+    future: "",
+    running: `El mes sigue en curso. Su corte es el ${when}, cuando ya pagaron todas las plataformas.`,
+    open: close.pending ? `Cierra el ${when} (${left}). ${plural(close.pending, "pendiente", "pendientes")}.` : `Cierra el ${when} (${left}). Ya llegó todo.`,
+    closed: close.pending ? `Corte del ${when} con ${plural(close.pending, "pendiente", "pendientes")}.` : `Cerrado el ${when}. Todo llegó.`,
+  }[close.state];
+  const link = (key: string) => key.startsWith("platform:") ? `/admin/finanzas/plataformas?mes=${month}` : `/admin/finanzas/gastos?mes=${month}`;
+  return (
+    <section className="panel">
+      <h2>Corte de {monthName(month, { month: "long" })}</h2>
+      <p className={close.state === "closed" && close.pending ? "error" : "muted"}>{status}</p>
+      <ul className="checklist">
+        {close.items.map((i) => (
+          <li key={i.key} className={i.done ? "is-paid" : ""}>
+            <span className="check" aria-hidden>{i.done ? <Check size={14} /> : null}</span>
+            <span className="grow"><strong>{i.label}</strong><span className="muted block">{i.note}</span></span>
+            {i.cents ? <strong className="num">{money(i.cents)}</strong> : null}
+            {i.done ? null : i.key === "card" ? <button type="button" className="ghost small" onClick={onPaste}>Pegar estado de cuenta</button> : <a className="link small" href={link(i.key)}>Ver</a>}
+          </li>
+        ))}
+      </ul>
+      <p className="muted hint">El {when} también vence el pago mensual de RESICO e IVA de {monthName(month, { month: "long" })}.</p>
+    </section>
+  );
+}
+
 // The analysis that used to crowd the teacher cards: what each teacher's classes
 // generated, what was paid, what is pending, and the cost per student.
 function TeacherDetail({ month, income }: { month: string; income: number }) {
@@ -358,6 +403,7 @@ const pctOf = (part: number, whole: number) => `${whole ? Math.round((part / who
 // The month as the reception spreadsheet reads it (see /admin/finance/summary → sheet).
 interface SheetPlatform { name: string; basis: PlatformBasis; visits: number; classes: number; visitRateCents: number | null; estimated: boolean; grossCents: number; netCents: number }
 interface Sheet {
+  cardFee: CardFee;
   platforms: SheetPlatform[]; platformsGross: number; platformsNet: number;
   sales: { label: string; kind: "counter" | "other"; units: number | null; cents: number }[]; salesCents: number; otherIncomeCents: number;
   incomeGross: number; incomeNet: number;
@@ -406,12 +452,17 @@ function BookingOrigins({ rows }: { rows: Sheet["bookings"] }) {
   );
 }
 
-function Line2({ label, note, gross, net, strong, indent, open, kind }: { label: string; note?: string; gross: number; net: number; strong?: boolean; indent?: boolean; open?: () => void; kind?: string }) {
+// "2.93 % de $12,770 con tarjeta" (with "tasa de octubre" when estimated).
+const cardNote = (c: CardFee) => {
+  const rate = c.ppm === null ? "" : `${(c.ppm / 10_000).toLocaleString("es-MX", { maximumFractionDigits: 2 })} % de `;
+  return `${rate}${money(c.chargedCents)} con tarjeta${c.estimated && c.basedOn ? ` · tasa de ${monthName(c.basedOn, { month: "long" })}` : ""}`;
+};
+function Line2({ label, note, gross, net, strong, indent, open, kind }: { label: string; note?: string; gross: number | null; net: number; strong?: boolean; indent?: boolean; open?: () => void; kind?: string }) {
   return (
     <tr className={`${strong ? "strong" : indent ? "indent" : ""}${open ? " openable" : ""}`} onClick={open}>
       <td>{open ? <><button type="button" className="line-open" data-kind={kind} onClick={(e) => { e.stopPropagation(); open(); }}><span className="line-open-label">{label}<ChevronRight aria-hidden /></span>{note ? <span className="line-open-note">{note}</span> : null}</button></>
         : <>{label}{note ? <span className="muted"> · {note}</span> : null}</>}</td>
-      <td className="num">{money(gross)}</td>
+      <td className="num">{gross === null ? "—" : money(gross)}</td>
       <td className="num">{money(net)}</td>
     </tr>
   );
@@ -773,7 +824,7 @@ interface IncomeRow { id: string; sourceId: string; source: string; kind: string
 
 // The month's totals, shared by Ingresos, Gastos, Resumen and Inicio (server: monthTotals).
 interface MonthTotals {
-  income: { platforms: number; other: number; counter: number; counterSales: number; invoices: number; estimated: number; total: number };
+  income: { platforms: number; other: number; counter: number; counterSales: number; invoices: number; estimated: number; cardFees: number; total: number };
   expenses: { teachers: number; fixed: number; variable: number; total: number };
   result: number;
   platforms: PlatformIncome[];
@@ -1095,6 +1146,7 @@ function Expenses({ month }: { month: string }) {
                 {tt.income.platforms + tt.income.invoices + tt.income.estimated ? <Line label="Plataformas y convenios" cents={tt.income.platforms + tt.income.invoices + tt.income.estimated} indent note={tt.income.estimated ? `${money(tt.income.estimated)} estimado` : undefined} /> : null}
                 {tt.income.counter ? <Line label="Front Desk" cents={tt.income.counter} indent /> : null}
                 {tt.income.other ? <Line label="Otros ingresos" cents={tt.income.other} indent /> : null}
+                {tt.income.cardFees ? <Line label="Comisión de tarjeta" cents={-tt.income.cardFees} indent note="lo que retuvo el banco" /> : null}
                 <Line label="Nómina de maestras" cents={-tt.expenses.teachers} strong />
                 <Line label="Gastos fijos" cents={-tt.expenses.fixed} strong />
                 <Line label="Gastos variables" cents={-tt.expenses.variable} strong />
