@@ -22,7 +22,7 @@ interface Row {
   lastMethod: Method; lastPaidFrom: string; owedCents?: number;
 }
 interface Recent { id: string; teacher: string; date: string; amountCents: number; method: Method; paidFrom: string; weekStart: string | null }
-interface Board { today: string; week: { start: string; end: string; days: string[] }; teachers: Row[]; recent: Recent[]; tiers: { minPeople: number; rateCents: number }[] }
+interface Board { today: string; week: { start: string; end: string; days: string[]; payOn: string }; teachers: Row[]; recent: Recent[]; tiers: { minPeople: number; rateCents: number }[] }
 
 const METHOD: Record<Method, string> = { transfer: "Transferencia", cash: "Efectivo" };
 const hour = (t: string | null) => clock(t, "Sin hora");
@@ -70,8 +70,10 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
   const [other, setOther] = useState<Row | null>(null);
   const [extra, setExtra] = useState<Row | null>(null);
   const [edit, setEdit] = useState<{ row: Row; item: Item; date: string } | null>(null);
-  // The day the quick payments ("Pagar semana", "Pagar a todas") are dated: today unless changed.
+  // The day the quick payments ("Pagar semana", "Pagar a todas") are dated when changed;
+  // otherwise the week's pay day from the server (its last day with classes, or today).
   const [payDate, setPayDate] = useState<string | null>(null);
+  useEffect(() => setPayDate(null), [week]);
   const [redate, setRedate] = useState<Recent | null>(null);
   const [all, setAll] = useState(false);
   const [sort, setSort] = useState(remembered);
@@ -91,7 +93,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
     api(`/admin/finance/extras/${k.id}/void`, { method: "POST" })
       .then(() => { toast(`Monto adicional de ${r.name} anulado`, "ok", { label: "Deshacer", run: () => api(`/admin/finance/extras/${k.id}/restore`, { method: "POST" }).then(load) }); load(); })
       .catch((e) => toast(errorText(e), "error"));
-  const pay = async (rows: { row: Row; cents: number; method: Method; paidFrom: string }[], date = payDate ?? undefined) => {
+  const pay = async (rows: { row: Row; cents: number; method: Method; paidFrom: string }[], date = payDate ?? d?.week.payOn) => {
     setBusy(rows.length === 1 ? rows[0].row.id : "all");
     try {
       const { ids } = await api<{ ids: string[] }>("/admin/finance/payments/batch", {
@@ -128,7 +130,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
       <div className="page-head">
         <div>
           <h1>Nómina de la semana</h1>
-          {d ? <p className="muted">Se paga al cierre de cada semana (lunes a domingo){d.tiers.length ? <> · Tabla general: {tierText(d.tiers)} (puede variar por maestra)</> : null}</p> : null}
+          {d ? <p className="muted">Se paga el último día con clases de cada semana (lunes a domingo){d.tiers.length ? <> · Tabla general: {tierText(d.tiers)} (puede variar por maestra)</> : null}</p> : null}
         </div>
         {d ? (
           <div className="day-pick">
@@ -163,7 +165,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
               </div>
               <label className="pay-date">
                 <span className="tag">Día del pago</span>
-                <input type="date" required max={d.today} value={payDate ?? d.today} onChange={(e) => setPayDate(e.target.value && e.target.value !== d.today ? e.target.value : null)} />
+                <input type="date" required max={d.today} value={payDate ?? d.week.payOn} onChange={(e) => setPayDate(e.target.value && e.target.value !== d.week.payOn ? e.target.value : null)} />
               </label>
             </div>
           </div>
@@ -256,13 +258,13 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
             {payable.map((r) => <li key={r.id}><span>{r.name}</span><span className="muted">{METHOD[methodOf(r)]}</span><strong>{mxn(due(r))}</strong></li>)}
             <li className="total"><span>Total</span><span /><strong>{mxn(totals.pending)}</strong></li>
           </ul>
-          <p className="muted hint">Semana del {short(d.week.start)} al {short(d.week.end)}, con fecha {payDate ? `del ${day(payDate)}` : "de hoy"} (se cambia en «Día del pago»). La forma de pago de cada una se cambia en su tarjeta.</p>
+          <p className="muted hint">Semana del {short(d.week.start)} al {short(d.week.end)}, con fecha {(payDate ?? d.week.payOn) === d.today ? "de hoy" : `del ${day(payDate ?? d.week.payOn)}`}{payDate || d.week.payOn === d.today ? "" : ", el último día con clases de la semana"} (se cambia en «Día del pago»). La forma de pago de cada una se cambia en su tarjeta.</p>
           <button className="primary big" disabled={!!busy} onClick={() => { setAll(false); pay(payable.map((r) => ({ row: r, cents: due(r), method: methodOf(r), paidFrom: r.lastPaidFrom }))); }}>Registrar {payable.length} pagos · {mxn(totals.pending)}</button>
         </Modal>
       ) : null}
 
       {other && d ? (
-        <OtherAmount row={other} due={due(other)} method={methodOf(other)} today={d.today} onClose={() => setOther(null)}
+        <OtherAmount row={other} due={due(other)} method={methodOf(other)} today={d.today} payOn={payDate ?? d.week.payOn} onClose={() => setOther(null)}
           onPay={async (cents, m, paidFrom, date, extraConcept) => {
             setOther(null);
             // The difference is part of her pay: record it first so the week adds up to what was paid.
@@ -311,8 +313,8 @@ function PaymentDate({ payment, today, onClose, onSaved }: { payment: Recent; to
 // Partial payment, more than she is owed, another day or another account. Paying
 // more asks what the difference is: part of her pay (it is added as an extra
 // amount, so the week matches what she got) or an advance that stays in her favor.
-function OtherAmount({ row, due, method, today, onClose, onPay }: { row: Row; due: number; method: Method; today: string; onClose: () => void; onPay: (cents: number, m: Method, paidFrom: string, date: string, extraConcept: string | null) => void }) {
-  const [f, setF] = useState({ amount: "", method, paidFrom: row.lastPaidFrom, date: today, diff: "extra" as "extra" | "advance", concept: "Ajuste de pago" });
+function OtherAmount({ row, due, method, today, payOn, onClose, onPay }: { row: Row; due: number; method: Method; today: string; payOn: string; onClose: () => void; onPay: (cents: number, m: Method, paidFrom: string, date: string, extraConcept: string | null) => void }) {
+  const [f, setF] = useState({ amount: "", method, paidFrom: row.lastPaidFrom, date: payOn, diff: "extra" as "extra" | "advance", concept: "Ajuste de pago" });
   const cents = pesos(f.amount || "0");
   const over = cents - due;
   const ok = cents > 0 && (over <= 0 || f.diff === "advance" || !!f.concept.trim());

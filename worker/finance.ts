@@ -718,6 +718,15 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   });
 
   // ---------- payroll: the "Pagar maestras" weekly board ----------
+  // The day a week's pay is dated unless told otherwise: teachers are paid on the
+  // last day the studio gave classes that week (usually Sunday); while the week is
+  // still running, today.
+  const payDayOf = async (db: D1Database, mon: string, sun: string, today: string) => {
+    if (sun >= today) return today;
+    const last = await db.prepare("SELECT MAX(class_date) AS d FROM teacher_classes WHERE voided_at IS NULL AND cancelled = 0 AND class_date BETWEEN ? AND ?")
+      .bind(mon, sun).first<{ d: string | null }>();
+    return last?.d ?? sun;
+  };
   // Teachers are paid at the end of each week (Mon–Sun). For the chosen week:
   // every active teacher, what each day generated (recorded classes) and what is
   // still to come (timetable + saved changes + extras), the week's total, what was
@@ -817,17 +826,19 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       };
     });
     const tiers = await db.prepare("SELECT min_people AS minPeople, rate_cents AS rateCents FROM pay_tiers ORDER BY min_people").all();
-    return c.json({ today, week: { start: mon, end: sun, days }, teachers: rows, recent: recent.results, tiers: tiers.results });
+    return c.json({ today, week: { start: mon, end: sun, days, payOn: await payDayOf(db, mon, sun, today) }, teachers: rows, recent: recent.results, tiers: tiers.results });
   });
 
   // Several payments in one go ("Pagar a todas"), one statement; returns their ids for "Deshacer".
   app.post("/admin/finance/payments/batch", admin, async (c) => {
     const b = await c.req.json<{ date?: string; weekStart?: string; payments?: { teacherId?: string; amountCents?: number; method?: string; paidFrom?: string }[] }>();
-    const date = b.date ?? localToday(c.env);
+    const today = localToday(c.env);
     // A payment already made: any past day, never a future one.
-    if (!isDate(date) || date > localToday(c.env)) return bad(c, "invalid_date");
+    if (b.date !== undefined && (!isDate(b.date) || b.date > today)) return bad(c, "invalid_date");
     // The week it settles: the one chosen on the board, else the week of the payment.
-    const weekStart = weekOf(isDate(b.weekStart) ? b.weekStart : date)[0];
+    const [weekStart, weekEnd] = weekOf(isDate(b.weekStart) ? b.weekStart : b.date ?? today);
+    // Without a day, the week's usual pay day (its last day with classes).
+    const date = b.date ?? await payDayOf(c.env.DB, weekStart, weekEnd, today);
     if (!Array.isArray(b.payments) || !b.payments.length || b.payments.length > 30) return bad(c, "invalid_amount");
     const rows = [];
     for (const p of b.payments) {

@@ -1771,5 +1771,21 @@ check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
     && original?.voidedAt && tooLate.status === 400 && board?.recent.some((p) => p.id === fixed.body?.id && p.date === earlier && p.weekStart === week(earlier)), { copy, original, tooLate: tooLate.status });
 }
 
+// ---------- Teachers are paid on the week's last day with classes (usually Sunday) ----------
+{
+  const year = 1000 + Math.floor(Math.random() * 190);
+  const mon = (() => { for (let d = 1; d <= 7; d++) { const iso = `${year}-05-0${d}`; if (new Date(`${iso}T00:00:00Z`).getUTCDay() === 1) return iso; } })();
+  const plus = (n) => new Date(Date.parse(`${mon}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const empty = (await admin("GET", `/admin/finance/payroll?week=${mon}`)).body?.week;
+  await admin("POST", "/staff/classes", { teacherId: meli, date: plus(2), time: "09:00", people: 2 });
+  await admin("POST", "/staff/classes", { teacherId: sof, date: plus(5), time: "10:00", people: 3 });
+  const worked = (await admin("GET", `/admin/finance/payroll?week=${mon}`)).body?.week;
+  const now = (await admin("GET", "/admin/finance/payroll")).body;
+  const paid = await admin("POST", "/admin/finance/payments/batch", { weekStart: mon, payments: [{ teacherId: meli, amountCents: 5000, method: "cash", paidFrom: "SLOU" }] });
+  const rec = (await admin("GET", `/admin/finance/payroll?week=${mon}`)).body?.recent?.find((p) => p.id === paid.body?.ids?.[0]);
+  check("payroll: a past week is paid on its last day with classes (Sunday if none); the running week, today; a payment without a day takes it",
+    empty?.payOn === plus(6) && worked?.payOn === plus(5) && now?.week?.payOn === now?.today && rec?.date === plus(5) && rec.weekStart === mon, { empty: empty?.payOn, worked: worked?.payOn, now: now?.week?.payOn, rec });
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
 process.exit(failures ? 1 : 0);
