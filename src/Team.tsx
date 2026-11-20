@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 import { api, errorText, type User } from "./api";
 import { Empty, Loading, staffNav, useToast, WorkBar } from "./ui";
 
+// A long email breaks before "@" on a narrow screen, not in the middle of a word.
+const breakEmail = (email?: string | null) => {
+  const at = email?.indexOf("@") ?? -1;
+  return at > 0 && email ? <>{email.slice(0, at)}<wbr />{email.slice(at)}</> : email;
+};
+
 export default function Team({ user, onLogout }: { user: User; onLogout: () => void }) {
   const toast = useToast();
   const [staff, setStaff] = useState<{ email: string }[] | null>(null);
@@ -39,7 +45,7 @@ export default function Team({ user, onLogout }: { user: User; onLogout: () => v
             {staff.map((s) => (
               <li key={s.email} className="list-row access-row">
                 <span className="access-avatar" aria-hidden>{s.email.slice(0, 1).toUpperCase()}</span>
-                <span className="access-who"><strong>{s.email}</strong><span className="muted block small">Front Desk</span></span>
+                <span className="access-who"><strong>{breakEmail(s.email)}</strong><span className="muted block small">Front Desk</span></span>
                 <button className="link danger" onClick={() => remove(s.email)} aria-label={`Quitar acceso a ${s.email}`}>Quitar</button>
               </li>
             ))}
@@ -84,7 +90,7 @@ function TeacherAccess() {
     <div className="page-head"><h2>Maestras y maestros</h2></div>
     <p className="muted small">Cada maestro entra en <a href="/maestros">/maestros</a> con la cuenta de Google del correo que registres. Solo ve sus clases del día y puede pasar lista desde 15 minutos antes. El código por correo aparecerá cuando esté habilitado en SLOU.</p>
     {!teachers ? <Loading /> : <>
-      <ul className="list">{teachers.filter((t) => t.email).map((t) => <li className="list-row access-row" key={t.id}><span className="access-avatar" aria-hidden>{t.name.slice(0, 1).toUpperCase()}</span><span className="access-who"><strong>{t.name}</strong><span className="muted block small">{t.email}{!t.active && " · Inactiva"}</span></span><button className="link danger" disabled={busy} onClick={() => void remove(t.id)} aria-label={`Quitar acceso a ${t.name}`}>Quitar acceso</button></li>)}</ul>
+      <ul className="list">{teachers.filter((t) => t.email).map((t) => <li className="list-row access-row" key={t.id}><span className="access-avatar" aria-hidden>{t.name.slice(0, 1).toUpperCase()}</span><span className="access-who"><strong>{t.name}</strong><span className="muted block small">{breakEmail(t.email)}{!t.active && " · Inactiva"}</span></span><button className="link danger" disabled={busy} onClick={() => void remove(t.id)} aria-label={`Quitar acceso a ${t.name}`}>Quitar acceso</button></li>)}</ul>
       {!teachers.some((t) => t.email) && <Empty title="Sin accesos de maestros">Asigna el correo a cada maestro que necesite pasar lista.</Empty>}
       <form className="teacher-access-form access-form" onSubmit={save}>
         <strong className="access-form-title">Dar acceso a una maestra</strong>

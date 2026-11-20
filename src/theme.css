@@ -16,8 +16,8 @@
   --r-xl: 28px;
   --r-lg: 20px;
   --r-md: 14px;
-  --side-w: 240px;
-  --rail-w: 96px;
+  --rail-w: 80px;   /* the side menu, closed: icons only */
+  --side-open: 264px; /* open: names and pages */
   --work-gutter: clamp(16px, 2.6vw, 40px);
   --shadow-pop: 0 18px 48px rgb(40 35 19 / 16%), 0 2px 6px rgb(40 35 19 / 6%);
 }
@@ -33,7 +33,7 @@ body:has(.work) { background: var(--canvas); }
   max-width: none;
   margin: 0;
   gap: 20px;
-  padding: 0 var(--work-gutter) 64px calc(var(--side-w) + var(--work-gutter));
+  padding: 0 var(--work-gutter) 64px calc(var(--rail-w) + var(--work-gutter));
 }
 
 /* ---------- icons ---------- */
@@ -42,23 +42,59 @@ body:has(.work) { background: var(--canvas); }
 .inline-icon { width: 1.1em; height: 1.1em; vertical-align: -0.2em; }
 button:has(> .btn-icon), a:has(> .btn-icon) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 
-/* ---------- side menu: sections only ---------- */
-.sidebar { position: fixed; inset: 0 auto 0 0; width: var(--side-w); z-index: 30; display: flex; flex-direction: column; gap: 32px;
-  padding: calc(30px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px)) 20px; overflow-y: auto; view-transition-name: side-menu; }
-.sidebar-logo { padding: 0 14px; color: var(--ink); text-decoration: none; }
-.sidebar .logo.small { height: 24px; }
-.sidebar-nav { display: flex; flex-direction: column; gap: 4px; }
-.side-link { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 18px 6px 6px; border-radius: 999px; color: var(--ink);
+/* ---------- side menu: a rail of icons that opens over the page ----------
+   Closed it is --rail-w wide; open (hover, keyboard focus, ☰) it grows to
+   --side-open over the page, which does not move. Pinned, the page makes room.
+   The inside always has the open width and the rail clips it, so nothing
+   inside reflows while it opens. */
+.sidebar { position: fixed; inset: 0 auto 0 0; width: var(--rail-w); z-index: 30; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none;
+  background: var(--canvas); view-transition-name: side-menu; transition: width 0.18s ease, box-shadow 0.18s ease; }
+.sidebar.expanded { width: var(--side-open); scrollbar-width: thin; }
+.sidebar.expanded:not(.pinned) { box-shadow: 1px 0 0 var(--hair), 18px 0 48px rgb(40 35 19 / 14%); }
+.work:has(> .sidebar.pinned) { padding-left: calc(var(--side-open) + var(--work-gutter)); }
+.side-backdrop { position: fixed; inset: 0; z-index: 29; background: rgb(40 35 19 / 24%); animation: fade-in 0.15s ease-out; }
+.sidebar-inner { width: var(--side-open); min-height: 100%; display: flex; flex-direction: column; gap: 20px;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px)) 16px; }
+.sidebar-head { display: flex; align-items: center; gap: 14px; min-height: 48px; padding-left: 4px; }
+.side-toggle { flex: none; width: 40px; height: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 999px;
+  background: transparent; color: var(--ink); cursor: pointer; transition: background-color 0.15s ease; }
+.side-toggle svg { width: 22px; height: 22px; }
+.side-toggle:hover { background: rgb(255 253 249 / 60%); }
+.side-toggle.on { background: var(--card); }
+.sidebar-logo { color: var(--ink); text-decoration: none; opacity: 0; transition: opacity 0.12s ease; }
+.sidebar .logo.small { height: 22px; display: block; }
+.sidebar-nav { display: flex; flex-direction: column; gap: 2px; }
+.side-row { display: flex; align-items: center; gap: 4px; }
+.side-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 14px 4px 4px; border-radius: 999px; color: var(--ink);
   text-decoration: none; font-weight: 600; font-size: 0.9375rem; transition: background-color 0.15s ease, color 0.15s ease; }
 .nav-icon { width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; background: var(--card); color: var(--ink); flex: none;
   transition: background-color 0.15s ease, color 0.15s ease; }
 .nav-icon svg { width: 20px; height: 20px; }
-.side-link:hover { background: rgb(255 253 249 / 55%); }
+.sidebar .nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; transition: opacity 0.12s ease; }
+.sidebar.expanded :is(.nav-label, .sidebar-logo) { opacity: 1; }
+.sidebar.expanded .side-link:hover { background: rgb(255 253 249 / 60%); }
+.side-caret { flex: none; width: 36px; height: 36px; min-height: 36px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 999px;
+  background: transparent; color: var(--ink); cursor: pointer; visibility: hidden; }
+.side-caret svg { width: 18px; height: 18px; transition: transform 0.18s ease; }
+.side-caret[aria-expanded="true"] svg { transform: rotate(180deg); }
+.side-caret:hover { background: rgb(255 253 249 / 60%); }
+.sidebar.expanded .side-caret { visibility: visible; }
+/* a section's pages fold open under it (only while the menu is open) */
+.side-sub { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows 0.18s ease, visibility 0s linear 0.18s; }
+.sidebar.expanded .side-sub.open { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows 0.18s ease; }
+.side-sub ul { min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 0 0 0 52px; display: flex; flex-direction: column; gap: 2px; }
+.side-sub li:first-child { margin-top: 2px; }
+.side-sub li:last-child { margin-bottom: 6px; }
+.side-sub a { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 999px; color: var(--ink); text-decoration: none;
+  font-size: 0.875rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-sub a:hover { background: rgb(255 253 249 / 60%); }
+.side-sub a.on { background: var(--card); font-weight: 700; }
 /* the side menu's own order: a quiet "Ordenar" at the bottom opens the editor */
-.nav-sort-btn { margin-top: auto; display: flex; align-items: center; gap: 8px; align-self: flex-start; padding: 8px 14px; border: 0; border-radius: 999px;
-  background: transparent; color: var(--ink); opacity: 0.7; font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
-.nav-sort-btn svg { width: 16px; height: 16px; }
-.nav-sort-btn:hover, .nav-sort-btn:focus-visible { opacity: 1; background: rgb(255 253 249 / 55%); }
+.nav-sort-btn { margin-top: auto; display: flex; align-items: center; gap: 12px; align-self: flex-start; min-height: 48px; padding: 4px 14px 4px 4px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--ink); font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+.nav-sort-btn .nav-icon { background: transparent; }
+.nav-sort-btn .nav-icon svg { width: 18px; height: 18px; }
+.nav-sort-btn:hover { background: rgb(255 253 249 / 60%); }
 .nav-editor { display: flex; flex-direction: column; gap: 14px; }
 .nav-editor p { margin: 0; }
 .nav-editor .inline-icon { width: 14px; height: 14px; vertical-align: -2px; }
@@ -88,9 +124,11 @@ button:has(> .btn-icon), a:has(> .btn-icon) { display: inline-flex; align-items:
 .sheet-head-actions .link { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; }
 .sheet-head-actions .link svg { width: 16px; height: 16px; }
 
-.side-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.side-link.on { background: var(--ink); color: var(--card); }
-.side-link.on .nav-icon { background: var(--brand-primary); color: var(--ink); }
+.sidebar :is(.side-toggle, .side-link, .side-caret, .side-sub a, .sidebar-logo, .nav-sort-btn):focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+/* you are here: closed, the icon turns ink; open, the whole row does */
+.side-link.on .nav-icon { background: var(--ink); color: var(--card); }
+.sidebar.expanded .side-link.on { background: var(--ink); color: var(--card); }
+.sidebar.expanded .side-link.on .nav-icon { background: var(--brand-primary); color: var(--ink); }
 
 /* ---------- top bar: the section's pages as tabs, then Nuevo and the account ---------- */
 .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 16px;
@@ -278,25 +316,9 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 @view-transition { navigation: auto; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.18s; }
 
-/* ---------- iPad and small laptops: a navigation rail ---------- */
-@media (min-width: 768px) and (max-width: 1279px) {
-  .work { padding-left: calc(var(--rail-w) + 12px); }
-  .sidebar { width: var(--rail-w); padding: calc(24px + env(safe-area-inset-top, 0px)) 8px 16px; align-items: center; gap: 24px; }
-  .sidebar-logo { padding: 0; }
-  .sidebar .logo.small { height: 16px; }
-  .sidebar-nav { gap: 6px; }
-  .side-link { flex-direction: column; justify-content: center; gap: 4px; width: 80px; min-height: 60px; padding: 4px 2px; border-radius: 18px; font-size: 0.75rem; text-align: center; }
-  .side-link .nav-icon { width: 52px; height: 32px; background: transparent; }
-  .side-link:hover { background: transparent; }
-  .side-link:hover .nav-icon { background: rgb(255 253 249 / 60%); }
-  .side-link.on { background: transparent; color: var(--ink); font-weight: 800; }
-  .side-link.on .nav-icon { background: var(--ink); color: var(--card); }
-  .nav-sort-btn { align-self: center; flex-direction: column; gap: 2px; padding: 6px 8px; font-size: 0.6875rem; border-radius: 14px; }
-}
-
 /* ---------- phones: bottom bar, tabs on their own row ---------- */
 @media (max-width: 767px) {
-  .sidebar { display: none; }
+  .sidebar, .side-backdrop { display: none; }
   .work { padding: 0 16px calc(104px + env(safe-area-inset-bottom, 0px)); gap: 16px; }
   .topbar { flex-wrap: wrap; gap: 12px; padding-top: calc(12px + env(safe-area-inset-top, 0px)); padding-bottom: 12px; }
   .topbar-logo { display: block; }
@@ -321,7 +343,8 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .side-link, .nav-icon, .page-tabs a { transition: none; }
+  .side-link, .nav-icon, .page-tabs a, .sidebar, .sidebar .nav-label, .sidebar-logo, .side-sub, .side-caret svg { transition: none; }
+  .side-backdrop { animation: none; }
   .pop, .sheet, .sheet-backdrop { animation: none; }
   @view-transition { navigation: none; }
 }

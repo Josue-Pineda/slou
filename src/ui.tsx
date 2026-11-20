@@ -1,6 +1,6 @@
 import { createContext, type PointerEvent, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type Member, type User } from "./api";
-import { ArrowDown, ArrowUp, ArrowUpDown, Banknote, Bell, Check, GripVertical, ChartColumn, ClipboardCheck, FileText, HandCoins, Landmark, LayoutGrid, LogOut, MessageCircle, Package, Plus, Receipt, RotateCcw, Search, Settings, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Banknote, Bell, Check, ChevronDown, GripVertical, ChartColumn, ClipboardCheck, FileText, HandCoins, Landmark, LayoutGrid, LogOut, Menu, MessageCircle, Package, Plus, Receipt, RotateCcw, Search, Settings, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { Logo } from "./Logo";
 import { enablePush, PUSH_WHY } from "./push";
 
@@ -307,6 +307,67 @@ function NavOrderEditor({ items, onDone }: { items: { name: string; icon: Lucide
   );
 }
 
+// Tablet and desktop: a narrow rail of icons that opens over the page, without
+// moving it. With a mouse it opens on hover and ☰ pins it open (remembered on
+// this device; pinned, it makes room for itself). On touch, ☰ opens it until a
+// link, the backdrop or Esc closes it. Keyboard focus opens it too.
+const PIN_KEY = "slou.navPinned";
+const HOVER_DELAY = 90; // ms: a pointer just passing by does not open it
+const finePointer = () => typeof matchMedia === "function" && matchMedia("(hover: hover) and (pointer: fine)").matches;
+function useSideRail(here: string | undefined) {
+  const ref = useRef<HTMLElement>(null);
+  const [pinned, setPinned] = useState(() => { try { return localStorage.getItem(PIN_KEY) === "1"; } catch { return false; } });
+  const [open, setOpen] = useState(false);
+  const [hover, setHover] = useState(false);
+  const [keys, setKeys] = useState(false);
+  const [fine, setFine] = useState(finePointer);
+  const [groups, setGroups] = useState<Record<string, boolean>>({});
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const mq = matchMedia("(hover: hover) and (pointer: fine)");
+    const on = () => setFine(mq.matches);
+    mq.addEventListener("change", on);
+    return () => { mq.removeEventListener("change", on); window.clearTimeout(timer.current); };
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
+  const toggle = () => {
+    if (!fine) return setOpen((v) => !v);
+    const next = !pinned;
+    setPinned(next);
+    try { localStorage.setItem(PIN_KEY, next ? "1" : "0"); } catch { /* private mode: pinned for this page only */ }
+  };
+  const handlers = {
+    onPointerEnter: (e: PointerEvent<HTMLElement>) => {
+      if (e.pointerType === "touch") return;
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setHover(true), HOVER_DELAY);
+    },
+    onPointerLeave: () => { window.clearTimeout(timer.current); setHover(false); },
+    // Only keyboard focus opens it: a mouse click leaves focus on the link, and
+    // the rail must not stay open after the pointer has left.
+    onFocus: (e: React.FocusEvent<HTMLElement>) => { if (e.target.matches(":focus-visible")) setKeys(true); },
+    onBlur: (e: React.FocusEvent<HTMLElement>) => { if (!ref.current?.contains(e.relatedTarget as Node | null)) setKeys(false); },
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (e.key === "Escape" && (keys || hover)) { setKeys(false); setHover(false); (document.activeElement as HTMLElement | null)?.blur(); }
+    },
+  };
+  const toggleLabel = fine ? (pinned ? "Soltar el menú" : "Fijar el menú abierto") : (open ? "Cerrar el menú" : "Abrir el menú");
+  return {
+    ref, pinned, open, fine, handlers, toggle, toggleLabel,
+    expanded: pinned || open || hover || keys,
+    close: () => setOpen(false),
+    // The current section's pages show by default; any group can be opened or closed.
+    groupOpen: (name: string) => groups[name] ?? name === here,
+    toggleGroup: (name: string) => setGroups((g) => ({ ...g, [name]: !(g[name] ?? name === here) })),
+  };
+}
+
 // A phone's bottom bar has room for five: past that, the last one is "Más".
 const BAR_MAX = 5;
 
@@ -333,6 +394,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
     if (next) saveOrder(next).then(() => toast(next.length ? "Guardamos el orden del menú" : "El menú volvió a su orden original"), (e) => toast(errorText(e), "error"));
   };
   const here = going ? sections.find((s) => s.pages.some((p) => p.href === going))?.name : current?.section;
+  const side = useSideRail(current?.section);
   const pages = sections.find((s) => s.name === current?.section)?.pages ?? [];
   const inBar = sections.length > BAR_MAX ? sections.slice(0, BAR_MAX - 1) : sections;
   const inMore = sections.length > BAR_MAX && !inBar.some((s) => s.name === here);
@@ -342,28 +404,64 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [more, closeSheet]);
-  const go = (href: string) => { setGoing(href); setMore(false); };
+  const go = (href: string) => { setGoing(href); setMore(false); side.close(); };
   // On a narrow screen the tabs scroll: bring the current one into view.
   const tabs = useRef<HTMLElement>(null);
   useEffect(() => {
     const on = tabs.current?.querySelector<HTMLElement>("a.on");
     if (on && tabs.current) tabs.current.scrollLeft = on.offsetLeft - (tabs.current.clientWidth - on.offsetWidth) / 2;
   }, []);
-  const sectionLink = (s: (typeof sections)[number], cls: string) => (
+  const sectionLink = (s: (typeof sections)[number], cls: string, tip?: boolean) => (
     <a key={s.name} href={s.pages[0].href} className={`${cls}${here === s.name ? " on" : ""}`}
-      aria-current={here === s.name ? "true" : undefined} onClick={() => go(s.pages[0].href)}>
+      aria-current={here === s.name ? "true" : undefined} onClick={() => go(s.pages[0].href)}
+      aria-label={tip ? s.name : undefined} title={tip && !side.expanded ? s.name : undefined}>
       <span className="nav-icon"><s.icon aria-hidden /></span><span className="nav-label">{s.name}</span>
     </a>
   );
   return (
     <>
-      <aside className="sidebar" aria-label={`Menú de ${title}`}>
-        <a href={home} className="sidebar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>
-        <nav className="sidebar-nav">{sections.map((s) => sectionLink(s, "side-link"))}</nav>
-        <button type="button" className="nav-sort-btn" title="Ordenar el menú" onClick={() => setEditing(true)}>
-          <ArrowUpDown aria-hidden /><span className="nav-label">Ordenar</span>
-        </button>
+      <aside ref={side.ref} className={`sidebar${side.expanded ? " expanded" : ""}${side.pinned ? " pinned" : ""}`} aria-label={`Menú de ${title}`} {...side.handlers}>
+        <div className="sidebar-inner">
+          <div className="sidebar-head">
+            <button type="button" className={`side-toggle${side.pinned || side.open ? " on" : ""}`} onClick={side.toggle}
+              aria-label={side.toggleLabel} title={side.toggleLabel} {...(side.fine ? { "aria-pressed": side.pinned } : { "aria-expanded": side.open })}>
+              {side.open ? <X aria-hidden /> : <Menu aria-hidden />}
+            </button>
+            <a href={home} className="sidebar-logo" aria-label="Inicio" tabIndex={side.expanded ? undefined : -1}><Logo name="Slou" small /></a>
+          </div>
+          <nav className="sidebar-nav">
+            {sections.map((s, i) => {
+              const many = s.pages.length > 1;
+              const shown = many && side.groupOpen(s.name);
+              return (
+                <div key={s.name} className="side-group">
+                  <div className="side-row">
+                    {sectionLink(s, "side-link", true)}
+                    {many ? (
+                      <button type="button" className="side-caret" aria-expanded={shown} aria-controls={`side-pages-${i}`}
+                        aria-label={`Páginas de ${s.name}`} onClick={() => side.toggleGroup(s.name)}><ChevronDown aria-hidden /></button>
+                    ) : null}
+                  </div>
+                  {many ? (
+                    <div id={`side-pages-${i}`} className={`side-sub${shown ? " open" : ""}`}>
+                      <ul>
+                        {s.pages.map((p) => (
+                          <li key={p.href}><a href={p.href} className={(going ?? current?.href) === p.href ? "on" : undefined}
+                            aria-current={current?.href === p.href ? "page" : undefined} onClick={() => go(p.href)}>{p.label}</a></li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </nav>
+          <button type="button" className="nav-sort-btn" aria-label="Ordenar el menú" title={side.expanded ? undefined : "Ordenar el menú"} onClick={() => setEditing(true)}>
+            <span className="nav-icon"><ArrowUpDown aria-hidden /></span><span className="nav-label">Ordenar</span>
+          </button>
+        </div>
       </aside>
+      {side.open ? <div className="side-backdrop" aria-hidden onClick={side.close} /> : null}
 
       <header className={`topbar${pages.length > 1 ? "" : " no-pages"}${floating ? " floating" : ""}`}>
         <a href={home} className="topbar-logo" aria-label="Inicio"><Logo name="Slou" small /></a>

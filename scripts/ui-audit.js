@@ -87,6 +87,25 @@ async function uiAudit({ widths = [390, 820, 1440], wait = 1500, paths, dialogs 
           await new Promise((ok) => setTimeout(ok, 300));
         }
       }
+      // The side menu, open with its section's pages: a mouse pointer over it opens
+      // it like hover does (keyboard focus is not "visible" inside this hidden
+      // frame; ☰ would pin it on this device). Nothing is saved.
+      const sideBar = win.document.querySelector(".sidebar");
+      if (dialogs && sideBar && win.innerWidth >= 768) {
+        // A hidden pane throttles transitions: audit the open menu's final state.
+        const still = win.document.createElement("style");
+        still.textContent = ".sidebar, .sidebar * { transition: none !important; animation: none !important; }";
+        win.document.head.append(still);
+        sideBar.dispatchEvent(new win.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse", relatedTarget: win.document.body }));
+        await new Promise((ok) => setTimeout(ok, 500));
+        const side = win.document.querySelector(".sidebar.expanded");
+        if (side) {
+          for (const i of auditDocument(win, side)) issues.push({ width, path: `${path} › menú abierto`, ...i });
+          checked.push(`${width} ${path} › menú abierto`);
+        } else issues.push({ width, path, kind: "menu", element: "aside.sidebar", text: "", detail: "el menú no se abrió con el puntero" });
+        sideBar.dispatchEvent(new win.PointerEvent("pointerout", { bubbles: true, pointerType: "mouse", relatedTarget: win.document.body }));
+        still.remove();
+      }
       // Elements that open a sheet without a fixed label (a line of Resumen del mes):
       // the first one is opened, then the first "Corregir" form inside it.
       if (dialogs) {
@@ -158,7 +177,8 @@ function auditDocument(win, root = null) {
     if (s.display === "inline" || /^(INPUT|SELECT|TEXTAREA|OPTION|IMG|CANVAS|VIDEO)$/.test(el.tagName)) continue;
     // clipped: content wider than the box, outside any scrolling strip
     // (an ellipsis on purpose is not a bug)
-    if (!scrolls(el) && s.textOverflow !== "ellipsis" && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0 && text(el) && !insideScroller(el)) {
+    // The closed side menu clips its open width on purpose (it opens without reflowing).
+    if (!scrolls(el) && s.textOverflow !== "ellipsis" && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0 && text(el) && !insideScroller(el) && !el.closest(".sidebar:not(.expanded)")) {
       add("clipped", el, `${el.scrollWidth}px de contenido en ${el.clientWidth}px`);
     }
     // radius: off the scale. Pills and circles (radius ≥ half the height) are fine.
