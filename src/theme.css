@@ -465,7 +465,9 @@ main.work { view-transition-name: page; }
 @keyframes page-in-back { from { opacity: 0; translate: -16px 0; } }
 html[data-nav="back"]::view-transition-old(page) { animation-name: page-out-back; }
 html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back; }
-.work h1[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+/* Navigation focuses the heading for screen readers and the next Tab stop.
+   WebKit can show a focus ring there even after a tap. */
+.work h1[tabindex="-1"]:focus { outline: none; }
 
 /* Loading: a grey outline of the content, shown only if loading takes a moment. */
 .skeleton { display: grid; gap: 12px; padding: 4px 0; animation: fade-in 0.2s 0.15s both; }
