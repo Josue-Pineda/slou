@@ -172,6 +172,19 @@ function auditDocument(win, root = null) {
 
   const all = [...(root ? root.querySelectorAll("*") : doc.querySelectorAll("main *, header *, nav *, .modal *"))].filter((el) => !(el instanceof win.SVGElement) && visible(el));
 
+  // A sidebar scrolls vertically but every line of a visible label must fit horizontally.
+  if (root?.matches(".sidebar.expanded")) {
+    const right = root.getBoundingClientRect().left + root.clientWidth;
+    const range = doc.createRange();
+    for (const el of all.filter((el) => el.matches(".nav-label, .side-sub a"))) {
+      const box = el.getBoundingClientRect();
+      range.selectNodeContents(el);
+      if ([...range.getClientRects()].some((line) => line.left < box.left - 1 || line.right > Math.min(box.right, right) + 1)) {
+        add("clipped", el, "el título supera el ancho disponible en el menú");
+      }
+    }
+  }
+
   for (const el of all) {
     const s = win.getComputedStyle(el);
     if (s.display === "inline" || /^(INPUT|SELECT|TEXTAREA|OPTION|IMG|CANVAS|VIDEO)$/.test(el.tagName)) continue;

@@ -1,7 +1,7 @@
 import { createContext, type PointerEvent, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type Member, type User } from "./api";
 import { ArrowDown, ArrowUp, ArrowUpDown, Banknote, Bell, Check, ChevronDown, GripVertical, ChartColumn, ClipboardCheck, FileText, HandCoins, Landmark, LayoutGrid, LogOut, Menu, MessageCircle, Package, Plus, Receipt, RotateCcw, Search, Settings, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
-import { Logo } from "./Logo";
+import { Logo, LogoMark } from "./Logo";
 import { enablePush, PUSH_WHY } from "./push";
 
 import { ReformerIcon, PilatesCalendarIcon } from "./PilatesIcons";
@@ -425,7 +425,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
           <div className="sidebar-head">
             <button type="button" className={`side-toggle${side.pinned || side.open ? " on" : ""}`} onClick={side.toggle}
               aria-label={side.toggleLabel} title={side.toggleLabel} {...(side.fine ? { "aria-pressed": side.pinned } : { "aria-expanded": side.open })}>
-              {side.open ? <X aria-hidden /> : <Menu aria-hidden />}
+              {side.expanded ? (side.open ? <X aria-hidden /> : <Menu aria-hidden />) : <LogoMark />}
             </button>
             <a href={home} className="sidebar-logo" aria-label="Inicio" tabIndex={side.expanded ? undefined : -1}><Logo name="Slou" small /></a>
           </div>
