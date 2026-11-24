@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Check, ChevronRight } from "lucide-react";
 import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
@@ -203,39 +203,46 @@ function Summary({ month }: { month: string }) {
         <section className="panel statement">
           <h2>Hoja del mes · {monthName(month)}</h2>
           <p className="muted">En el orden de la hoja de recepción. <b>Bruto</b>: lo que paga cada plataforma antes de retenciones, con IVA. <b>Neto</b>: lo que llega al banco.</p>
-          <div className="statement-scroll" role="region" aria-label="Hoja del mes" tabIndex={0}><table className="data statement-table sheet-table">
-            <thead><tr><th>Concepto</th><th className="num">Bruto</th><th className="num">Neto</th></tr></thead>
-            <tbody>
-              <tr className="group"><th colSpan={3}>Ingresos plataformas</th></tr>
-              {s.platforms.map((p) => <Line2 key={p.name} label={p.estimated ? `${p.name} · estimado` : p.name} note={[sheetNote(p), p.feeCents ? `${money(p.feeCents)} de comisiones de tarjeta` : null].filter(Boolean).join(" · ")} gross={p.grossCents} net={p.netCents} indent kind={p.name === "Fitune" ? "fitune" : undefined} open={opener("platform", p.name, p.name)} />)}
-              <Line2 label="Total plataformas" gross={s.platformsGross} net={s.platformsNet} strong />
-
-              <tr className="group"><th colSpan={3}>Ventas generales</th></tr>
-              {s.sales.length ? s.sales.map((r) => <Line2 key={`${r.kind}-${r.label}`} label={r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label} note={[r.units ? `${r.units} pzas` : null, r.feeCents ? `${money(r.feeCents)} de comisión de tarjeta` : null].filter(Boolean).join(" · ") || undefined} gross={r.cents} net={r.netCents} indent
-                open={opener(r.kind === "counter" ? "sale" : "other", r.label, r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label)} />) : <Line2 label="Sin ventas" gross={0} net={0} indent />}
-              {s.otherIncomeCents ? <Line2 label="Otros ingresos registrados" gross={s.otherIncomeCents} net={s.otherIncomeCents} indent /> : null}
-              <Line2 label="Total ventas generales" gross={s.salesCents + s.otherIncomeCents} net={s.salesNetCents + s.otherIncomeCents} strong />
-              <tr className="subtotal"><td>Ingresos totales</td><td className="num">{money(s.incomeGross)}</td><td className="num">{money(s.incomeNet)}</td></tr>
-
-              <tr className="group"><th colSpan={3}>Sueldos</th></tr>
+          <div className="statement-scroll sheet-scroll" role="region" aria-label="Hoja del mes" tabIndex={0}><table className="data statement-table sheet-table" role="table">
+            <thead role="rowgroup"><tr role="row">
+              <th role="columnheader" scope="col">Concepto</th>
+              <th id="sheet-gross" className="num" role="columnheader" scope="col">Bruto</th>
+              <th id="sheet-net" className="num" role="columnheader" scope="col">Neto</th>
+            </tr></thead>
+            <tbody role="rowgroup">
+              <SheetGroup label="Ingresos plataformas" />
+              {s.platforms.map((p) => <SheetRow key={p.name} label={p.estimated ? `${p.name} · estimado` : p.name} note={[sheetNote(p), p.feeCents ? `${money(p.feeCents)} de comisiones de tarjeta` : null].filter(Boolean).join(" · ")} gross={p.grossCents} net={p.netCents} kind={p.name === "Fitune" ? "fitune" : undefined} open={opener("platform", p.name, p.name)} />)}
+              <SheetRow label="Total plataformas" gross={s.platformsGross} net={s.platformsNet} variant="group-total" />
+            </tbody>
+            <tbody role="rowgroup">
+              <SheetGroup label="Ventas generales" />
+              {s.sales.length ? s.sales.map((r) => <SheetRow key={`${r.kind}-${r.label}`} label={r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label} note={[r.units ? `${r.units} pzas` : null, r.feeCents ? `${money(r.feeCents)} de comisión de tarjeta` : null].filter(Boolean).join(" · ") || undefined} gross={r.cents} net={r.netCents}
+                open={opener(r.kind === "counter" ? "sale" : "other", r.label, r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label)} />) : <SheetRow label="Sin ventas" gross={0} net={0} />}
+              {s.otherIncomeCents ? <SheetRow label="Otros ingresos registrados" gross={s.otherIncomeCents} net={s.otherIncomeCents} /> : null}
+              <SheetRow label="Total ventas generales" gross={s.salesCents + s.otherIncomeCents} net={s.salesNetCents + s.otherIncomeCents} variant="group-total" />
+              <SheetRow label="Ingresos totales" gross={s.incomeGross} net={s.incomeNet} variant="subtotal" />
+            </tbody>
+            <tbody role="rowgroup">
+              <SheetGroup label="Sueldos" />
               {s.payroll.length ? s.payroll.map((w, i) => (
                 <Fragment key={w.weekStart}>
-                  <Line2 label={`Semana ${i + 1}`} note={weekRange(w.weekStart, w.weekEnd)} gross={w.cents} net={w.cents} strong />
-                  {w.teachers.map((t) => <Line2 key={t.name} label={t.name} note={t.paidFrom} gross={t.cents} net={t.cents} indent open={opener("payroll", `${t.name}|${w.weekStart}`, `${t.name} · semana ${i + 1}`)} />)}
+                  <SheetRow label={`Semana ${i + 1}`} note={weekRange(w.weekStart, w.weekEnd)} gross={w.cents} net={w.cents} variant="week" />
+                  {w.teachers.map((t) => <SheetRow key={t.name} label={t.name} note={t.paidFrom} gross={t.cents} net={t.cents} open={opener("payroll", `${t.name}|${w.weekStart}`, `${t.name} · semana ${i + 1}`)} />)}
                 </Fragment>
-              )) : <Line2 label="Sin pagos en el mes" gross={0} net={0} indent />}
-              <Line2 label="Total sueldos" gross={s.payrollCents} net={s.payrollCents} strong />
-
-              <tr className="group"><th colSpan={3}>Gastos fijos</th></tr>
-              {s.fixed.map((r) => <Line2 key={r.concept} label={r.concept} gross={r.cents} net={r.cents} indent open={opener("fixed", r.concept, r.concept)} />)}
-              <Line2 label="Total gastos fijos" gross={s.fixedCents} net={s.fixedCents} strong />
-
-              <tr className="group"><th colSpan={3}>Gastos generales</th></tr>
-              {s.general.map((r) => <Line2 key={r.id} label={r.concept} note={[r.category, r.spentOn ? dayShort(r.spentOn) : null].filter(Boolean).join(" · ")} gross={r.cents} net={r.cents} indent kind="general" open={opener("general", r.id, r.concept)} />)}
-              <Line2 label="Total gastos generales" gross={s.generalCents} net={s.generalCents} strong />
-              <tr className="subtotal"><td>Total gastos</td><td className="num">{money(s.expensesCents)}</td><td className="num">{money(s.expensesCents)}</td></tr>
-
-              <tr className={s.balanceNet >= 0 ? "bottom-line" : "bottom-line negative"}><td>Balance total</td><td className="num">{money(s.balanceGross)}</td><td className="num">{money(s.balanceNet)}</td></tr>
+              )) : <SheetRow label="Sin pagos en el mes" gross={0} net={0} />}
+              <SheetRow label="Total sueldos" gross={s.payrollCents} net={s.payrollCents} variant="group-total" />
+            </tbody>
+            <tbody role="rowgroup">
+              <SheetGroup label="Gastos fijos" />
+              {s.fixed.map((r) => <SheetRow key={r.concept} label={r.concept} gross={r.cents} net={r.cents} open={opener("fixed", r.concept, r.concept)} />)}
+              <SheetRow label="Total gastos fijos" gross={s.fixedCents} net={s.fixedCents} variant="group-total" />
+            </tbody>
+            <tbody role="rowgroup">
+              <SheetGroup label="Gastos generales" />
+              {s.general.map((r) => <SheetRow key={r.id} label={r.concept} note={[r.category, r.spentOn ? dayShort(r.spentOn) : null].filter(Boolean).join(" · ")} gross={r.cents} net={r.cents} kind="general" open={opener("general", r.id, r.concept)} />)}
+              <SheetRow label="Total gastos generales" gross={s.generalCents} net={s.generalCents} variant="group-total" />
+              <SheetRow label="Total gastos" gross={s.expensesCents} net={s.expensesCents} variant="subtotal" />
+              <SheetRow label="Balance total" gross={s.balanceGross} net={s.balanceNet} variant="bottom-line" />
             </tbody>
           </table></div>
           {d.partnerSavings.length ? (
@@ -249,7 +256,10 @@ function Summary({ month }: { month: string }) {
           <p className="muted hint">Sueldos = lo que se pagó en el mes. Las ventas del Front Desk se suman solas desde Nueva venta. En los cobros con tarjeta (Fitune y Nueva venta), el neto ya descuenta la comisión de la terminal o de Stripe; ábrelos para ver el desglose.</p>
         </section>
       )}
-      {detail ? <LineDetailModal month={month} detail={detail} onClose={() => setDetail(null)} onChanged={reload} /> : null}
+      {detail ? <LineDetailModal key={`${detail.kind}:${detail.key}`} month={month} detail={detail} onClose={() => setDetail(null)} onChanged={(next) => {
+        if (next) setDetail((current) => current === detail ? next : current);
+        reload();
+      }} /> : null}
       {!empty && s.bookings.length ? <BookingOrigins rows={s.bookings} /> : null}
 
       <TeacherDetail month={month} income={d.income.total} />
@@ -474,13 +484,23 @@ function BookingOrigins({ rows }: { rows: Sheet["bookings"] }) {
   );
 }
 
-function Line2({ label, note, gross, net, strong, indent, open, kind }: { label: string; note?: string; gross: number | null; net: number; strong?: boolean; indent?: boolean; open?: () => void; kind?: string }) {
+function SheetGroup({ label }: { label: string }) {
+  return <tr className="group" role="row"><th role="rowheader" scope="rowgroup" colSpan={3}>{label}</th></tr>;
+}
+
+type SheetRowVariant = "detail" | "week" | "group-total" | "subtotal" | "bottom-line";
+
+function SheetRow({ label, note, gross, net, variant = "detail", open, kind }: { label: string; note?: string; gross: number | null; net: number; variant?: SheetRowVariant; open?: () => void; kind?: string }) {
+  // Keep both header associations when CSS stacks the table cells on a phone.
+  const conceptId = useId();
+  const rowClass = `sheet-${variant}${open ? " openable" : ""}${variant === "bottom-line" && net < 0 ? " negative" : ""}`;
   return (
-    <tr className={`${strong ? "strong" : indent ? "indent" : ""}${open ? " openable" : ""}`} onClick={open}>
-      <td>{open ? <><button type="button" className="line-open" data-kind={kind} onClick={(e) => { e.stopPropagation(); open(); }}><span className="line-open-label">{label}<ChevronRight aria-hidden /></span>{note ? <span className="line-open-note">{note}</span> : null}</button></>
-        : <>{label}{note ? <span className="muted"> · {note}</span> : null}</>}</td>
-      <td className="num">{gross === null ? "—" : money(gross)}</td>
-      <td className="num">{money(net)}</td>
+    <tr className={rowClass} role="row" onClick={open}>
+      <th className="sheet-concept" id={conceptId} role="rowheader" scope="row">{open ? (
+        <button type="button" className="line-open" data-kind={kind} onClick={(e) => { e.stopPropagation(); open(); }}><span className="line-open-label">{label}<ChevronRight aria-hidden /></span>{note ? <span className="line-open-note">{note}</span> : null}</button>
+      ) : <>{label}{note ? <span className="muted"> · {note}</span> : null}</>}</th>
+      <td className="num" role="cell" headers={`${conceptId} sheet-gross`}><span className="sheet-amount-label" aria-hidden="true">Bruto</span>{gross === null ? "—" : money(gross)}</td>
+      <td className="num" role="cell" headers={`${conceptId} sheet-net`}><span className="sheet-amount-label" aria-hidden="true">Neto</span>{money(net)}</td>
     </tr>
   );
 }
@@ -1411,7 +1431,7 @@ const KIND_HINT: Record<LineDetail["kind"], string> = {
   fixed: "Gasto fijo del mes.",
   general: "Gasto registrado en el mes.",
 };
-function LineDetailModal({ month, detail, onClose, onChanged }: { month: string; detail: LineDetail; onClose: () => void; onChanged: () => void }) {
+function LineDetailModal({ month, detail, onClose, onChanged }: { month: string; detail: LineDetail; onClose: () => void; onChanged: (next?: LineDetail) => void }) {
   const { data, error, reload } = useLoad<DetailData>(`/admin/finance/detail?month=${month}&kind=${detail.kind}&key=${encodeURIComponent(detail.key)}`);
   const [editing, setEditing] = useState<string | null>(null);
   const act = useAction();
@@ -1424,7 +1444,19 @@ function LineDetailModal({ month, detail, onClose, onChanged }: { month: string;
             {data.records.map((r) => (
               <li key={r.id}>
                 {editing === r.id ? (
-                  <CorrectForm record={r} onCancel={() => setEditing(null)} onSave={(body) => act(() => api("/admin/finance/correct", { method: "POST", body: { table: r.table, id: r.id, ...body } }), "Corregido: el registro anterior quedó anulado", () => { setEditing(null); reload(); onChanged(); })} />
+                  <CorrectForm record={r} onCancel={() => setEditing(null)} onSave={(body) => act(async () => {
+                    const { id } = await api<{ id: string }>("/admin/finance/correct", { method: "POST", body: { table: r.table, id: r.id, ...body } });
+                    const title = body.concept?.trim() || detail.title;
+                    // A general expense is keyed by its record ID, and fixed expenses by concept.
+                    const key = detail.kind === "general" ? id : detail.kind === "fixed" ? title : detail.key;
+                    setEditing(null);
+                    if (key === detail.key) {
+                      reload();
+                      onChanged();
+                    } else {
+                      onChanged({ ...detail, key, title });
+                    }
+                  }, "Corregido: el registro anterior quedó anulado")} />
                 ) : (
                   <>
                     <div className="detail-main">

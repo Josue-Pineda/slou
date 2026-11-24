@@ -178,6 +178,12 @@ function auditDocument(win, root = null) {
     }
   }
 
+  // The month sheet must show both amounts on a phone without scrolling sideways.
+  const sheet = !root && doc.querySelector(".sheet-scroll");
+  if (sheet && win.innerWidth <= 767 && sheet.scrollWidth > sheet.clientWidth + 1) {
+    add("clipped", sheet, `${sheet.scrollWidth}px de la Hoja del mes en ${sheet.clientWidth}px`);
+  }
+
   const all = [...(root ? root.querySelectorAll("*") : doc.querySelectorAll("main *, header *, nav *, .modal *"))].filter((el) => !(el instanceof win.SVGElement) && visible(el));
 
   // A sidebar scrolls vertically but every line of a visible label must fit horizontally.
@@ -304,7 +310,9 @@ function auditDocument(win, root = null) {
   // table: rows and cells laid out as table parts (not hidden on purpose)
   for (const el of (root ?? doc).querySelectorAll("table tr, table td, table th")) {
     const d = win.getComputedStyle(el).display;
-    const want = el.tagName === "TR" ? "table-row" : "table-cell";
+    const isRow = el.tagName === "TR";
+    const stackedSheet = win.innerWidth <= 767 && el.closest(".sheet-table tbody");
+    const want = stackedSheet ? (isRow && !el.matches(".group") ? "grid" : "block") : (isRow ? "table-row" : "table-cell");
     if (d !== want && d !== "none") add("table", el, `display: ${d} en lugar de ${want} (¿clase que choca con otra?)`);
   }
 
@@ -317,7 +325,8 @@ function auditDocument(win, root = null) {
       add("hidden", el, `${el.scrollHeight - el.clientHeight}px escondidos en un scroll interno`);
     }
     // clipped vertically: a box that hides what does not fit (not a deliberate line clamp)
-    if (s.overflowY === "hidden" && s.webkitLineClamp === "none" && el.scrollHeight > el.clientHeight + 4 && text(el) && el.clientHeight > 0) {
+    const hiddenSheetHeader = el.matches(".sheet-table thead") && s.clipPath === "inset(50%)";
+    if (!hiddenSheetHeader && s.overflowY === "hidden" && s.webkitLineClamp === "none" && el.scrollHeight > el.clientHeight + 4 && text(el) && el.clientHeight > 0) {
       add("clipped", el, `${el.scrollHeight - el.clientHeight}px de alto cortados`);
     }
     // cut: the painted edge (outline, border, shadow) reaches past the clipping box
