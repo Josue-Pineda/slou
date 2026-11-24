@@ -207,7 +207,11 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
               <div className={`kpi feature${(p.stock ?? 0) <= 3 ? " warn" : ""}`}>
                 <span className="tag">Existencias</span>
                 <strong>{p.stock}</strong>
-                <span className="muted">{d.stats.daysOfStock != null ? `Alcanzan para ~${d.stats.daysOfStock} días al ritmo actual` : "Sin ventas en 30 días"}</span>
+                <span className="muted">
+                  {(p.stock ?? 0) === 0 ? "Agotado" : d.stats.daysOfStock != null
+                    ? `Alcanzan para ~${d.stats.daysOfStock} días al ritmo actual`
+                    : "Sin ventas en 30 días"}
+                </span>
               </div>
             ) : null}
             <div className="kpi"><span className="tag">Vendidos · 30 días</span><strong>{d.stats.units30}</strong><span className="muted">{d.stats.units7} en los últimos 7 días</span></div>
