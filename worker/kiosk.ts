@@ -1,13 +1,27 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import type { AppEnv } from "./env";
+import type { AppEnv, Env } from "./env";
 import { endSession, requireRole } from "./auth";
 import { now, randomToken, sha256, toSessionUser, USER_COLUMNS, type UserRow } from "./db";
-import { classesBetween, kioskCheckIn, type BookingRow } from "./bookings";
-import { localToday } from "./util";
+import { classesBetween, kioskCheckIn, kioskRosterAttendance, type BookingRow, type ClassRow } from "./bookings";
+import { localToday, rosterOpensAt } from "./util";
 
 const COOKIE = "slou_kiosk";
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es").replace(/\s+/g, " ").trim();
+
+export function kioskRosterWindow(env: Env, classes: ClassRow[], at: number) {
+  const date = localToday(env, at);
+  const today = classes.filter((k) => k.date === date);
+  const opens = (k: ClassRow) => rosterOpensAt(env, date, k.time);
+  // The next class takes over when its roster opens, even before its start time.
+  return { date, current: today.filter((k) => opens(k) <= at).at(-1), next: today.find((k) => opens(k) > at) };
+}
+
+async function rosterNow(env: Env) {
+  const at = Date.now(), date = localToday(env, at);
+  return kioskRosterWindow(env, await classesBetween(env, date, date), at);
+}
+
 const kiosk: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.header("Cache-Control", "no-store");
   const token = getCookie(c, COOKIE);
@@ -37,6 +51,31 @@ export function registerKioskRoutes(app: Hono<AppEnv>) {
     return c.json({ ok: true });
   });
   app.get("/kiosk", kiosk, (c) => c.json({ today: localToday(c.env), studioName: c.env.STUDIO_NAME }));
+  app.get("/kiosk/roster", kiosk, async (c) => {
+    const { date, current, next } = await rosterNow(c.env);
+    const bookings = current ? (await c.env.DB.prepare(`SELECT b.id, b.status,
+      TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name
+      FROM bookings b JOIN users u ON u.id = b.user_id
+      WHERE b.class_date = ? AND b.class_time = ? AND b.status IN ('booked', 'attended', 'no_show') AND u.deleted_at IS NULL
+      ORDER BY name COLLATE NOCASE, b.id`).bind(date, current.time).all<{ id: string; name: string; status: string }>()).results : [];
+    return c.json({
+      date, current: current ? { time: current.time, name: current.name, teacher: current.teacher } : null,
+      next: next ? { time: next.time, opensAt: new Date(rosterOpensAt(c.env, date, next.time)).toISOString() } : null,
+      bookings,
+    });
+  });
+  app.post("/kiosk/bookings/:id/attendance", kiosk, async (c) => {
+    const body: { status?: unknown } | null = await c.req.json().catch(() => null);
+    const status = body?.status;
+    if (status !== "attended" && status !== "no_show") return c.json({ error: "cannot_change" }, 400);
+    const { date, current } = await rosterNow(c.env);
+    if (!current) return c.json({ error: "no_booking_now" }, 409);
+    const b = await c.env.DB.prepare(`SELECT b.* FROM bookings b JOIN users u ON u.id = b.user_id
+      WHERE b.id = ? AND b.class_date = ? AND b.class_time = ? AND u.deleted_at IS NULL`)
+      .bind(c.req.param("id"), date, current.time).first<BookingRow>();
+    if (!b) return c.json({ error: "no_booking_now" }, 409);
+    return await kioskRosterAttendance(c, b, current, status) ? c.json({ ok: true }) : c.json({ error: "cannot_change" }, 409);
+  });
   app.post("/kiosk/close", async (c) => {
     const token = getCookie(c, COOKIE);
     if (token) await c.env.DB.prepare("DELETE FROM kiosk_sessions WHERE token_hash = ?").bind(await sha256(token)).run();

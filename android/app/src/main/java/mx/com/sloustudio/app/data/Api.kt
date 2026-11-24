@@ -114,5 +114,6 @@ object Api {
         json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content
     }.getOrNull()
 
+    val kioskActive get() = cookies.kioskActive
     fun clearSession() = cookies.clear()
 }

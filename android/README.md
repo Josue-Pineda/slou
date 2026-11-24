@@ -29,6 +29,7 @@ app/src/main/java/mx/com/sloustudio/app/
   ui/buy/     Comprar paquete (Stripe Checkout in a Custom Tab)
   ui/account/ Cuenta
   ui/staff/   Venta, Clientas and admin Resumen (alerts, charts, catalog editor, staff shortcuts)
+  ui/kiosk/   Tablet check-in by name and current-class attendance
   ui/shell/   Tabs by role (client 5; admin 5; reception 3); model.tab drives the selected tab
 ```
 
@@ -94,16 +95,28 @@ the dev server hands back), `SLOU_CLEAR_SESSION=1`, `SLOU_TAB=<tab id>`,
 
 ## Scope and what is left
 
-Since 3-Nov-2026 Android is **for clients only**; staff features are built in iOS.
+Android is for clients and the shared studio tablet kiosk. Other new staff features are built in iOS or web.
 The staff screens already in `ui/staff/` (Venta, Clientas, Resumen) stay but are
 not extended. The unfinished Agenda, Nómina and Estadísticas tabs were never
 merged; they are archived in the local branch `android-staff-pausado` for
 reference only.
 
 Phase 4 (FCM, Integrity on the server, reminders, Google) is in `main` and
-version 0.1.10 (11) is the build for Play internal testing. Left: a physical-device
+version 0.1.11 (12) is the build for Play internal testing. Left: a physical-device
 test, recognized Integrity and App Links with the Play signing key, and the
 closed test (12 testers × 14 days) before production.
+
+## Studio tablet kiosk
+
+Reception or an admin signs in on the tablet and selects **Agenda → Activar kiosco**.
+The server revokes that device's staff session, and Android removes the saved
+biometric login. The tablet keeps the restricted kiosk mode on restart and asks
+reception to reopen it when the 12-hour session expires.
+
+Clients search for their name among today's bookings and confirm their arrival.
+**Pasar lista** opens the current class with no teacher sign-in. The server switches
+to each class 15 minutes before it starts, in studio time. Teachers can filter
+the names and mark **Llegó** or **No asistió** from that class's list.
 
 ## Entrar con huella o rostro
 

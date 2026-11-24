@@ -7,8 +7,13 @@ export const tz = (env: Env) => (env.STUDIO_UTC_OFFSET && OFFSET.test(env.STUDIO
 export const offsetHours = (env: Env) => Number(tz(env).split(" ")[0]);
 
 // Today's date at the studio, as YYYY-MM-DD.
-export function localToday(env: Env): string {
-  return new Date(Date.now() + offsetHours(env) * 3_600_000).toISOString().slice(0, 10);
+export function localToday(env: Env, at = Date.now()): string {
+  return new Date(at + offsetHours(env) * 3_600_000).toISOString().slice(0, 10);
+}
+
+// Studio wall time is authoritative; a device clock never opens a roster.
+export function rosterOpensAt(env: Env, date: string, time: string) {
+  return Date.parse(`${date}T${time}:00Z`) - offsetHours(env) * 3_600_000 - 15 * 60_000;
 }
 
 // A UTC timestamp (created_at) as the studio's local date: a client who signs up

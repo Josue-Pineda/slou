@@ -25,6 +25,7 @@ import mx.com.sloustudio.app.platform.Biometric
 import mx.com.sloustudio.app.session.AppViewModel
 import mx.com.sloustudio.app.session.AppViewModel.Phase
 import mx.com.sloustudio.app.ui.shell.SignedIn
+import mx.com.sloustudio.app.ui.kiosk.KioskScreen
 import mx.com.sloustudio.app.ui.theme.Slou
 import mx.com.sloustudio.app.ui.theme.SlouTheme
 import mx.com.sloustudio.app.ui.welcome.SignedOut
@@ -63,6 +64,7 @@ class MainActivity : FragmentActivity() {
                 when (model.phase) {
                     Phase.LOADING -> SplashScreen()
                     Phase.SIGNED_OUT -> SignedOut(model, screen)
+                    Phase.KIOSK -> KioskScreen(model)
                     Phase.SIGNED_IN -> {
                         SignedIn(model)
                         BiometricOffer(model)

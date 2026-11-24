@@ -314,12 +314,23 @@ function mirror(env: Env, b: BookingRow, status: "attended" | "no_show", classNa
 export async function kioskCheckIn(c: Ctx, b: BookingRow): Promise<boolean> {
   const k = await classAt(c.env, b.class_date, b.class_time);
   if (!k) return false;
-  await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE bookings SET status = 'attended', updated_by = ?, updated_at = ? WHERE id = ? AND status = 'booked'")
-      .bind(c.get("user").id, now(), b.id),
-    mirror(c.env, b, "attended", k.name),
+  return writeKioskAttendance(c, b, k.name, "attended", false);
+}
+
+export async function kioskRosterAttendance(c: Ctx, b: BookingRow, klass: ClassRow, status: "attended" | "no_show") {
+  return writeKioskAttendance(c, b, klass.name, status, true);
+}
+
+async function writeKioskAttendance(c: Ctx, b: BookingRow, className: string, status: "attended" | "no_show", roster: boolean) {
+  // A cancellation between the read and the write must never be turned into attendance.
+  const [, , result] = await c.env.DB.batch<{ status: string }>([
+    c.env.DB.prepare(`UPDATE bookings SET status = ?, updated_by = ?, updated_at = ?
+      WHERE id = ? AND status <> ? AND status IN ${roster ? LIVE : "('booked')"}`)
+      .bind(status, c.get("user").id, now(), b.id, status),
+    mirror(c.env, b, status, className),
+    c.env.DB.prepare("SELECT status FROM bookings WHERE id = ?").bind(b.id),
   ]);
-  return (await c.env.DB.prepare("SELECT status FROM bookings WHERE id = ?").bind(b.id).first<{ status: string }>())?.status === "attended";
+  return result.results[0]?.status === status;
 }
 
 export async function setStatus(c: Ctx, b: BookingRow, status: "attended" | "no_show" | "cancelled" | "late_cancel") {

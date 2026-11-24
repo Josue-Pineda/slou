@@ -1,15 +1,12 @@
 import type { Hono } from "hono";
-import type { AppEnv, Env } from "./env";
+import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { now, roleFor } from "./db";
 import { classesBetween, setStatus } from "./bookings";
-import { localToday, offsetHours } from "./util";
+import { localToday, rosterOpensAt as teacherOpensAt } from "./util";
 import { normalizeEmail } from "./validate";
 
-// Studio wall time is authoritative; a device clock never opens a roster.
-export function teacherOpensAt(env: Env, date: string, time: string) {
-  return Date.parse(`${date}T${time}:00Z`) - offsetHours(env) * 3_600_000 - 15 * 60_000;
-}
+export { teacherOpensAt };
 
 export function registerTeacherRoutes(app: Hono<AppEnv>) {
   const admin = requireRole("admin");

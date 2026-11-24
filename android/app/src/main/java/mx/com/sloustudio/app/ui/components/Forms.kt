@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
@@ -84,6 +86,7 @@ fun Field(
     keyboard: KeyboardType = KeyboardType.Text,
     capitalize: Boolean = true,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    onSearch: (() -> Unit)? = null,
 ) {
     var revealPassword by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     OutlinedTextField(
@@ -99,7 +102,9 @@ fun Field(
             keyboardType = keyboard,
             capitalization = if (capitalize && keyboard == KeyboardType.Text) KeyboardCapitalization.Words else KeyboardCapitalization.None,
             autoCorrectEnabled = false,
+            imeAction = if (onSearch == null) ImeAction.Default else ImeAction.Search,
         ),
+        keyboardActions = KeyboardActions(onSearch = onSearch?.let { search -> { search() } }),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Slou.ink,
             unfocusedBorderColor = Slou.ink.copy(alpha = 0.15f),

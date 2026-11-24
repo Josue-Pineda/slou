@@ -1,27 +1,38 @@
 package mx.com.sloustudio.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
-// The server's session cookie (slou_session, httpOnly, revocable and without automatic client expiry),
-// kept on this phone so she stays signed in across launches. Only the API's
-// own host is ever stored or sent.
-class SessionCookies(context: Context) : CookieJar {
-    private val prefs = context.getSharedPreferences("slou_cookies", Context.MODE_PRIVATE)
+// Only the API's host is stored or sent. Kiosk mode discards ordinary sign-in
+// cookies, including late responses from requests started before activation.
+class SessionCookies private constructor(private val prefs: SharedPreferences?) : CookieJar {
+    constructor(context: Context) : this(context.getSharedPreferences("slou_cookies", Context.MODE_PRIVATE))
     private val home = ApiConfig.base.toHttpUrl()
     private val jar = mutableMapOf<String, Cookie>()
+    @get:Synchronized var kioskActive = prefs?.getBoolean(KIOSK_MODE, false) == true; private set
 
     init {
-        prefs.getStringSet(KEY, emptySet())!!.mapNotNull { Cookie.parse(home, it) }.forEach { jar[it.name] = it }
+        prefs?.getStringSet(KEY, emptySet()).orEmpty().mapNotNull { Cookie.parse(home, it) }.forEach { jar[it.name] = it }
+        kioskActive = kioskActive || KIOSK_COOKIE in jar
+        if (kioskActive) jar.remove(USER_COOKIE)
     }
 
     @Synchronized
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         if (url.host != home.host) return
-        cookies.forEach { c -> if (c.expiresAt < System.currentTimeMillis()) jar.remove(c.name) else jar[c.name] = c }
+        val now = System.currentTimeMillis()
+        cookies.forEach { c ->
+            if (c.expiresAt <= now) jar.remove(c.name)
+            else {
+                jar[c.name] = c
+                if (c.name == KIOSK_COOKIE) kioskActive = true
+            }
+        }
+        if (kioskActive) jar.remove(USER_COOKIE)
         persist()
     }
 
@@ -36,12 +47,20 @@ class SessionCookies(context: Context) : CookieJar {
     @Synchronized
     fun clear() {
         jar.clear()
+        kioskActive = false
         persist()
     }
 
-    private fun persist() = prefs.edit().putStringSet(KEY, jar.values.map { it.toString() }.toSet()).apply()
+    private fun persist() {
+        prefs?.edit()?.putStringSet(KEY, jar.values.map { it.toString() }.toSet())
+            ?.putBoolean(KIOSK_MODE, kioskActive)?.apply()
+    }
 
-    private companion object {
-        const val KEY = "cookies"
+    companion object {
+        fun inMemory() = SessionCookies(null)
+        private const val KEY = "cookies"
+        private const val KIOSK_MODE = "kiosk_active"
+        private const val KIOSK_COOKIE = "slou_kiosk"
+        private const val USER_COOKIE = "slou_session"
     }
 }

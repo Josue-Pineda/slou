@@ -59,6 +59,7 @@ import mx.com.sloustudio.app.ui.components.Tag
 import mx.com.sloustudio.app.ui.components.riseIn
 import mx.com.sloustudio.app.ui.home.HomeScreen
 import mx.com.sloustudio.app.ui.home.VisitRankingScreen
+import mx.com.sloustudio.app.ui.kiosk.KioskSetup
 import mx.com.sloustudio.app.ui.theme.Slou
 import mx.com.sloustudio.app.ui.staff.SummaryScreen
 import mx.com.sloustudio.app.ui.staff.SaleScreen
@@ -143,7 +144,7 @@ fun SignedIn(model: AppViewModel) {
                 "resumen" -> SummaryScreen(model, onClients = { clients = true })
                 "venta" -> SaleScreen(model.sale)
                 "clientas" -> ClientsScreen(model)
-                else -> Scrolling { StaffPlaceholder(tabs.first { it.id == tab }.label, model) }
+                else -> Scrolling { StaffPlaceholder(tabs.first { it.id == tab }.label, model, showKiosk = tab == "agenda") }
             }
         }
     }
@@ -159,9 +160,9 @@ private fun Scrolling(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun StaffPlaceholder(title: String, model: AppViewModel) {
+private fun StaffPlaceholder(title: String, model: AppViewModel, showKiosk: Boolean) {
     SectionTitle(title)
-    Panel(Modifier.riseIn(0)) {
+    if (showKiosk) KioskSetup(model) else Panel(Modifier.riseIn(0)) {
         Text("Hola, ${model.me?.user?.firstName ?: model.me?.user?.name ?: ""}", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
         Text("Esta sección llega en la fase 3 de la app Android.", style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText)
     }

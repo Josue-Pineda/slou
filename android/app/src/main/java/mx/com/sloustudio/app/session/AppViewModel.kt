@@ -20,7 +20,7 @@ import mx.com.sloustudio.app.ui.staff.SaleState
 // Who is signed in and the data every tab shares (ios/SLOU/AppModel.swift).
 // One place loads it so the tabs stay in sync after a booking or a cancellation.
 class AppViewModel : ViewModel() {
-    enum class Phase { LOADING, SIGNED_OUT, SIGNED_IN }
+    enum class Phase { LOADING, SIGNED_OUT, SIGNED_IN, KIOSK }
 
     var phase by mutableStateOf(Phase.LOADING); private set
     var me by mutableStateOf<Me?>(null); private set
@@ -32,6 +32,8 @@ class AppViewModel : ViewModel() {
     /** Reservar shows "Mis clases" instead of the class list (iOS: showMine). */
     var showMine by mutableStateOf(false)
     var sale by mutableStateOf(SaleState(viewModelScope)); private set
+    var kioskBusy by mutableStateOf(false); private set
+    var kioskError by mutableStateOf<String?>(null); private set
 
     /** Launch hooks for unattended checks on a debug build (see README). */
     data class DebugHooks(val clearSession: Boolean = false, val devLogin: String? = null, val codeLogin: String? = null, val tab: String? = null)
@@ -50,8 +52,8 @@ class AppViewModel : ViewModel() {
             hooks = null   // once per launch, not on every start()
             Log.d("SLOU", "debug hooks: $h")
             if (h.clearSession) Api.clearSession()
-            h.devLogin?.let { runCatching { Api.post("/auth/dev", mapOf("email" to it)) }.onFailure { e -> Log.w("SLOU", "dev login failed", e) } }
-            h.codeLogin?.let { email ->
+            h.devLogin?.takeUnless { Api.kioskActive }?.let { runCatching { Api.post("/auth/dev", mapOf("email" to it)) }.onFailure { e -> Log.w("SLOU", "dev login failed", e) } }
+            h.codeLogin?.takeUnless { Api.kioskActive }?.let { email ->
                 runCatching {
                     val sent = Api.postFor<CodeSent, Map<String, String>>("/auth/code/send", mapOf("channel" to "email", "to" to email))
                     sent.devCode?.let { code ->
@@ -61,6 +63,13 @@ class AppViewModel : ViewModel() {
                 }
             }
             tab = h.tab
+        }
+        if (Api.kioskActive) {
+            // A restart, even offline or expired, must reopen the limited kiosk.
+            Biometric.remove()
+            clearAccount()
+            phase = Phase.KIOSK
+            return
         }
         try {
             me = Api.get<Me>("/me").also { Biometric.retainFor(it.user.id) }
@@ -94,6 +103,36 @@ class AppViewModel : ViewModel() {
         start()
     }
 
+    fun activateKiosk() {
+        if (!isStaff || kioskBusy) return
+        changeKiosk {
+            Api.post("/staff/kiosk", mapOf("deviceId" to Biometric.deviceId))
+            Biometric.remove()
+            clearAccount()
+            phase = Phase.KIOSK
+            Reminders.openClasses = false
+        }
+    }
+
+    fun closeKiosk() {
+        if (phase != Phase.KIOSK || kioskBusy) return
+        changeKiosk {
+            Api.post("/kiosk/close", emptyMap<String, String>())
+            Api.clearSession()
+            phase = Phase.SIGNED_OUT
+        }
+    }
+
+    private fun changeKiosk(action: suspend () -> Unit) {
+        kioskBusy = true
+        kioskError = null
+        viewModelScope.launch {
+            try { action() }
+            catch (e: ApiError) { kioskError = e.message }
+            finally { kioskBusy = false }
+        }
+    }
+
     fun signOut() {
         if (signingOut) return
         signingOut = true
@@ -104,15 +143,18 @@ class AppViewModel : ViewModel() {
             runCatching { Api.post("/auth/logout", if (forget) mapOf("deviceId" to Biometric.deviceId) else emptyMap()) }
             if (forget) Biometric.remove()
             Api.clearSession()
-            me = null; schedule = null; tab = null
-            showMine = false; error = null; offerBiometric = false; offerAfterLogin = false
-            sale = SaleState(viewModelScope)
+            clearAccount()
             phase = Phase.SIGNED_OUT
             signingOut = false
         }
     }
 
-    /** Reception and admins get the staff app; everyone else the client app. */
+    private fun clearAccount() {
+        me = null; schedule = null; tab = null
+        showMine = false; error = null; offerBiometric = false; offerAfterLogin = false
+        sale = SaleState(viewModelScope)
+    }
+
     val isStaff get() = me?.user?.role == "staff" || me?.user?.role == "admin"
     val isAdmin get() = me?.user?.role == "admin"
 

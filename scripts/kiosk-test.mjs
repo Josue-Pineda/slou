@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
+import { build } from 'esbuild';
 const base = process.argv[2] ?? 'http://localhost:5173';
 let passed = 0;
 const check = (name, ok) => { assert.ok(ok, name); console.log(`PASS ${++passed}: ${name}`); };
+const compiled = await build({ entryPoints: ['worker/kiosk.ts'], bundle: true, platform: 'node', format: 'esm', write: false });
+const { kioskRosterWindow } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
+const lesson = (time, date = '2026-11-24') => ({ date, time });
+const day = [lesson('23:00', '2026-11-23'), lesson('08:00'), lesson('09:00'), lesson('10:00')];
+const activeAt = (iso) => kioskRosterWindow({}, day, Date.parse(iso)).current?.time;
+check('the 09:00 class takes over at 08:45 and remains active at 08:50 and 09:00 CDMX',
+  activeAt('2026-11-24T14:44:59Z') === '08:00' && ['14:45:00','14:50:00','15:00:00'].every(t => activeAt(`2026-11-24T${t}Z`) === '09:00'));
+check('after midnight yesterday’s roster is gone and the next class has no names yet',
+  activeAt('2026-11-24T06:00:00Z') === undefined && kioskRosterWindow({}, day, Date.parse('2026-11-24T06:00:00Z')).next.time === '08:00');
 function client() {
   const jar = new Map();
   return async (method, path, body, expected = 200) => {
@@ -33,6 +43,8 @@ for (let n=0; n<9; n++) {
 await customer('POST', '/staff/kiosk', {}, 403);
 await anon('GET','/kiosk',undefined,401);
 await anon('GET','/kiosk/search?q=Kiosco',undefined,401);
+await anon('GET','/kiosk/roster',undefined,401);
+await admin('GET','/kiosk/roster',undefined,401);
 check('anonymous and customer sessions cannot activate or search the kiosk',true);
 const bookings=[];
 for (let n=0;n<7;n++) bookings.push((await admin('POST','/staff/bookings',{userId:users[n],date:today,time:time,via:'courtesy',waitlist:n===6})).booking);
@@ -67,8 +79,35 @@ check('Fitune imported reservation can check in', (await admin('GET',`/staff/boo
 await admin('PATCH',`/admin/finance/teachers/${teacher.id}`,{name:`${teacher.name} Kiosco`});
 check('teacher names are read dynamically',(await kiosk('GET',`/kiosk/search?q=Kiosco${suffix}`)).bookings.every(b=>b.teacher===`${teacher.name} Kiosco`));
 await admin('PATCH',`/admin/finance/teachers/${teacher.id}`,{name:teacher.name});
+
+let active = await kiosk('GET', '/kiosk/roster');
+if (!active.current) {
+  await admin('POST', '/staff/classes/extra', { date: today, time: '00:00', teacherId: teacher.id });
+  active = await kiosk('GET', '/kiosk/roster');
+}
+assert.ok(active.current);
+assert.equal(active.date, today);
+const classTime = active.current.time;
+// Fitune and internal fields are deliberately omitted from the public tablet roster.
+const rosterStudent = active.bookings[0] ?? (await admin('POST', '/staff/bookings', { userId: users[1], date: today, time: classTime, via: 'courtesy' })).booking;
+const rosterData = await kiosk('GET', '/kiosk/roster');
+check('the kiosk session lists names and states for the current class only', rosterData.bookings.length > 0
+  && rosterData.bookings.every(b => Object.keys(b).sort().join(',') === 'id,name,status') && !rosterData.bookings.some(b => b.id === other.id));
+const mark = (id, status, expected = 200) => kiosk('POST', `/kiosk/bookings/${id}/attendance`, { status }, expected);
+await mark(other.id, 'attended', 409);
+await mark(rosterStudent.id, 'cancelled', 400);
+await anon('POST', `/kiosk/bookings/${rosterStudent.id}/attendance`, { status: 'attended' }, 401);
+await mark(rosterStudent.id, 'no_show');
+await kiosk('POST', `/kiosk/bookings/${rosterStudent.id}/checkin`, {}, 409);
+await mark(rosterStudent.id, 'attended');
+await mark(rosterStudent.id, 'attended');
+const attendance = await admin('GET', `/staff/bookings/roster?date=${today}&time=${classTime}`);
+check('a tablet can correct the attendance of the active class and reception sees it',
+  attendance.bookings.find(b => b.id === rosterStudent.id)?.status === 'attended');
+
 await kiosk('POST','/kiosk/close',{});
 await kiosk('GET','/kiosk/search?q=Kiosco',undefined,401);
+await kiosk('GET','/kiosk/roster',undefined,401);
 await kiosk('POST',`/kiosk/bookings/${bookings[0].id}/checkin`,{},401);
 await kiosk('GET','/me',undefined,401);
 check('closing revokes kiosk without restoring staff',true);
