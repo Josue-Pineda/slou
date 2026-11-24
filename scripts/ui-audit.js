@@ -170,6 +170,14 @@ function auditDocument(win, root = null) {
     found.push({ kind: "wide", element: "page", text: "", detail: `${doc.documentElement.scrollWidth}px en ${win.innerWidth}px` });
   }
 
+  // Phone tabs must all be visible without horizontal scrolling.
+  if (!root && win.innerWidth <= 767) {
+    const tabs = doc.querySelector(".page-tabs");
+    if (tabs && tabs.scrollWidth > tabs.clientWidth + 1) {
+      add("clipped", tabs, `${tabs.scrollWidth}px de pestañas en ${tabs.clientWidth}px`);
+    }
+  }
+
   const all = [...(root ? root.querySelectorAll("*") : doc.querySelectorAll("main *, header *, nav *, .modal *"))].filter((el) => !(el instanceof win.SVGElement) && visible(el));
 
   // A sidebar scrolls vertically but every line of a visible label must fit horizontally.

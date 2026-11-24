@@ -323,8 +323,10 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
   .topbar { flex-wrap: wrap; gap: 12px; padding-top: calc(12px + env(safe-area-inset-top, 0px)); padding-bottom: 12px; }
   .topbar-logo { display: block; }
   .topbar-logo .logo.small { height: 20px; }
-  .page-tabs { order: 3; flex: 1 0 100%; }
-  .page-tabs a { min-height: 38px; padding: 0 14px; font-size: 0.8125rem; }
+  .page-tabs { order: 3; flex: 1 0 100%; flex-wrap: wrap; overflow: visible; border-radius: var(--r-xl); }
+  /* Keep up to three tabs per row, with fewer columns when text is enlarged. */
+  .page-tabs a { flex: 1 0 30%; min-width: min(100%, 5.5rem); min-height: 44px; justify-content: center; padding: 4px 6px;
+    white-space: normal; text-align: center; text-wrap: balance; font-size: 0.8125rem; line-height: 1.2; }
   .page-tabs-spacer { display: none; }
   .bottom-nav { display: flex; position: fixed; z-index: 30; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     padding: 6px; gap: 2px; border-radius: 999px; background: var(--ink); box-shadow: 0 12px 32px rgb(40 35 19 / 28%); }
