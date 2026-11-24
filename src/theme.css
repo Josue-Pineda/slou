@@ -142,7 +142,7 @@ button:has(> .btn-icon), a:has(> .btn-icon) { display: inline-flex; align-items:
 .page-tabs a:hover { color: var(--card); }
 .page-tabs a.on { background: var(--brand-primary); color: var(--ink); font-weight: 700; }
 .page-tabs a:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 1px; }
-.topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
+.topbar-actions { margin-left: auto; display: flex; align-items: center; align-self: flex-start; gap: 10px; flex: none; }
 .new-menu, .profile-menu { position: relative; }
 .new-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px 0 14px; }
 .new-btn svg { width: 18px; height: 18px; stroke-width: 2.2; }
@@ -456,6 +456,10 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
    the top bar stay put, the title morphs, the content slides the way you went. */
 .sidebar { view-transition-name: sidebar; }
 .topbar { view-transition-name: topbar; }
+/* Keep the actions at their own size when the surrounding header changes shape. */
+html[data-nav] .topbar-actions { view-transition-name: topbar-actions; }
+::view-transition-group(topbar-actions), ::view-transition-new(topbar-actions) { animation: none; }
+::view-transition-old(topbar-actions) { display: none; }
 .bottom-nav { view-transition-name: bottom-nav; }
 main.work { view-transition-name: page; }
 .work .page-head h1 { view-transition-name: page-title; width: fit-content; }
