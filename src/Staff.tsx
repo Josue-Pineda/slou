@@ -148,7 +148,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
                         {q ? <span className="tile-qty">{q}</span> : null}
                         <span className="tile-name">{p.name}</span>
                         <span className="tile-price">{mxn(p.priceCents)}</span>
-                        {p.trackStock ? <span className="tile-stock">{out ? "Sin existencias registradas" : `Quedan ${p.stock}`}</span> : null}
+                        {p.trackStock ? <span className="tile-stock">{out ? "Agotado" : `Quedan ${p.stock}`}</span> : null}
                       </button>
                     );
                   })}
