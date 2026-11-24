@@ -37,9 +37,9 @@ const FORM_BUTTONS = ["Registrar clase", "Agregar maestra", "Tarifa por asistenc
   // Editors that open in a dialog from the menu itself (nothing is saved until "Guardar orden").
   "Ordenar"];
 
-// Openers found by selector, for sheets whose button text changes (a summary line).
+// Openers found by selector, when text varies or a label is reused by an inline form.
 // A platform card in Ingresos opens its income form, whose "Cambiar tarifa" opens the rates form.
-const OPENERS = [".line-open", '.line-open[data-kind="general"]', '.line-open[data-kind="fitune"]', ".source-grid .panel.source"];
+const OPENERS = [".line-open", '.line-open[data-kind="general"]', '.line-open[data-kind="fitune"]', ".source-grid .panel.source", ".tile-restock"];
 // Buttons inside an opened sheet that open a second form (nothing is saved by clicking them).
 // Fitune's sheet: its card fee rates and the bank statement box (nothing is saved until "Guardar").
 const INNER_FORMS = ["Corregir", "Cambiar tarifa", "Tarifa de Stripe", "Pegar estado de cuenta", "Volver a pegar"];

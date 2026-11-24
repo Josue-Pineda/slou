@@ -216,9 +216,8 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 .work .alert-row { padding: 12px 12px 12px 20px; }
 .work .alert-row.warn { background: #f7e7d3; border-color: transparent; color: #6b4320; }
 .work .all-clear { display: flex; align-items: center; gap: 8px; }
-.work .tile { min-height: 104px; padding: 18px 16px; gap: 6px; }
 .work .tile.out { background: var(--card-2); }
-.work .tile.in { border: 2px solid var(--ink); padding: 16px 14px; }
+.work .tile.in { border-color: var(--ink); }
 .work .tile:hover { box-shadow: 0 6px 18px rgb(40 35 19 / 8%); }
 .work .tile-price { color: var(--muted); font-variant-numeric: tabular-nums; }
 

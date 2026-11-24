@@ -56,6 +56,7 @@ export interface Product {
   active: boolean;
   sort: number;
   stock: number | null;
+  stockStatus: "out" | "low" | "ok" | null;
   package?: { credits: number | null; days: number } | null;
   description?: string | null;
   siteSection?: "new" | "more" | "club" | null;

@@ -185,8 +185,14 @@ const saleLog = await admin("GET", `/admin/sales/${lateId}/changes`);
 check("both corrections are in the sale's history", saleLog.body?.changes?.length === 2 && saleLog.body.changes.every((x) => x.staffName), saleLog.body);
 
 // ---------- stock admin ----------
-const restock = await admin("POST", `/staff/catalog/${playera.id}/stock`, { movementId: id(), qty: 10, kind: "restock" });
-check("restock adds units", restock.body?.product?.stock === 13, restock.body);
+const saleStock = (await staff("GET", "/staff/products")).body?.products?.find((p) => p.id === playera.id);
+check("point of sale reports low stock at three pieces", saleStock?.stock === 3 && saleStock.stockStatus === "low", saleStock);
+const restockPath = `/staff/catalog/${playera.id}/stock`;
+const stockEntry = { movementId: id(), qty: 10, kind: "restock" };
+const restock = await staff("POST", restockPath, stockEntry);
+check("reception restock returns the new balance and status", restock.body?.product?.stock === 13 && restock.body.product.stockStatus === "ok", restock.body);
+const stockRetry = await staff("POST", restockPath, stockEntry);
+check("retrying a stock movement does not add units again", stockRetry.body?.product?.stock === 13, stockRetry.body);
 const adjNoNote = await admin("POST", `/staff/catalog/${playera.id}/stock`, { movementId: id(), qty: -1, kind: "adjust" });
 check("stock adjustment needs a note", adjNoNote.status === 400, adjNoNote);
 const off = await admin("PATCH", `/staff/catalog/${mango.id}`, { active: false });

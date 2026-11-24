@@ -204,7 +204,7 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
 
           <div className="kpis">
             {p.trackStock ? (
-              <div className={`kpi feature${(p.stock ?? 0) <= 3 ? " warn" : ""}`}>
+              <div className={`kpi feature${p.stockStatus === "out" || p.stockStatus === "low" ? " warn" : ""}`}>
                 <span className="tag">Existencias</span>
                 <strong>{p.stock}</strong>
                 <span className="muted">

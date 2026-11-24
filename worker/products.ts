@@ -42,6 +42,8 @@ export const PRODUCT_SELECT = `
   FROM products p`;
 
 export const groupOf = (p: Pick<ProductRow, "group_name" | "category">) => p.group_name || DEFAULT_GROUP[p.category];
+export const stockStatus = (stock: number | null): "out" | "low" | "ok" =>
+  (stock ?? 0) <= 0 ? "out" : (stock ?? 0) <= 3 ? "low" : "ok";
 
 export const productView = (p: ProductRow) => ({
   id: p.id,
@@ -55,6 +57,7 @@ export const productView = (p: ProductRow) => ({
   active: p.active === 1,
   sort: p.sort,
   stock: p.stock,
+  stockStatus: p.track_stock === 1 ? stockStatus(p.stock) : null,
   // A class package: credits null = unlimited, valid for `days` from the sale.
   package: p.package_days ? { credits: p.package_credits, days: p.package_days } : null,
   description: p.description,

@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
-import { groupOf, PRODUCT_SELECT, productView, type ProductRow } from "./products";
+import { groupOf, PRODUCT_SELECT, productView, stockStatus, type ProductRow } from "./products";
 import { localToday, tz } from "./util";
 
 const PERIODS = [7, 30, 90] as const;
@@ -181,7 +181,7 @@ export function registerReportRoutes(app: Hono<AppEnv>) {
           sold30: p.sold30,
           lastRestockAt: p.lastRestockAt,
           daysOfStock: perDay > 0 ? Math.floor(Math.max(0, p.stock ?? 0) / perDay) : null,
-          status: (p.stock ?? 0) <= 0 ? "out" : (p.stock ?? 0) <= 3 ? "low" : "ok",
+          status: stockStatus(p.stock),
         };
       });
     const onHand = items.reduce((n, p) => n + Math.max(0, p.stock ?? 0), 0);

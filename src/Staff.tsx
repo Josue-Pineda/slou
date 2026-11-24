@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Minus, Plus, Search } from "lucide-react";
-import { api, errorText, mxn, PAYMENT_LABEL, type Member, type Product, type Sale, type User } from "./api";
+import { api, ApiError, errorText, mxn, PAYMENT_LABEL, type Member, type Product, type Sale, type User } from "./api";
 import { Empty, Loading, MemberSearch, Modal, SearchField, staffNav, useToast, WorkBar } from "./ui";
 import { CustomerForm } from "./CustomerAdmin";
 import { StaffAlerts } from "./Home";
 
 type Pay = "card" | "cash";
+type StockEntry = { id: string; qty: string; error: string | null };
 
 export default function Staff({ user, onLogout }: { user: User; onLogout: () => void }) {
   const toast = useToast();
@@ -21,6 +22,11 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
   const [done, setDone] = useState<{ sale: Sale; member: Member | null } | null>(null);
   const [picker, setPicker] = useState<"search" | "create" | null>(null);
   const [find, setFind] = useState("");
+  const [stockEntry, setStockEntry] = useState<StockEntry | null>(null);
+  const [savingStock, setSavingStock] = useState(false);
+  const savingStockNow = useRef(false);
+  const stockTrigger = useRef<HTMLButtonElement | null>(null);
+  const stockAttempts = useRef(new Map<string, { movementId: string; qty: number }>());
 
   const loadProducts = useCallback(() => {
     api<{ products: Product[] }>("/staff/products")
@@ -30,6 +36,8 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
   useEffect(loadProducts, [loadProducts]);
 
   const byId = useMemo(() => new Map((products ?? []).map((p) => [p.id, p])), [products]);
+  const stockProduct = stockEntry ? byId.get(stockEntry.id) : undefined;
+  const retryStock = stockEntry && stockAttempts.current.has(stockEntry.id);
   const lines = [...cart].map(([id, qty]) => ({ product: byId.get(id)!, qty })).filter((l) => l.product);
   const total = lines.reduce((n, l) => n + l.product.priceCents * l.qty, 0);
   // One block per group, in alphabetical order, so a growing catalog stays easy to scan.
@@ -43,7 +51,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
     return [...m].sort(([a], [b]) => a.localeCompare(b, "es"));
   }, [products, find]);
   const needsPayment = total > 0;
-  const canCharge = lines.length > 0 && (!needsPayment || pay) && !busy;
+  const canCharge = lines.length > 0 && (!needsPayment || pay) && !busy && !stockEntry;
   const receivedCents = Math.round(Number(received.replace(",", ".")) * 100);
   const change = pay === "cash" && received && receivedCents >= total ? receivedCents - total : null;
 
@@ -55,6 +63,53 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
       else next.set(id, Math.min(q, 50));
       return next;
     });
+
+  const openStockEntry = (id: string, trigger: HTMLButtonElement) => {
+    const pending = stockAttempts.current.get(id);
+    stockTrigger.current = trigger;
+    setStockEntry({
+      id,
+      qty: pending ? String(pending.qty) : "",
+      error: pending ? "Falta confirmar la entrada. Vuelve a intentarlo." : null,
+    });
+  };
+
+  const closeStockEntry = () => {
+    const trigger = stockTrigger.current;
+    const productButton = trigger?.previousElementSibling as HTMLButtonElement | null | undefined;
+    setStockEntry(null);
+    requestAnimationFrame(() => (trigger?.isConnected ? trigger : productButton)?.focus({ preventScroll: true }));
+  };
+
+  const saveStockEntry = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!stockEntry || savingStockNow.current) return;
+    const id = stockEntry.id;
+    const pending = stockAttempts.current.get(id);
+    // A dropped response can hide a saved movement. Retry that exact entry.
+    const attempt = pending ?? { movementId: crypto.randomUUID(), qty: Number(stockEntry.qty) };
+    stockAttempts.current.set(id, attempt);
+    savingStockNow.current = true;
+    setSavingStock(true);
+    setStockEntry({ ...stockEntry, error: null });
+    try {
+      const { product } = await api<{ product: Product }>(`/staff/catalog/${id}/stock`, {
+        method: "POST",
+        body: { ...attempt, kind: "restock" },
+      });
+      stockAttempts.current.delete(id);
+      setProducts((items) => items?.map((item) => item.id === product.id ? product : item) ?? null);
+      closeStockEntry();
+      toast(`Entrada registrada: ${product.name} ahora tiene ${product.stock}`);
+    } catch (error) {
+      const rejected = error instanceof ApiError && error.status >= 400 && error.status < 500;
+      if (!pending && rejected) stockAttempts.current.delete(id);
+      setStockEntry({ ...stockEntry, error: rejected ? errorText(error) : "Falta confirmar la entrada. Vuelve a intentarlo." });
+    } finally {
+      savingStockNow.current = false;
+      setSavingStock(false);
+    }
+  };
 
   const selectCustomer = useCallback(
     async (publicId: string) => {
@@ -122,7 +177,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
     <main className="work">
       {bar}
       <StaffAlerts />
-      <div className="pos">
+      <div className="pos" inert={Boolean(stockEntry)}>
         <section className="menu-col" aria-label="Productos">
           {loadError ? <p className="error">{loadError}</p> : null}
           {!products && !loadError ? <Loading text="Cargando menú…" /> : null}
@@ -142,14 +197,22 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
                 <div className="tiles">
                   {items.map((p) => {
                     const q = cart.get(p.id) ?? 0;
-                    const out = p.trackStock && (p.stock ?? 0) <= 0;
+                    const out = p.stockStatus === "out";
                     return (
-                      <button key={p.id} className={`tile${q ? " in" : ""}${out ? " out" : ""}`} onClick={() => add(p.id)}>
-                        {q ? <span className="tile-qty">{q}</span> : null}
-                        <span className="tile-name">{p.name}</span>
-                        <span className="tile-price">{mxn(p.priceCents)}</span>
-                        {p.trackStock ? <span className="tile-stock">{out ? "Agotado" : `Quedan ${p.stock}`}</span> : null}
-                      </button>
+                      <div key={p.id} className={`tile${q ? " in" : ""}${out ? " out" : ""}`}>
+                        <button type="button" className="tile-product" onClick={() => add(p.id)}>
+                          <span className="tile-name">{p.name}</span>
+                          <span className="tile-price-row">
+                            <span className="tile-price">{mxn(p.priceCents)}</span>
+                            {q ? <span className="tile-qty">{q}</span> : null}
+                          </span>
+                          {p.trackStock ? <span className="tile-stock">{out ? "Agotado" : `Quedan ${p.stock}`}</span> : null}
+                        </button>
+                        {out || p.stockStatus === "low" || stockAttempts.current.has(p.id) ? (
+                          <button type="button" className="tile-restock secondary" aria-label={`Registrar entrada de ${p.name}`}
+                            aria-haspopup="dialog" disabled={busy} onClick={(e) => openStockEntry(p.id, e.currentTarget)}>Registrar entrada</button>
+                        ) : null}
+                      </div>
                     );
                   })}
                 </div>
@@ -228,6 +291,23 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
         </aside>
       </div>
 
+      {stockEntry && stockProduct ? (
+        <Modal title="Registrar entrada" onClose={() => { if (!savingStockNow.current) closeStockEntry(); }}>
+          <form className="product-form" onSubmit={saveStockEntry}>
+            <strong className="stock-entry-name">{stockProduct.name}</strong>
+            <label>
+              <span className="tag">Piezas que llegaron</span>
+              <input autoFocus type="number" inputMode="numeric" required min={1} max={10000} step={1}
+                value={stockEntry.qty} readOnly={Boolean(retryStock)}
+                onChange={(e) => setStockEntry({ ...stockEntry, qty: e.target.value, error: null })} />
+            </label>
+            {stockEntry.error ? <p className="error" role="alert">{stockEntry.error}</p> : null}
+            <button type="submit" className="primary" disabled={savingStock}>
+              {savingStock ? "Guardando…" : retryStock ? "Reintentar" : "Guardar entrada"}
+            </button>
+          </form>
+        </Modal>
+      ) : null}
       {picker === "create" ? (
         <CustomerForm
           onClose={() => setPicker(null)}
