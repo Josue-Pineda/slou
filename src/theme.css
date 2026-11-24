@@ -186,6 +186,7 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 
 /* ---------- type ---------- */
 .work .page-head { margin-top: 2px; }
+.work .products-head { row-gap: 16px; }
 .work .page-head h1, .work > h1 { font-size: 1.875rem; font-weight: 500; letter-spacing: 0; line-height: 1.08; }
 .work h2 { font-size: 1.125rem; font-weight: 700; letter-spacing: 0; }
 .work .panel h2 { font-family: var(--sans); text-transform: none; letter-spacing: 0; font-size: 1.125rem; color: var(--ink); }
@@ -205,6 +206,7 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 .work .kpi.feature strong { color: var(--card); }
 .work .kpi.feature .muted { color: rgb(255 253 249 / 70%); }
 .work .kpi.warn { background: #f7e7d3; }
+.work .kpi.feature.warn :is(.tag, strong, .muted) { color: inherit; }
 .work .kpi.due { box-shadow: inset 0 0 0 2px var(--brand-primary); }
 .work a.kpi.link-card:hover { box-shadow: inset 0 0 0 2px var(--ink); }
 .work .kpis { gap: 14px; }
@@ -215,6 +217,7 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 .work .alert-row.warn { background: #f7e7d3; border-color: transparent; color: #6b4320; }
 .work .all-clear { display: flex; align-items: center; gap: 8px; }
 .work .tile { min-height: 104px; padding: 18px 16px; gap: 6px; }
+.work .tile.out { background: var(--card-2); }
 .work .tile.in { border: 2px solid var(--ink); padding: 16px 14px; }
 .work .tile:hover { box-shadow: 0 6px 18px rgb(40 35 19 / 8%); }
 .work .tile-price { color: var(--muted); font-variant-numeric: tabular-nums; }

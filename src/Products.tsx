@@ -86,7 +86,7 @@ export default function Products({ user, onLogout }: { user: User; onLogout: () 
   return (
     <main className="work">
       <WorkBar title={user.role === "admin" ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(user.role === "admin")} onLogout={onLogout} />
-      <div className="page-head">
+      <div className="page-head products-head">
         <h1>Productos y paquetes {products ? <span className="muted count">{products.filter((p) => p.active).length}</span> : null}</h1>
         <button className="primary" onClick={() => setAdding((v) => !v)}>{adding ? "Cerrar" : "Agregar producto"}</button>
       </div>
