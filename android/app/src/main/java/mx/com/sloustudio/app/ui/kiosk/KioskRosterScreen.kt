@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,10 +20,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.X
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -141,12 +150,12 @@ private fun AttendanceRow(booking: KioskRoster.Booking, enabled: Boolean, saving
     val canMark = enabled && !saving
     Column(Modifier.fillMaxWidth().background(Slou.surface, Slou.tileShape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(name, style = MaterialTheme.typography.titleMedium, color = Slou.ink)
-        Tag(when {
-            saving -> "Guardando…"
-            present -> "Presente"
-            absent -> "No asistió"
-            else -> "Por llegar"
-        }, color = if (present) Slou.ok else Slou.ink)
+        when {
+            saving -> Tag("Guardando…", color = Slou.ink)
+            present -> AttendanceStatus("Presente", Lucide.Check, Slou.ok)
+            absent -> AttendanceStatus("No asistió", Lucide.X, Slou.danger)
+            else -> Tag("Por llegar", color = Slou.ink)
+        }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val presentLabel = if (present) "Presente" else "Llegó"
             val presentButton: @Composable (Modifier) -> Unit = { modifier ->
@@ -165,5 +174,18 @@ private fun AttendanceRow(booking: KioskRoster.Booking, enabled: Boolean, saving
                 absentButton(Modifier)
             }
         }
+    }
+}
+
+@Composable
+private fun AttendanceStatus(label: String, icon: ImageVector, color: Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(28.dp).background(color.copy(alpha = 0.12f), CircleShape).padding(4.dp),
+        )
+        Tag(label, color = color)
     }
 }
