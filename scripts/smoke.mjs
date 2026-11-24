@@ -1211,9 +1211,9 @@ check("the month lists them: paid with its folio, the cancelled one marked", inv
 const iv_next = (() => { const [y, m] = inv_month.split("-").map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; })();
 const iv_m0 = (await admin("GET", `/admin/invoices?month=${inv_month}`)).body;
 const iv_kol = iv_m0.customers?.find((k) => k.id === "txc-koltin");
-check("Koltin is a customer that withholds ISR but not VAT, with its SAT data", iv_kol?.kind === "moral" && iv_kol.retainsVat === 0 && iv_kol.rfc === "AGE180417PU1" && iv_kol.regime === "601" && iv_m0.issuer?.regime === "626", iv_m0.customers);
+check("Koltin withholds ISR and VAT, with its SAT data", iv_kol?.kind === "moral" && iv_kol.retainsVat === 1 && iv_kol.rfc === "AGE180417PU1" && iv_kol.regime === "601" && iv_m0.issuer?.regime === "626", iv_m0.customers);
 const iv5 = await admin("POST", "/admin/invoices", { customerId: "txc-koltin", issuedOn: fu_fd(0), period: inv_month, concept: "SLOU-Prueba", subtotalCents: 2_550_000 });
-check("an invoice from a customer takes its withholdings: Koltin October is 29,261.25", iv5.body?.total === 2_926_125 && iv5.body.isrRet === 31_875 && iv5.body.vatRet === 0, iv5.body);
+check("new invoices use the customer's configured withholdings", iv5.body?.total === 2_654_124 && iv5.body.isrRet === 31_875 && iv5.body.vatRet === 272_001, iv5.body);
 await admin("PATCH", `/admin/invoices/${iv5.body.id}`, { uuid: "kol-uuid-1" });
 check("a stamped invoice cannot change its amount", (await admin("PATCH", `/admin/invoices/${iv5.body.id}`, { subtotalCents: 100 })).body?.error === "already_stamped");
 const iv_before = (await admin("GET", `/admin/invoices?month=${iv_next}`)).body.taxes;
@@ -1222,7 +1222,7 @@ const iv_m1 = (await admin("GET", `/admin/invoices?month=${iv_next}`)).body;
 check("collected next month, it counts in next month's taxes (cash basis)", iv_m1.taxes.subtotal - iv_before.subtotal === 2_550_000 && iv_m1.taxes.isrRet - iv_before.isrRet === 31_875 && iv_m1.taxes.deadline === `${(() => { const [y, m] = iv_next.split("-").map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; })()}-17`, iv_m1.taxes);
 check("and shows in that month's list", iv_m1.invoices.some((i) => i.id === iv5.body.id && i.incomeEntryId), iv_m1.invoices.map((i) => i.id));
 const iv_inc = (await admin("GET", `/admin/finance/income?month=${inv_month}`)).body.entries;
-check("collecting it put the deposit in Ingresos, in the invoice's month", iv_inc.some((e) => e.sourceId === "src-koltin" && e.amountCents === 2_926_125 && e.receivedOn === `${iv_next}-03`), iv_inc);
+check("collecting it put the deposit in Ingresos, in the invoice's month", iv_inc.some((e) => e.sourceId === "src-koltin" && e.amountCents === 2_654_124 && e.receivedOn === `${iv_next}-03`), iv_inc);
 const fin_in = (await admin("GET", `/admin/finance/income?month=${inv_month}`)).body;
 const fin_st = Object.fromEntries((fin_in?.invoices ?? []).map((i) => [i.id, i.status]));
 check("Ingresos: a collected invoice with no income adds to the month; a linked one counts once; a void one is gone", fin_st[iv.body.id] === "counted" && fin_st[iv5.body.id] === "linked" && !(iv2.body.id in fin_st)
@@ -1365,6 +1365,31 @@ check("a collected PPD invoice keeps the folio of its CFDI de pago", (await admi
   && (await admin("GET", `/admin/invoices?month=${inv_month}`)).body.invoices.find((i) => i.id === iv_ppd.body.id)?.paymentUuid === "PAGO-UUID-1");
 check("a stamped invoice cannot change its payment method", (await admin("PATCH", `/admin/invoices/${iv_ppd.body.id}`, { paymentMethod: "PUE" })).body?.error === "already_stamped");
 if (iv_ppd.body?.id) await admin("POST", `/admin/invoices/${iv_ppd.body.id}/void`);
+const kolPeriod = "2034-09";
+const kolDate = "2034-10-07";
+const kolMonth = kolDate.slice(0, 7);
+const kol = await admin("POST", "/admin/invoices", { customerId: "txc-koltin", issuedOn: "2034-11-23", period: kolPeriod, subtotalCents: 1_500_000 });
+const kolPath = `/admin/invoices/${kol.body.id}`;
+check("Koltin rounds the SAT withholding of 1600.005 to 1600.01", kol.body.vat === 240_000 && kol.body.isrRet === 18_750 && kol.body.vatRet === 160_001 && kol.body.total === 1_561_249, kol.body);
+check("a short deposit cannot be registered as full payment", (await admin("PATCH", kolPath, { paidOn: kolDate, receivedCents: 1_561_248, createIncome: true })).body?.error === "invoice_payment_short");
+const kolReceipt = { paidOn: kolDate, receivedCents: 1_740_000, createIncome: true };
+const kolRetries = await Promise.all([admin("PATCH", kolPath, kolReceipt), admin("PATCH", kolPath, kolReceipt)]);
+check("concurrent receipt retries only register one deposit", kolRetries.filter((r) => r.body?.ok).length === 1, kolRetries);
+const kolCollected = (await admin("GET", `/admin/invoices?month=${kolMonth}`)).body;
+const kolRow = kolCollected.invoices.find((i) => i.id === kol.body.id);
+const kolIncome = (await admin("GET", `/admin/finance/income?month=${kolPeriod}`)).body;
+const kolPlatform = kolIncome.totals.platforms.find((r) => r.sourceId === "src-koltin");
+check("bank income keeps the gross deposit and counts it once without inflating invoice gross", kolRow?.receivedCents === 1_740_000 && kolIncome.entries.filter((e) => e.sourceId === "src-koltin").length === 1
+  && kolIncome.entries.some((e) => e.id === kolRow.incomeEntryId && e.amountCents === 1_740_000) && kolPlatform?.collectedCents === 1_740_000 && kolPlatform?.collectedGrossCents === 1_740_000, { kolRow, kolPlatform });
+check("an excess leaves the invoice's withholdings pending in the receipt month", kolCollected.taxes.subtotal === 1_500_000 && kolCollected.taxes.vat === 240_000
+  && kolCollected.taxes.isrRet === 0 && kolCollected.taxes.vatRet === 0 && kolCollected.taxes.pendingWithholdings === 1, kolCollected.taxes);
+await admin("PATCH", kolPath, { confirmWithholdings: true });
+const kolConfirmed = (await admin("GET", `/admin/invoices?month=${kolMonth}`)).body.taxes;
+check("confirmed withholdings apply to the receipt month", kolConfirmed.isrRet === 18_750 && kolConfirmed.vatRet === 160_001 && kolConfirmed.pendingWithholdings === 0, kolConfirmed);
+const kolCorrection = await admin("POST", "/admin/finance/correct", { table: "income", id: kolRow.incomeEntryId, date: kolDate, amountCents: 1_740_001 });
+const kolRevised = (await admin("GET", `/admin/invoices?month=${kolMonth}`)).body;
+check("correcting the bank deposit preserves its link and clears the withholding confirmation", kolCorrection.status === 200 && kolRevised.taxes.pendingWithholdings === 1
+  && kolRevised.invoices.some((i) => i.id === kol.body.id && i.incomeEntryId === kolCorrection.body.id && i.receivedCents === 1_740_001), kolCorrection);
 check("reception cannot edit fiscal customers", (await staff("POST", "/admin/invoices/customers", { name: "X", kind: "general" })).status === 403);
 // TotalPass emails "Total visitas con comisión" ($9,307.30 with VAT) and splits it its own way:
 // subtotal 8,023.53, VAT 1,283.77 (one cent over 16 %), ISR 100.29, deposit 9,207.01.

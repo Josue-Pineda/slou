@@ -64,6 +64,8 @@ await call("PATCH", `/staff/catalog/${pack.id}`, { sellOnline: true, siteSection
 
 // Ingresos → Facturación: a big invoice collected with no income (adds to the month), a
 // long customer and concept still open, and a Front Desk day (the sale above).
+const bankInv = await call("POST", "/admin/invoices", { issuedOn: today, period: month, customerId: "txc-koltin", subtotalCents: 1500000, concept: "Clases con un excedente en el depósito", uuid: crypto.randomUUID() });
+await call("PATCH", `/admin/invoices/${bankInv.id}`, { paidOn: today, receivedCents: 1740000 });
 const bigInv = await call("POST", "/admin/invoices", { issuedOn: today, period: month, customer: `Aplicaciones Gerontológicas y Bienestar Integral ${run}`, rfc: "AGE180417PU1", kind: "moral", subtotalCents: 99999999, sourceId: "src-koltin", concept: `Clases de pilates reformer para residentes del mes completo ${run}` });
 await call("PATCH", `/admin/invoices/${bigInv.id}`, { paidOn: today });
 await call("POST", "/admin/invoices", { issuedOn: today, period: month, customer: `Plataforma de bienestar corporativo con nombre larguísimo ${run}`, rfc: "FIT150101AB1", kind: "moral", retainsVat: true, subtotalCents: 87654321 });

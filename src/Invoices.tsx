@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, mxn, pesos } from "./api";
 import { dayLabel, defaultDay, monthName, useAction, useLoad, useVoid } from "./Finance";
-import { invoiceMath, pct, ratesFor, splitWithVat, subtotalFrom, type InvoiceKind } from "../worker/tax";
+import { invoiceMath, invoicePayment, pct, ratesFor, splitWithVat, subtotalFrom, type InvoiceKind } from "../worker/tax";
 import { Loading, Modal, useToast } from "./ui";
 
 // Finanzas → Facturas: a calculator per platform (each one works the invoice out
@@ -11,11 +11,11 @@ import { Loading, Modal, useToast } from "./ui";
 // invoice gives the fields to copy there and takes back its folio fiscal.
 
 type PaymentMethod = "PUE" | "PPD";
-interface Invoice { id: string; issuedOn: string; period: string; customerId: string | null; incomeEntryId: string | null; customer: string; rfc: string | null; kind: InvoiceKind; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number; paymentMethod: PaymentMethod; paymentUuid: string | null; sourceId: string | null; source: string | null; concept: string | null; subtotalCents: number; uuid: string | null; paidOn: string | null; voidedAt: string | null }
+interface Invoice { id: string; issuedOn: string; period: string; customerId: string | null; incomeEntryId: string | null; customer: string; rfc: string | null; kind: InvoiceKind; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number; paymentMethod: PaymentMethod; paymentUuid: string | null; sourceId: string | null; source: string | null; concept: string | null; subtotalCents: number; uuid: string | null; paidOn: string | null; receivedCents: number | null; withholdingsConfirmed: number; voidedAt: string | null }
 interface Platform { key: string; name: string; sourceId: string | null; visits: number; noShows: number; clients: number; incomeCents: number; reportedVisits: number | null; visitRateCents: number | null; expectedCents: number | null; perVisitCents: number | null; people: { id: string; name: string; visits: number }[]; checkins?: number | null; unconfirmed?: number; unmatched?: { date: string; name: string | null }[] }
 
 const KIND: Record<InvoiceKind, string> = { moral: "Empresa (retiene)", general: "Persona o público" };
-const FROM = { subtotal: "Subtotal (sin IVA)", deposit: "Lo que depositaron", with_vat: "Precio con IVA incluido" } as const;
+const FROM = { subtotal: "Subtotal (sin IVA)", deposit: "Total del CFDI (después de retenciones)", with_vat: "Precio con IVA incluido" } as const;
 type From = keyof typeof FROM;
 const withholdings = (c: { kind: InvoiceKind; retainsVat: number | boolean }) =>
   c.kind === "moral" ? `retiene ISR 1.25 %${c.retainsVat ? " y 2/3 del IVA" : ", no IVA"}` : "no retiene nada";
@@ -91,7 +91,8 @@ function PlatformCalc({ customer: c, input, onChange, rateCents, autoFocus }: { 
           <Row label="IVA trasladado" note={"16 %"} cents={m.vat} sign="+" />
           {m.isrRet ? <Row label="ISR retenido" note={"1.25 %"} cents={m.isrRet} sign="−" /> : null}
           {m.vatRet ? <Row label="IVA retenido" note={pct(r.rates.vatRet)} cents={m.vatRet} sign="−" /> : null}
-          <Row label={m.isrRet ? "Total: lo que te depositan" : "Total"} cents={m.total} strong />
+          <Row label={c.calculator === "totalpass" ? "Total según TotalPass" : "Total del CFDI"} cents={m.total} strong />
+          {c.calculator === "classes" && m.vatRet !== Math.round(m.vat * 2 / 3) && m.vatRet > 0 ? <p className="muted small">La tasa 0.106667 del SAT y el redondeo a centavos dan una retención de {mxn(m.vatRet)}.</p> : null}
           {cfdi.total !== m.total ? <p className="muted small">En el CFDI el portal del SAT calcula el IVA: {pesos2(cfdi.vat)} y total {pesos2(cfdi.total)}, {pesos2(Math.abs(m.total - cfdi.total))} {m.total > cfdi.total ? "menos" : "más"} que TotalPass. Así se guarda la factura.</p> : null}
         </div>
       ) : null}
@@ -115,7 +116,7 @@ function PlatformCard({ customer: c, month, ctx, onCreate }: { customer: Custome
 }
 
 function VatToggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
-  return <label className="toggle"><input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} /> También retiene IVA (10.6667&nbsp;%) <span className="muted small">· Fitpass sí; TotalPass y Koltin no</span></label>;
+  return <label className="toggle"><input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} /> También retiene IVA (10.6667&nbsp;%)</label>;
 }
 
 function Row({ label, cents, sign, strong, note }: { label: string; cents: number; sign?: "+" | "−"; strong?: boolean; note?: string }) {
@@ -132,7 +133,7 @@ function Row({ label, cents, sign, strong, note }: { label: string; cents: numbe
 interface Customer { id: string; name: string; rfc: string | null; kind: InvoiceKind; retainsVat: number; regime: string | null; zip: string | null; cfdiUse: string | null; productKey: string | null; unitKey: string | null; concept: string | null; sourceId: string | null; sourceName: string | null; calculator: Calculator | null; paymentMethod: PaymentMethod; active: number }
 interface Issuer { name: string; rfc: string; regime: string; zip: string }
 interface OpenIncome { id: string; sourceId: string; period: string; receivedOn: string | null; amountCents: number }
-interface Taxes { subtotal: number; vat: number; isrRet: number; vatRet: number; count: number; rate: number; isr: number; isrDue: number; isrInFavor: number; vatDue: number; vatInFavor: number; vatCredit: number; vatCreditCount: number; deadline: string }
+interface Taxes { subtotal: number; vat: number; isrRet: number; vatRet: number; count: number; pendingWithholdings: number; rate: number; isr: number; isrDue: number; isrInFavor: number; vatDue: number; vatInFavor: number; vatCredit: number; vatCreditCount: number; deadline: string }
 interface MonthData { month: string; invoices: Invoice[]; customers: Customer[]; issuer: Issuer | null; taxes: Taxes; year: { collectedCents: number; limitCents: number }; counter: { salesCents: number; sales: number; globalCents: number }; openIncome: OpenIncome[]; classes: { sourceId: string; rateCents: number; classes: number }[] }
 
 const GLOBAL = "txc-publico";
@@ -196,6 +197,7 @@ export function Invoices({ month }: { month: string }) {
         </div>
         {t.isrInFavor ? <p className="muted small">Te retuvieron {mxn(t.isrInFavor)} más del ISR que te toca: queda a tu favor.</p> : null}
         {t.vatInFavor ? <p className="muted small">El IVA de tus gastos y el retenido suman {mxn(t.vatInFavor)} más que el IVA cobrado: queda a tu favor para los meses siguientes.</p> : null}
+        {t.pendingWithholdings > 0 ? <p className="notice">{t.pendingWithholdings === 1 ? "Una factura cobrada tiene" : `${t.pendingWithholdings} facturas cobradas tienen`} un depósito mayor al total del CFDI. Confirma las retenciones en el detalle para aplicarlas a este cálculo mensual.</p> : null}
         {!t.vatCredit ? <p className="muted small">Ningún gasto del mes tiene su IVA registrado, así que no se está restando. Regístralo en Gastos → + factura (renta, luz, teléfono, suscripciones).</p> : null}
         <details className="more">
           <summary>Cómo se calcula</summary>
@@ -243,7 +245,7 @@ export function Invoices({ month }: { month: string }) {
                   return (
                     <tr key={i.id} className={i.voidedAt ? "voided clickable" : "clickable"} onClick={() => setModal({ kind: "open", id: i.id })}>
                       <td>{cap(monthName(i.period, { month: "short" }).replace(".", ""))}<span className="muted block">{dayLabel(i.issuedOn)}</span></td>
-                      <td><button className="link" onClick={(e) => { e.stopPropagation(); setModal({ kind: "open", id: i.id }); }}>{i.customer}</button><span className="muted block">{i.concept ?? i.rfc ?? KIND[i.kind]}</span></td>
+                      <td><button className="link" data-invoice-state={i.voidedAt ? "voided" : i.paidOn ? "paid" : "open"} data-payment-method={i.paymentMethod} onClick={(e) => { e.stopPropagation(); setModal({ kind: "open", id: i.id }); }}>{i.customer}</button><span className="muted block">{i.concept ?? i.rfc ?? KIND[i.kind]}</span></td>
                       <td className="num">{mxn(m.subtotal)}</td><td className="num">{mxn(m.vat)}</td>
                       <td className="num">{m.isrRet + m.vatRet ? `− ${mxn(m.isrRet + m.vatRet)}` : "—"}</td>
                       <td className="num"><strong>{mxn(m.total)}</strong></td>
@@ -306,7 +308,7 @@ function NewInvoice({ month, customers, ctx, preset, onClose, onSaved, onNewCust
     e.preventDefault();
     let id = "";
     act(async () => {
-      const r = await api<{ id: string }>("/admin/invoices", { method: "POST", body: { customerId: f.customerId, issuedOn: f.issuedOn, period: month, concept: f.concept, subtotalCents: sub, paidOn: f.paid ? f.issuedOn : null } });
+      const r = await api<{ id: string }>("/admin/invoices", { method: "POST", body: { customerId: f.customerId, issuedOn: f.issuedOn, period: month, concept: f.concept, subtotalCents: sub, paidOn: f.paid && c?.paymentMethod !== "PPD" ? f.issuedOn : null } });
       id = r.id;
     }, "Factura guardada: ahora tímbrala en el SAT", () => onSaved(id));
   };
@@ -334,14 +336,14 @@ function NewInvoice({ month, customers, ctx, preset, onClose, onSaved, onNewCust
             <Row label="IVA" note={"16\u00a0%"} cents={m.vat} sign="+" />
             {m.isrRet ? <Row label="ISR retenido" note={"1.25\u00a0%"} cents={m.isrRet} sign="−" /> : null}
             {m.vatRet ? <Row label="IVA retenido" note="2/3 del IVA" cents={m.vatRet} sign="−" /> : null}
-            <Row label={m.isrRet ? "Total: lo que te depositan" : "Total"} cents={m.total} strong />
+            <Row label="Total del CFDI" cents={m.total} strong />
           </div>
         ) : null}
         <div className="form-row">
           <label><span className="tag">Fecha de la factura</span><input type="date" required value={f.issuedOn} onChange={(e) => setF({ ...f, issuedOn: e.target.value })} /></label>
           <label><span className="tag">Descripción</span><input value={f.concept} onChange={(e) => setF({ ...f, concept: e.target.value })} /></label>
         </div>
-        <label className="check"><input type="checkbox" checked={f.paid} onChange={(e) => setF({ ...f, paid: e.target.checked })} /><span>Ya está cobrada{f.customerId === GLOBAL ? " (las ventas de mostrador ya se cobraron)" : ""}</span></label>
+        {c?.paymentMethod === "PPD" ? <p className="muted small">Después de guardar, registra el día y el importe del abono en el detalle de la factura.</p> : <label className="check"><input type="checkbox" checked={f.paid} onChange={(e) => setF({ ...f, paid: e.target.checked })} /><span>Ya está cobrada{f.customerId === GLOBAL ? " (las ventas de mostrador ya se cobraron)" : ""}</span></label>}
         <button type="submit" className="primary" disabled={!sub || !c}>Guardar factura</button>
       </form>
     </Modal>
@@ -367,7 +369,8 @@ function InvoiceDetail({ inv, data, onClose, onSaved, onVoid, onEditCustomer }: 
   const iss = data.issuer;
   const m = mathOf(inv);
   const isGlobal = inv.customerId === GLOBAL;
-  const candidates = data.openIncome.filter((e) => e.sourceId === inv.sourceId).sort((a, b) => Math.abs(a.amountCents - m.total) - Math.abs(b.amountCents - m.total));
+  const candidates = data.openIncome.filter((e) => e.sourceId === inv.sourceId && e.period === inv.period && e.amountCents >= m.total)
+    .sort((a, b) => a.amountCents - b.amountCents);
   const [uuid, setUuid] = useState(inv.uuid ?? "");
   // A TotalPass invoice is corrected from its "Total visitas con comisión", like it was made.
   const tp = c?.calculator === "totalpass";
@@ -380,7 +383,12 @@ function InvoiceDetail({ inv, data, onClose, onSaved, onVoid, onEditCustomer }: 
     const amount = { subtotalCents: tp && Number.isFinite(cents) && cents > 0 ? splitWithVat(cents, inv.vatPpm).subtotal : cents };
     patch({ ...amount, issuedOn: edit.issuedOn, concept: edit.concept }, "Factura corregida");
   };
-  const [pay, setPay] = useState({ date: today(), income: candidates[0]?.id ?? (inv.sourceId ? "new" : "none") });
+  const [pay, setPay] = useState({ date: candidates[0]?.receivedOn ?? today(), income: candidates[0]?.id ?? (inv.sourceId ? "new" : "none"), amount: ppd ? "" : money2(m.total) });
+  const deposit = candidates.find((e) => e.id === pay.income);
+  const received = deposit?.amountCents ?? (pay.amount.trim() ? pesos(pay.amount) : 0);
+  const recorded = inv.receivedCents ?? null;
+  const payment = recorded === null ? null : invoicePayment(m.total, recorded);
+  const pendingExcess = !!payment?.excess && m.isrRet + m.vatRet > 0;
   const patch = (body: object, ok: string) => act(() => api(`/admin/invoices/${inv.id}`, { method: "PATCH", body }), ok, onSaved);
   const s = status(inv);
   return (
@@ -405,9 +413,9 @@ function InvoiceDetail({ inv, data, onClose, onSaved, onVoid, onEditCustomer }: 
               <h3 className="tag">Impuestos del concepto</h3>
               <Copy label="IVA traslado · tasa 0.160000" value={money2(m.vat)} />
               {m.isrRet ? <Copy label="ISR retención · tasa 0.012500" value={money2(m.isrRet)} /> : null}
-              {m.vatRet ? <Copy label="IVA retención · tasa 0.106667" value={money2(m.vatRet)} /> : null}
+              {m.vatRet ? <Copy label="IVA retención · tasa 0.106667" value={(m.subtotal * inv.vatRetPpm / 100_000_000).toFixed(6)} /> : null}
               <h3 className="tag">Pago</h3>
-              <Copy label="Forma de pago" value={isGlobal ? "01 Efectivo (o la que más se usó)" : METHOD[inv.paymentMethod].form} /><Copy label="Método de pago" value={METHOD[inv.paymentMethod].method} />
+              <Copy label="Forma de pago" value={isGlobal ? "01 Efectivo (o la que más se usó)" : METHOD[inv.paymentMethod].form} /><Copy label="Método de pago" value={inv.paymentMethod} />
               {ppd ? <p className="muted small">PPD: se cobra después de timbrar. Cuando paguen, emite el CFDI de pago (complemento) que cite este folio fiscal (CFF 29-A fr. VII).</p> : null}
               <Row label="Total del CFDI" cents={m.total} strong />
             </div>
@@ -424,9 +432,37 @@ function InvoiceDetail({ inv, data, onClose, onSaved, onVoid, onEditCustomer }: 
 
             {inv.paidOn ? (<>
               <p className="muted">Cobrada el {dayLabel(inv.paidOn)}{inv.incomeEntryId ? " · ligada a Ingresos" : ""}. <button className="link" onClick={() => patch({ paidOn: null }, "Cobro deshecho")}>Deshacer cobro</button></p>
+              {payment ? <div className="tax-lines">
+                <Row label="Depósito recibido" cents={recorded!} />
+                <Row label="Aplicado al CFDI" cents={payment.applied} />
+                {payment.balance ? <Row label="Saldo por cobrar" cents={payment.balance} /> : null}
+                {payment.excess ? <Row label="Excedente del depósito" cents={payment.excess} strong /> : null}
+              </div> : null}
+              {pendingExcess ? <>
+                <p className="notice">Concilia el excedente con el cliente. Confirma las retenciones cuando tengas el soporte para aplicarlas al cálculo fiscal del mes del cobro.</p>
+                <label className="check"><input type="checkbox" checked={!!inv.withholdingsConfirmed} onChange={(e) => patch({ confirmWithholdings: e.target.checked }, "Cálculo fiscal actualizado")} /><span>Retenciones confirmadas para {monthName(inv.paidOn.slice(0, 7), { month: "long" })}</span></label>
+              </> : null}
+              {ppd && recorded === null ? <div className="form-row">
+                <label><span className="tag">Importe real del depósito</span><input inputMode="decimal" placeholder={money2(m.total)} value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></label>
+                <button type="button" disabled={!Number.isSafeInteger(pesos(pay.amount)) || pesos(pay.amount) < m.total} onClick={() => patch({ paidOn: inv.paidOn, receivedCents: pesos(pay.amount) }, "Depósito guardado")}>Guardar importe</button>
+              </div> : null}
               {ppd ? (<>
-                <span className="tag">4. CFDI de pago (complemento)</span>
-                {!inv.paymentUuid ? <p className="notice">Es PPD: falta el CFDI de pago. En el portal del SAT emite un CFDI de tipo Pago que cite el folio fiscal de esta factura, con la fecha ({dayLabel(inv.paidOn)}), la forma (03 Transferencia) y el monto del depósito, {mxn(m.total)} (CFF 29-A fr. VII). El plazo es el día 5 del mes siguiente al cobro.</p> : null}
+                <details className="more" open={!inv.paymentUuid}>
+                  <summary>CFDI de pago (complemento)</summary>
+                  <p className="muted small">Tipo Pago, uso CP01. El plazo ordinario es el día 5 del mes siguiente al cobro.</p>
+                  {payment && !payment.balance ? <div className="tax-lines sat-sheet">
+                    <Copy label="Folio fiscal del documento relacionado" value={inv.uuid} />
+                    <Copy label="Fecha de pago" value={inv.paidOn} />
+                    <Copy label="Forma de pago (si fue transferencia)" value="03" />
+                    <Copy label="Moneda del pago" value="MXN" />
+                    <Copy label="Monto del pago" value={money2(recorded!)} />
+                    <Copy label="Número de parcialidad" value="1" />
+                    <Copy label="Importe del saldo anterior" value={money2(m.total)} />
+                    <Copy label="Importe pagado" value={money2(payment.applied)} />
+                    <Copy label="Importe del saldo insoluto" value={money2(payment.balance)} />
+                    <Copy label="Total de la cabecera del CFDI" value="0.00" />
+                  </div> : payment ? <p className="notice">Revisa el saldo antes de emitir el complemento.</p> : <p className="notice">Captura el importe del depósito para preparar el complemento.</p>}
+                </details>
                 <div className="form-row">
                   <input value={payUuid} placeholder="Folio fiscal del CFDI de pago" onChange={(e) => setPayUuid(e.target.value)} />
                   <button type="button" disabled={payUuid.trim().toUpperCase() === (inv.paymentUuid ?? "")} onClick={() => patch({ paymentUuid: payUuid || null }, payUuid ? "Complemento de pago guardado" : "Folio quitado")}>Guardar folio</button>
@@ -436,36 +472,45 @@ function InvoiceDetail({ inv, data, onClose, onSaved, onVoid, onEditCustomer }: 
               <>
                 <span className="tag">3. Cuando te paguen</span>
                 <div className="form-row">
-                  <label><span className="tag">Día del depósito</span><input type="date" value={pay.date} onChange={(e) => setPay({ ...pay, date: e.target.value })} /></label>
+                  <label><span className="tag">Día del depósito</span><input type="date" value={pay.date} readOnly={!!deposit?.receivedOn} onChange={(e) => setPay({ ...pay, date: e.target.value })} /></label>
                   {inv.sourceId ? (
                     <label><span className="tag">En Ingresos</span>
-                      <select value={pay.income} onChange={(e) => setPay({ ...pay, income: e.target.value })}>
+                      <select value={pay.income} onChange={(e) => setPay({ ...pay, income: e.target.value, date: candidates.find((entry) => entry.id === e.target.value)?.receivedOn ?? pay.date })}>
                         {candidates.map((e) => <option key={e.id} value={e.id}>Ya está: {mxn(e.amountCents)} de {cap(monthName(e.period, { month: "long" }))}{e.receivedOn ? `, ${dayLabel(e.receivedOn)}` : ""}</option>)}
-                        <option value="new">Agregar {mxn(m.total)} a Ingresos</option>
+                        <option value="new">Agregar el depósito a Ingresos</option>
                         <option value="none">No tocar Ingresos</option>
                       </select>
                     </label>
                   ) : null}
                 </div>
+                <label><span className="tag">Importe real del depósito</span><input inputMode="decimal" readOnly={!!deposit} placeholder={money2(m.total)} value={deposit ? money2(deposit.amountCents) : pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></label>
+                <div className="tax-lines">
+                  <Row label="Total del CFDI" cents={m.total} />
+                  {received > m.total ? <Row label="Excedente del depósito" cents={invoicePayment(m.total, received).excess} strong /> : null}
+                </div>
+                {received > 0 && received < m.total ? <p className="notice">El depósito debe cubrir el total para registrar la factura como cobrada.</p> : null}
                 {ppd ? <p className="muted small">Es PPD: al registrar el cobro falta emitir su CFDI de pago (complemento).</p> : null}
-                <button type="button" className="primary" onClick={() => patch({ paidOn: pay.date, ...(pay.income === "new" ? { createIncome: true } : pay.income !== "none" ? { incomeEntryId: pay.income } : {}) }, "Cobro registrado")}>Registrar cobro</button>
+                <button type="button" className="primary" disabled={!pay.date || !Number.isSafeInteger(received) || received < m.total}
+                  onClick={() => patch({ paidOn: pay.date, ...(deposit ? { incomeEntryId: deposit.id } : { receivedCents: received, createIncome: pay.income === "new" }) }, "Cobro registrado")}>Registrar cobro</button>
               </>
             )}
 
             {!inv.uuid ? (
               <details className="more">
                 <summary>Corregir antes de timbrar</summary>
-                <div className="form-row">
-                  {tp ? null : <label><span className="tag">Subtotal</span><input inputMode="decimal" value={edit.amount} onChange={(e) => setEdit({ ...edit, amount: e.target.value })} /></label>}
-                  <label><span className="tag">Fecha</span><input type="date" value={edit.issuedOn} onChange={(e) => setEdit({ ...edit, issuedOn: e.target.value })} /></label>
+                <div className="product-form">
+                  <div className="form-row">
+                    {tp ? null : <label><span className="tag">Subtotal</span><input inputMode="decimal" value={edit.amount} onChange={(e) => setEdit({ ...edit, amount: e.target.value })} /></label>}
+                    <label><span className="tag">Fecha</span><input type="date" value={edit.issuedOn} onChange={(e) => setEdit({ ...edit, issuedOn: e.target.value })} /></label>
+                  </div>
+                  {tp ? <PlatformCalc customer={c!} input={{ value: edit.amount, by: "total" }} onChange={(v) => setEdit({ ...edit, amount: v.value })} rateCents={null} /> : null}
+                  <label><span className="tag">Descripción</span><input value={edit.concept} onChange={(e) => setEdit({ ...edit, concept: e.target.value })} /></label>
+                  <label><span className="tag">Método de pago</span>
+                    <select value={inv.paymentMethod} onChange={(e) => patch({ paymentMethod: e.target.value }, `Ahora es ${e.target.value}`)}>{(Object.keys(METHOD) as PaymentMethod[]).map((k) => <option key={k} value={k}>{METHOD[k].method}</option>)}</select>
+                  </label>
+                  {inv.kind === "moral" && !tp ? <VatToggle value={inv.vatRetPpm > 0} onChange={(v) => patch({ retainsVat: v }, v ? "Ahora retiene IVA" : "Ya no retiene IVA")} /> : null}
+                  <button type="button" onClick={saveEdit}>Guardar cambios</button>
                 </div>
-                {tp ? <PlatformCalc customer={c!} input={{ value: edit.amount, by: "total" }} onChange={(v) => setEdit({ ...edit, amount: v.value })} rateCents={null} /> : null}
-                <label><span className="tag">Descripción</span><input value={edit.concept} onChange={(e) => setEdit({ ...edit, concept: e.target.value })} /></label>
-                <label><span className="tag">Método de pago</span>
-                  <select value={inv.paymentMethod} onChange={(e) => patch({ paymentMethod: e.target.value }, `Ahora es ${e.target.value}`)}>{(Object.keys(METHOD) as PaymentMethod[]).map((k) => <option key={k} value={k}>{METHOD[k].method}</option>)}</select>
-                </label>
-                {inv.kind === "moral" && !tp ? <VatToggle value={inv.vatRetPpm > 0} onChange={(v) => patch({ retainsVat: v }, v ? "Ahora retiene IVA" : "Ya no retiene IVA")} /> : null}
-                <button type="button" onClick={saveEdit}>Guardar cambios</button>
               </details>
             ) : null}
             <button type="button" className="link neg" onClick={onVoid}>Cancelar factura</button>
@@ -496,7 +541,7 @@ function CustomerForm({ customer, platforms, onClose, onSaved }: { customer?: Cu
         <div className="seg kind" role="radiogroup" aria-label="Tipo de cliente">
           {(Object.keys(KIND) as InvoiceKind[]).map((k) => <button key={k} type="button" role="radio" aria-checked={f.kind === k} className={f.kind === k ? "on" : ""} onClick={() => setF({ ...f, kind: k })}>{KIND[k]}</button>)}
         </div>
-        {f.kind === "moral" ? <label className="toggle"><input type="checkbox" checked={f.retainsVat} onChange={(e) => setF({ ...f, retainsVat: e.target.checked })} /> También retiene 2/3 del IVA <span className="muted small">· por ley solo en honorarios o renta; Fitpass lo hace, Koltin y TotalPass no</span></label> : null}
+        {f.kind === "moral" ? <VatToggle value={f.retainsVat} onChange={(retainsVat) => setF({ ...f, retainsVat })} /> : null}
         <div className="form-row">
           <label><span className="tag">Régimen fiscal</span><input placeholder="601" value={f.regime} onChange={set("regime")} /></label>
           <label><span className="tag">Código postal</span><input inputMode="numeric" placeholder="00000" value={f.zip} onChange={set("zip")} /></label>

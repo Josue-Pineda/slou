@@ -61,8 +61,9 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
       db.prepare(
         `SELECT i.id, i.issued_on AS issuedOn, i.period, i.customer, i.rfc, i.kind, i.customer_id AS customerId, i.source_id AS sourceId, s.name AS source, i.concept,
                 i.subtotal_cents AS subtotalCents, i.vat_cents AS vatCents, i.vat_ppm AS vatPpm, i.isr_ret_ppm AS isrRetPpm, i.vat_ret_ppm AS vatRetPpm,
-                i.payment_method AS paymentMethod, i.payment_uuid AS paymentUuid, i.uuid, i.paid_on AS paidOn, i.income_entry_id AS incomeEntryId, i.note, i.voided_at AS voidedAt
-         FROM invoices i LEFT JOIN income_sources s ON s.id = i.source_id
+                i.payment_method AS paymentMethod, i.payment_uuid AS paymentUuid, i.uuid, i.paid_on AS paidOn, i.income_entry_id AS incomeEntryId, i.note, i.voided_at AS voidedAt,
+                COALESCE(e.amount_cents, i.received_cents) AS receivedCents, i.withholdings_confirmed AS withholdingsConfirmed
+         FROM invoices i LEFT JOIN income_sources s ON s.id = i.source_id LEFT JOIN income_entries e ON e.id = i.income_entry_id AND e.voided_at IS NULL
          WHERE i.period = ?1 OR substr(i.paid_on, 1, 7) = ?1 OR (i.paid_on IS NULL AND i.voided_at IS NULL AND i.period < ?1)
          ORDER BY i.period, i.issued_on, i.created_at`,
       ).bind(month),
@@ -73,8 +74,10 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
       ),
       db.prepare("SELECT value FROM studio_settings WHERE key = 'tax_issuer'"),
       db.prepare(
-        `SELECT subtotal_cents AS subtotalCents, vat_cents AS vatCents, vat_ppm AS vatPpm, isr_ret_ppm AS isrRetPpm, vat_ret_ppm AS vatRetPpm
-         FROM invoices WHERE voided_at IS NULL AND substr(paid_on, 1, 7) = ?`,
+        `SELECT i.subtotal_cents AS subtotalCents, i.vat_cents AS vatCents, i.vat_ppm AS vatPpm, i.isr_ret_ppm AS isrRetPpm, i.vat_ret_ppm AS vatRetPpm,
+                COALESCE(e.amount_cents, i.received_cents) AS receivedCents, i.withholdings_confirmed AS withholdingsConfirmed
+         FROM invoices i LEFT JOIN income_entries e ON e.id = i.income_entry_id AND e.voided_at IS NULL
+         WHERE i.voided_at IS NULL AND substr(i.paid_on, 1, 7) = ?`,
       ).bind(month),
       // Creditable VAT: what the studio paid this month on its own invoiced expenses.
       db.prepare(
@@ -109,11 +112,12 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
          FROM income_sources s WHERE s.class_rate_cents IS NOT NULL`,
       ).bind(month, `${month}-31`),
     ]);
-    type R = { subtotalCents: number; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number };
+    type R = { subtotalCents: number; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number; receivedCents: number | null; withholdingsConfirmed: number };
     const sums = (collected.results as R[]).reduce((t, r) => {
       const m = invoiceMath(r.subtotalCents, { vat: r.vatPpm, isrRet: r.isrRetPpm, vatRet: r.vatRetPpm }, r.vatCents);
-      return { subtotal: t.subtotal + m.subtotal, vat: t.vat + m.vat, isrRet: t.isrRet + m.isrRet, vatRet: t.vatRet + m.vatRet, count: t.count + 1 };
-    }, { subtotal: 0, vat: 0, isrRet: 0, vatRet: 0, count: 0 });
+      const pending = !r.withholdingsConfirmed && (r.receivedCents ?? m.total) > m.total && m.isrRet + m.vatRet > 0;
+      return { subtotal: t.subtotal + m.subtotal, vat: t.vat + m.vat, isrRet: t.isrRet + (pending ? 0 : m.isrRet), vatRet: t.vatRet + (pending ? 0 : m.vatRet), count: t.count + 1, pendingWithholdings: t.pendingWithholdings + Number(pending) };
+    }, { subtotal: 0, vat: 0, isrRet: 0, vatRet: 0, count: 0, pendingWithholdings: 0 });
     const cr = credit.results[0] as { cents: number; n: number };
     // The bracket is picked by the month's collected income without VAT (LISR 113-E).
     const taxes = monthTaxes({ ...sums, vatCredit: cr.cents });
@@ -155,7 +159,7 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
     if (b.paidOn && !isDate(b.paidOn)) return bad(c, "invalid_date");
     if (b.sourceId && !(await c.env.DB.prepare("SELECT 1 FROM income_sources WHERE id = ?").bind(b.sourceId).first())) return bad(c, "source_not_found", 404);
     const id = crypto.randomUUID();
-    // Most companies withhold only ISR: VAT is withheld only when asked (Fitpass does).
+    // The fiscal customer's configured rates are copied on creation.
     const rates = ratesFor(b.kind, b.retainsVat === true);
     const vatCents = b.vatCents ?? null;
     if (vatCents !== null && !(Number.isInteger(vatCents) && vatWithinRounding(b.subtotalCents!, rates.vat, vatCents))) return bad(c, "invalid_vat");
@@ -173,14 +177,17 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
   // while still unstamped, its date, concept, amount and payment method.
   app.patch("/admin/invoices/:id", admin, async (c) => {
     const b = await c.req.json<{ paidOn?: string | null; uuid?: string | null; issuedOn?: string; concept?: string | null; subtotalCents?: number; vatCents?: number | null;
-      retainsVat?: boolean; paymentMethod?: string; paymentUuid?: string | null; incomeEntryId?: string | null; createIncome?: boolean }>();
+      retainsVat?: boolean; paymentMethod?: string; paymentUuid?: string | null; incomeEntryId?: string | null; createIncome?: boolean; receivedCents?: number; confirmWithholdings?: boolean }>();
     const db = c.env.DB;
     const inv = await db.prepare(
-      `SELECT id, period, kind, source_id AS sourceId, concept, subtotal_cents AS subtotalCents, vat_cents AS vatCents, vat_ppm AS vatPpm, isr_ret_ppm AS isrRetPpm, vat_ret_ppm AS vatRetPpm, payment_method AS paymentMethod, uuid
-       FROM invoices WHERE id = ? AND voided_at IS NULL`,
-    ).bind(c.req.param("id")).first<{ id: string; period: string; kind: InvoiceKind; sourceId: string | null; concept: string | null; subtotalCents: number; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number; paymentMethod: string; uuid: string | null }>();
+      `SELECT i.id, i.period, i.kind, i.source_id AS sourceId, i.concept, i.subtotal_cents AS subtotalCents, i.vat_cents AS vatCents,
+              i.vat_ppm AS vatPpm, i.isr_ret_ppm AS isrRetPpm, i.vat_ret_ppm AS vatRetPpm, i.payment_method AS paymentMethod, i.uuid,
+              i.paid_on AS paidOn, i.income_entry_id AS incomeEntryId, COALESCE(e.amount_cents, i.received_cents) AS receivedCents
+       FROM invoices i LEFT JOIN income_entries e ON e.id = i.income_entry_id AND e.voided_at IS NULL WHERE i.id = ? AND i.voided_at IS NULL`,
+    ).bind(c.req.param("id")).first<{ id: string; period: string; kind: InvoiceKind; sourceId: string | null; concept: string | null; subtotalCents: number; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number; paymentMethod: string; uuid: string | null; paidOn: string | null; incomeEntryId: string | null; receivedCents: number | null }>();
     if (!inv) return bad(c, "not_found", 404);
     if (b.paidOn && !isDate(b.paidOn)) return bad(c, "invalid_date");
+    if (b.receivedCents !== undefined && (!b.paidOn || b.incomeEntryId || !Number.isSafeInteger(b.receivedCents) || b.receivedCents <= 0)) return bad(c, "invalid_amount");
     if (b.issuedOn !== undefined && !isDate(b.issuedOn)) return bad(c, "invalid_date");
     if (b.subtotalCents !== undefined && !validAmount(b.subtotalCents)) return bad(c, "invalid_amount");
     // A new subtotal drops a fixed VAT unless it comes with its own.
@@ -190,6 +197,8 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
     if (b.paymentUuid && inv.paymentMethod !== "PPD" && b.paymentMethod !== "PPD") return bad(c, "not_ppd");
     const reshape = b.subtotalCents !== undefined || b.retainsVat !== undefined || b.vatCents !== undefined || b.paymentMethod !== undefined;
     if (reshape && inv.uuid && b.uuid === undefined) return bad(c, "already_stamped", 409);
+    const vatRet = b.retainsVat === undefined ? inv.vatRetPpm : ratesFor(inv.kind, b.retainsVat).vatRet;
+    const math = invoiceMath(b.subtotalCents ?? inv.subtotalCents, { vat: inv.vatPpm, isrRet: inv.isrRetPpm, vatRet }, vatCents);
     const sets: string[] = [];
     const vals: unknown[] = [];
     const set = (col: string, v: unknown) => { sets.push(`${col} = ?`); vals.push(v); };
@@ -198,33 +207,50 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
     if (b.concept !== undefined) set("concept", (b.concept ?? "").trim().slice(0, 200) || null);
     if (b.subtotalCents !== undefined) set("subtotal_cents", b.subtotalCents);
     if (vatCents !== inv.vatCents) set("vat_cents", vatCents);
-    if (b.retainsVat !== undefined) set("vat_ret_ppm", ratesFor(inv.kind, b.retainsVat).vatRet);
+    if (b.retainsVat !== undefined) set("vat_ret_ppm", vatRet);
     if (b.paymentMethod !== undefined) set("payment_method", b.paymentMethod);
     if (b.paymentUuid !== undefined) set("payment_uuid", cleanUuid(b.paymentUuid));
+    if (b.confirmWithholdings !== undefined) {
+      if (typeof b.confirmWithholdings !== "boolean" || b.paidOn !== undefined || !inv.paidOn || (inv.receivedCents ?? 0) <= math.total || math.isrRet + math.vatRet === 0) return bad(c, "withholdings_not_pending");
+      set("withholdings_confirmed", Number(b.confirmWithholdings));
+    }
     const stmts = [];
     if (b.paidOn !== undefined) {
+      let received = b.receivedCents ?? null;
+      if (b.paidOn && inv.incomeEntryId && (b.createIncome || b.incomeEntryId)) return bad(c, "invoice_income_linked", 409);
       set("paid_on", b.paidOn || null);
       if (!b.paidOn) set("income_entry_id", null);
       else if (b.incomeEntryId) {
-        const e = await db.prepare("SELECT 1 FROM income_entries WHERE id = ? AND voided_at IS NULL").bind(b.incomeEntryId).first();
+        const e = await db.prepare(`SELECT source_id AS sourceId, period, received_on AS receivedOn, amount_cents AS amountCents FROM income_entries e
+          WHERE id = ? AND voided_at IS NULL AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.income_entry_id = e.id AND i.voided_at IS NULL)`)
+          .bind(b.incomeEntryId).first<{ sourceId: string; period: string; receivedOn: string | null; amountCents: number }>();
         if (!e) return bad(c, "income_not_found", 404);
+        if (e.sourceId !== inv.sourceId || e.period !== inv.period || (e.receivedOn && e.receivedOn !== b.paidOn)) return bad(c, "invoice_income_mismatch");
+        if (e.amountCents < math.total) return bad(c, "invoice_payment_short");
+        received = e.amountCents;
         set("income_entry_id", b.incomeEntryId);
       } else if (b.createIncome) {
-        // Collected money goes into Ingresos too, as the deposit (total after withholdings).
         if (!inv.sourceId) return bad(c, "no_source");
-        const sub = b.subtotalCents ?? inv.subtotalCents;
-        const total = invoiceMath(sub, { vat: inv.vatPpm, isrRet: inv.isrRetPpm, vatRet: b.retainsVat === undefined ? inv.vatRetPpm : ratesFor(inv.kind, b.retainsVat).vatRet }, vatCents).total;
+        received ??= math.total;
         const eid = crypto.randomUUID();
         stmts.push(db.prepare(
-          `INSERT INTO income_entries (id, source_id, period, received_on, amount_cents, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(eid, inv.sourceId, inv.period, b.paidOn, total, `Factura${inv.concept ? ` ${inv.concept}` : ""}`.slice(0, 200), c.get("user").id, now()));
+          `INSERT INTO income_entries (id, source_id, period, received_on, amount_cents, note, created_by, created_at)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM invoices WHERE id = ? AND voided_at IS NULL AND income_entry_id IS NULL)`,
+        ).bind(eid, inv.sourceId, inv.period, b.paidOn, received, `Factura${inv.concept ? ` ${inv.concept}` : ""}`.slice(0, 200), c.get("user").id, now(), inv.id));
         set("income_entry_id", eid);
       }
+      if (received !== null && received < math.total) return bad(c, "invoice_payment_short");
+      if (!b.paidOn || received !== null) set("received_cents", received);
+      if (!b.paidOn || b.paidOn !== inv.paidOn || (received !== null && received !== inv.receivedCents)) set("withholdings_confirmed", 0);
     }
     if (!sets.length) return bad(c, "nothing_to_change");
-    stmts.push(db.prepare(`UPDATE invoices SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, inv.id));
-    await db.batch(stmts);
-    return c.json({ ok: true });
+    const linking = b.paidOn && (b.createIncome || b.incomeEntryId);
+    const linkExisting = linking && b.incomeEntryId;
+    const available = linkExisting ? " AND NOT EXISTS (SELECT 1 FROM invoices other WHERE other.income_entry_id = ? AND other.voided_at IS NULL)" : "";
+    stmts.push(db.prepare(`UPDATE invoices SET ${sets.join(", ")} WHERE id = ? AND voided_at IS NULL${linking ? " AND income_entry_id IS NULL" : ""}${available}`)
+      .bind(...vals, inv.id, ...(linkExisting ? [linkExisting] : [])));
+    const committed = await db.batch(stmts);
+    return committed.at(-1)?.meta.changes ? c.json({ ok: true }) : bad(c, "invoice_income_linked", 409);
   });
 
   app.post("/admin/invoices/:id/void", admin, async (c) => {

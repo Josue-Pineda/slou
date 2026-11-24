@@ -99,22 +99,23 @@ export type InvoiceStatus = "open" | "linked" | "same_day" | "counted";
 type InvoiceRow = {
   id: string; issuedOn: string; period: string; customer: string; sourceId: string | null; source: string | null; concept: string | null;
   subtotalCents: number; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number; uuid: string | null; paidOn: string | null;
-  linked: number; sameDay: number;
+  receivedCents: number | null; linked: number; sameDay: number;
 };
 const INVOICE_SQL = `
   SELECT i.id, i.issued_on AS issuedOn, i.period, i.customer, i.source_id AS sourceId, s.name AS source, i.concept,
          i.subtotal_cents AS subtotalCents, i.vat_cents AS vatCents, i.vat_ppm AS vatPpm, i.isr_ret_ppm AS isrRetPpm, i.vat_ret_ppm AS vatRetPpm,
          i.uuid, i.paid_on AS paidOn,
-         EXISTS (SELECT 1 FROM income_entries x WHERE x.id = i.income_entry_id AND x.voided_at IS NULL) AS linked,
+         COALESCE(e.amount_cents, i.received_cents) AS receivedCents, e.id IS NOT NULL AS linked,
          EXISTS (SELECT 1 FROM income_entries x WHERE x.voided_at IS NULL AND i.paid_on IS NOT NULL AND x.source_id = i.source_id AND x.received_on = i.paid_on) AS sameDay
-  FROM invoices i LEFT JOIN income_sources s ON s.id = i.source_id
+  FROM invoices i LEFT JOIN income_sources s ON s.id = i.source_id LEFT JOIN income_entries e ON e.id = i.income_entry_id AND e.voided_at IS NULL
   WHERE i.voided_at IS NULL`;
 function shapeInvoice(r: InvoiceRow) {
   const m = invoiceMath(r.subtotalCents, { vat: r.vatPpm, isrRet: r.isrRetPpm, vatRet: r.vatRetPpm }, r.vatCents);
   const status: InvoiceStatus = !r.paidOn ? "open" : r.linked ? "linked" : r.sameDay ? "same_day" : "counted";
   return {
     id: r.id, issuedOn: r.issuedOn, period: r.period, customer: r.customer, sourceId: r.sourceId, platform: r.source ?? r.customer, concept: r.concept,
-    uuid: r.uuid, paidOn: r.paidOn, subtotalCents: m.subtotal, vatCents: m.vat, withheldCents: m.isrRet + m.vatRet, totalCents: m.total, status,
+    uuid: r.uuid, paidOn: r.paidOn, subtotalCents: m.subtotal, vatCents: m.vat, withheldCents: m.isrRet + m.vatRet, totalCents: m.total,
+    receivedCents: r.receivedCents ?? m.total, status,
   };
 }
 export type MonthInvoice = ReturnType<typeof shapeInvoice>;
@@ -162,10 +163,10 @@ export async function platformIncome(db: D1Database, from: string, to: string) {
   const sumBy = <T,>(rows: T[], k: (r: T) => string, v: (r: T) => number) => rows.reduce((m, r) => m.set(k(r), (m.get(k(r)) ?? 0) + v(r)), new Map<string, number>());
   const shaped = (invoices.results as InvoiceRow[]).map(shapeInvoice);
   const paid = shaped.filter((r) => r.status !== "open");
-  const counted = sumBy(shaped.filter((r) => r.status === "counted"), (r) => key(r.sourceId, r.period), (r) => r.totalCents);
+  const counted = sumBy(shaped.filter((r) => r.status === "counted"), (r) => key(r.sourceId, r.period), (r) => r.receivedCents);
   const open = sumBy(shaped.filter((r) => r.status === "open"), (r) => key(r.sourceId, r.period), (r) => r.totalCents);
   const openGross = sumBy(shaped.filter((r) => r.status === "open"), (r) => key(r.sourceId, r.period), (r) => r.subtotalCents + r.vatCents);
-  const paidNet = sumBy(paid, (r) => key(r.sourceId, r.period), (r) => r.totalCents);
+  const paidReceipts = sumBy(paid, (r) => key(r.sourceId, r.period), (r) => r.receivedCents);
   const paidGross = sumBy(paid, (r) => key(r.sourceId, r.period), (r) => r.subtotalCents + r.vatCents);
   const recorded = sumBy(entries.results as { sourceId: string; month: string; cents: number }[], (r) => key(r.sourceId, r.month), (r) => r.cents);
   const classRows = new Map((classes.results as { sourceId: string; month: string; classes: number; cents: number }[]).map((r) => [key(r.sourceId, r.month), r]));
@@ -183,7 +184,7 @@ export async function platformIncome(db: D1Database, from: string, to: string) {
     const nVisits = visitRows.get(key(platformKey(src.name), month)) ?? 0;
     const collectedCents = (recorded.get(k) ?? 0) + (counted.get(k) ?? 0);
     // Invoices give the exact gross of what they cover; the rest is worked back from the deposit.
-    const collectedGrossCents = collectedCents ? (paidGross.get(k) ?? 0) + grossOf(Math.max(0, collectedCents - (paidNet.get(k) ?? 0))) : 0;
+    const collectedGrossCents = collectedCents ? (paidGross.get(k) ?? 0) + grossOf(Math.max(0, collectedCents - (paidReceipts.get(k) ?? 0))) : 0;
     const deposit = (subtotal: number) => invoiceMath(subtotal, r).total;
     let basis: PlatformBasis = "none";
     let estimateCents = 0, estimateGrossCents = 0;
@@ -1322,10 +1323,16 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const original = optText(b.note ?? (row.note as string | null) ?? "", 160);
     copy.note = `${original ? `${original} · ` : ""}Corrige ${String(row.id).slice(0, 8)}`;
     const cols = Object.keys(copy);
-    await c.env.DB.batch([
+    const corrections = [
       c.env.DB.prepare(`UPDATE ${spec.table} SET voided_at = ? WHERE id = ? AND voided_at IS NULL`).bind(now(), b.id),
       c.env.DB.prepare(`INSERT INTO ${spec.table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).bind(...cols.map((k) => copy[k] ?? null)),
-    ]);
+    ];
+    if (b.table === "income") corrections.push(c.env.DB.prepare(
+      `UPDATE invoices SET income_entry_id = ?, received_cents = ?,
+       withholdings_confirmed = CASE WHEN ? <> ? OR (? IS NOT NULL AND ? <> paid_on) THEN 0 ELSE withholdings_confirmed END,
+       paid_on = COALESCE(?, paid_on) WHERE income_entry_id = ? AND voided_at IS NULL`,
+    ).bind(id, b.amountCents, b.amountCents, row.amount_cents, b.date ?? null, b.date ?? null, b.date ?? null, b.id));
+    await c.env.DB.batch(corrections);
     return c.json({ id });
   });
 

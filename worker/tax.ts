@@ -3,9 +3,8 @@
 // give the same cents. Rates are parts per million: 160000 = 16 %.
 //
 // - Every invoice adds 16 % VAT.
-// - A company (persona moral) withholds 1.25 % ISR and, most of them, two thirds
-//   of the VAT (10.6667 % of the subtotal), and pays the rest: the CFDI total.
-//   Seen on the studio's CFDIs: Fitpass withholds both; TotalPass only the ISR.
+// - A company (persona moral) withholds 1.25 % ISR and may withhold two thirds
+//   of the VAT (10.6667 % of the subtotal). Koltin and Fitpass withhold both.
 // - The studio still owes, each month, RESICO ISR on everything it earned (a flat
 //   rate picked by the month's income) minus what was withheld, and the VAT it
 //   charged minus what was withheld and the VAT on its own invoiced expenses.
@@ -32,6 +31,12 @@ export function invoiceMath(subtotal: number, rates: { vat: number; isrRet: numb
   const isrRet = part(subtotal, rates.isrRet);
   const vatRet = part(subtotal, rates.vatRet);
   return { subtotal, vat, isrRet, vatRet, total: subtotal + vat - isrRet - vatRet };
+}
+
+// A single receipt can cover the invoice and still leave a bank excess.
+export function invoicePayment(total: number, received: number) {
+  const applied = Math.min(total, received);
+  return { applied, balance: total - applied, excess: received - applied };
 }
 
 // The subtotal behind an amount: what was deposited (a company already withheld),

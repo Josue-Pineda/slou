@@ -86,7 +86,7 @@ export function registerCashFlowRoutes(app: Hono<AppEnv>) {
     const pays = payments.results as { id: string; name: string; kind: string; period: string; receivedOn: string; cents: number }[];
     const inLines = [
       ...pays.map((p) => ({ key: p.id, label: p.name, kind: p.kind === "platform" ? "platform" : "other", period: p.period, on: p.receivedOn, cents: p.cents })),
-      ...invoices.map((i) => ({ key: i.id, label: i.platform, kind: "platform", period: i.period, on: i.paidOn!, cents: i.totalCents })),
+      ...invoices.map((i) => ({ key: i.id, label: i.platform, kind: "platform", period: i.period, on: i.paidOn!, cents: i.receivedCents })),
     ].sort((a, b) => a.on.localeCompare(b.on) || a.label.localeCompare(b.label));
     const sales = [
       ...(fituneGross ? [{ key: FITUNE_SOURCE, label: "Fitune (paquetes)", grossCents: fituneGross, feeCents: fituneFee, netCents: fituneGross - fituneFee }] : []),
