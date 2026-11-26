@@ -1813,6 +1813,36 @@ check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
     && payroll?.recent.some((p) => p.id === newId && p.weekStart === week(earlier)), { edits, corrected });
 }
 
+// ---------- Inactive teachers leave visible, uncovered slots for staff ----------
+{
+  const teacher = (await admin("POST", "/admin/finance/teachers", { name: `Titular inactiva ${run}`, scheme: "per_class_flat", rateCents: 20000 })).body.id;
+  const cover = (await admin("POST", "/admin/finance/teachers", { name: `Cobertura activa ${run}`, scheme: "per_class_flat", rateCents: 25357 })).body.id;
+  const date = new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10);
+  const next = new Date(Date.parse(`${date}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+  const wd = ((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
+  await admin("POST", "/admin/finance/schedule", { teacherId: teacher, weekdays: [wd], times: ["13:47", "13:57"] });
+  const slots = (await admin("GET", "/admin/finance/schedule")).body.slots.filter((s) => s.teacherId === teacher);
+  const slotId = slots.find((s) => s.time === "13:47")?.id;
+  const cancelId = slots.find((s) => s.time === "13:57")?.id;
+  await admin("PATCH", `/admin/finance/teachers/${teacher}`, { active: false });
+  const day = (await admin("GET", `/staff/classes/day?date=${date}`)).body;
+  const agenda = (await admin("GET", `/staff/bookings/agenda?from=${date}`)).body;
+  const board = async () => (await admin("GET", `/admin/finance/payroll?week=${date}`)).body;
+  const calendar = async (d) => (await admin("GET", `/staff/bookings/calendar?from=${d}`)).body.classes;
+  check("agenda and payroll keep an inactive teacher's live slot visible to staff as uncovered", day.slots.some((s) => s.slotId === slotId && s.needsTeacher && !s.classId)
+    && agenda.classes.some((k) => k.time === "13:47" && k.needsTeacher) && (await board()).unassigned.some((k) => k.id === slotId)
+    && !(await calendar(date)).some((k) => k.time === "13:47"), { slotId, agenda: agenda.classes });
+  await admin("PUT", "/staff/classes/day/teachers", { date: next, changes: [{ scheduleId: slotId, teacherId: cover }] });
+  check("an active cover makes an inactive regular teacher's slot available", (await calendar(next)).some((k) => k.time === "13:47" && k.teacherId === cover));
+  const rejected = await admin("POST", "/staff/classes", { teacherId: teacher, date, scheduleId: slotId, people: 1 });
+  const recorded = await admin("POST", "/staff/classes", { teacherId: cover, date, scheduleId: slotId, people: 1 });
+  const cancelled = await admin("POST", "/admin/finance/classes", { teacherId: teacher, date, scheduleId: cancelId, cancelled: true });
+  const result = await board();
+  check("an uncovered slot can be recorded with its actual teacher or cancelled with zero pay", rejected.status === 404 && recorded.status === 200
+    && cancelled.body.payCents === 0 && !result.unassigned.some((k) => k.id === slotId || k.id === cancelId)
+    && result.teachers.find((t) => t.id === cover)?.weekCents === 25357);
+}
+
 // ---------- Reassigned classes with a payment still on the former teacher ----------
 {
   const former = (await admin("POST", "/admin/finance/teachers", { name: `Titular ${run}`, scheme: "per_class_flat", rateCents: 20000 })).body.id;

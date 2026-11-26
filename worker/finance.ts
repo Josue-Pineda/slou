@@ -794,9 +794,9 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
            UNION ALL SELECT teacher_id, amount_cents FROM teacher_extras WHERE voided_at IS NULL AND extra_date > ?1
          ) GROUP BY teacher_id`,
       ).bind(sun),
-      db.prepare("SELECT s.id, s.weekday, s.teacher_id AS teacherId, s.class_time AS time, s.starts_on AS startsOn, s.ends_on AS endsOn, src.name AS client FROM class_schedule s LEFT JOIN income_sources src ON src.id = s.source_id WHERE s.active = 1"),
+      db.prepare("SELECT s.id, s.weekday, s.teacher_id AS teacherId, s.class_time AS time, s.class_name AS name, s.starts_on AS startsOn, s.ends_on AS endsOn, src.name AS client FROM class_schedule s LEFT JOIN income_sources src ON src.id = s.source_id WHERE s.active = 1"),
       db.prepare("SELECT schedule_id AS scheduleId, class_date AS date, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'override' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
-      db.prepare("SELECT id, class_date AS date, class_time AS time, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'extra' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
+      db.prepare("SELECT id, class_date AS date, class_time AS time, class_name AS name, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'extra' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
       db.prepare(
         `SELECT p.id, p.teacher_id AS teacherId, t.name AS teacher, p.paid_on AS date, p.amount_cents AS amountCents, p.method, p.paid_from AS paidFrom, p.week_start AS weekStart
          FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id WHERE p.voided_at IS NULL ORDER BY p.created_at DESC LIMIT 12`,
@@ -811,23 +811,25 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const done = new Set(recorded.flatMap((k) => [k.scheduleId ? `${k.scheduleId}|${k.date}` : "", k.planId ?? ""]).filter(Boolean));
     const override = new Map((overrides.results as { scheduleId: string; date: string; teacherId: string }[]).map((o) => [`${o.scheduleId}|${o.date}`, o.teacherId]));
     const laterBy = new Map((later.results as { teacherId: string; cents: number }[]).map((p) => [p.teacherId, p.cents]));
-    // Still to come (today and later) or still to record (earlier days): classes she has that day without a record.
-    const pendingOf = (teacherId: string, day: string) => {
+    // Keep all uncovered slots, even when no active teacher owns them on the board.
+    const pending = days.flatMap((day) => {
       const wd = ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
-      const fromTimetable = (slots.results as { id: string; weekday: number; teacherId: string; time: string; client: string | null; startsOn: string | null; endsOn: string | null }[])
-        .filter((s) => s.weekday === wd && (!s.startsOn || s.startsOn <= day) && (!s.endsOn || s.endsOn >= day) && (override.get(`${s.id}|${day}`) ?? s.teacherId) === teacherId && !done.has(`${s.id}|${day}`))
-        .map((s) => ({ time: s.time, client: s.client }));
-      const fromExtras = (extras.results as { id: string; date: string; time: string; teacherId: string }[])
-        .filter((x) => x.date === day && x.teacherId === teacherId && !done.has(x.id)).map((x) => ({ time: x.time, client: null }));
-      return [...fromTimetable, ...fromExtras].sort((a, b) => a.time.localeCompare(b.time));
-    };
+      const fromTimetable = (slots.results as { id: string; weekday: number; teacherId: string; time: string; name: string | null; client: string | null; startsOn: string | null; endsOn: string | null }[])
+        .filter((s) => s.weekday === wd && (!s.startsOn || s.startsOn <= day) && (!s.endsOn || s.endsOn >= day) && !done.has(`${s.id}|${day}`))
+        .map(({ id, time, name, client, teacherId }) => ({ id, date: day, time, name, client, teacherId: override.get(`${id}|${day}`) ?? teacherId }));
+      const fromExtras = (extras.results as { id: string; date: string; time: string; name: string | null; teacherId: string }[])
+        .filter((x) => x.date === day && !done.has(x.id)).map((x) => ({ ...x, client: null }));
+      return [...fromTimetable, ...fromExtras].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
+    });
     type T = { id: string; name: string; scheme: string; rateCents: number | null; partner: number; owedCents: number; balanceFrom: string; lastMethod: string | null; lastPaidFrom: string | null; registeredWeekCents: number };
+    const activeIds = new Set((teachers.results as T[]).map((t) => t.id));
+    const unassigned = pending.filter((p) => !activeIds.has(p.teacherId)).map(({ id, date, time, name }) => ({ id, date, time, name }));
     const studioAccount = await db.prepare("SELECT name FROM money_accounts WHERE id = 'acc-slou'").first<{ name: string }>();
     const rows = (teachers.results as T[]).map((t) => {
       const perDay = days.map((day) => {
         const mine = recorded.filter((k) => k.teacherId === t.id && k.date === day);
         const bonus = (added.results as X[]).filter((x) => x.teacherId === t.id && x.date === day);
-        const open = pendingOf(t.id, day);
+        const open = pending.filter((p) => p.date === day && p.teacherId === t.id);
         return {
           date: day,
           classes: mine.filter((k) => !k.cancelled).length,
@@ -865,7 +867,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       };
     });
     const tiers = await db.prepare("SELECT min_people AS minPeople, rate_cents AS rateCents FROM pay_tiers ORDER BY min_people").all();
-    return c.json({ today, week: { start: mon, end: sun, days, payOn: await payDayOf(db, mon, sun, today) }, teachers: rows, recent: recent.results, reviews: reviews.results, tiers: tiers.results });
+    return c.json({ today, week: { start: mon, end: sun, days, payOn: await payDayOf(db, mon, sun, today) }, teachers: rows, recent: recent.results, reviews: reviews.results, unassigned, tiers: tiers.results });
   });
 
   // Several payments in one go ("Pagar a todas"), one statement; returns their ids for "Deshacer".
@@ -1618,8 +1620,9 @@ type ClassResult = { id: string; payCents: number } | { error: string; status: 4
 
 export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
   const db = c.env.DB;
-  const teacher = b.teacherId ? await db.prepare("SELECT * FROM teachers WHERE id = ? AND active = 1").bind(b.teacherId).first<TeacherRow>() : null;
-  if (!teacher) return { error: "teacher_not_found", status: 404 };
+  const cancelled = b.cancelled === true;
+  const teacher = b.teacherId ? await db.prepare("SELECT * FROM teachers WHERE id = ?").bind(b.teacherId).first<TeacherRow>() : null;
+  if (!teacher || (!teacher.active && !cancelled)) return { error: "teacher_not_found", status: 404 };
   if (!isDate(b.date)) return { error: "invalid_date", status: 400 };
   if (b.date > localToday(c.env)) return { error: "future_class", status: 400 };
   let time = b.time == null || b.time === "" ? null : normalizeTime(b.time);
@@ -1627,21 +1630,30 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
   // The group comes from the timetable slot; an extra class may name it directly.
   let client = await classClient(c, b.sourceId);
   if (client === false) return { error: "source_not_found", status: 404 };
+  let assignedTeacherId: string | null = null;
   if (b.scheduleId) {
-    const slot = await db.prepare("SELECT class_time, source_id FROM class_schedule WHERE id = ?").bind(b.scheduleId).first<{ class_time: string; source_id: string | null }>();
+    const slot = await db.prepare(`SELECT s.class_time, s.source_id,
+      CASE WHEN s.active = 1 AND s.weekday = CAST(strftime('%w', ?1, '-1 day') AS INTEGER) + 1
+        AND (s.starts_on IS NULL OR s.starts_on <= ?1) AND (s.ends_on IS NULL OR s.ends_on >= ?1)
+        THEN COALESCE(o.teacher_id, s.teacher_id) END AS teacherId
+      FROM class_schedule s LEFT JOIN class_day_plan o ON o.schedule_id = s.id AND o.class_date = ?1 AND o.kind = 'override' AND o.voided_at IS NULL
+      WHERE s.id = ?2`).bind(b.date, b.scheduleId).first<{ class_time: string; source_id: string | null; teacherId: string | null }>();
     if (!slot) return { error: "slot_not_found", status: 404 };
     time = time ?? slot.class_time;
     client = slot.source_id;
+    assignedTeacherId = time === slot.class_time ? slot.teacherId : null;
   }
   // An extra class planned for that day: its time and group come from the plan.
   if (b.planId) {
-    const plan = await db.prepare("SELECT class_date, class_time, source_id FROM class_day_plan WHERE id = ? AND kind = 'extra' AND voided_at IS NULL")
-      .bind(b.planId).first<{ class_date: string; class_time: string | null; source_id: string | null }>();
+    const plan = await db.prepare("SELECT class_date, class_time, source_id, teacher_id AS teacherId FROM class_day_plan WHERE id = ? AND kind = 'extra' AND voided_at IS NULL")
+      .bind(b.planId).first<{ class_date: string; class_time: string | null; source_id: string | null; teacherId: string }>();
     if (!plan || plan.class_date !== b.date) return { error: "slot_not_found", status: 404 };
     time = plan.class_time;
     client = plan.source_id;
+    assignedTeacherId = plan.teacherId;
   }
-  const cancelled = b.cancelled === true;
+  // A cancellation can close an uncovered slot without attributing pay to anyone.
+  if (!teacher.active && assignedTeacherId !== teacher.id) return { error: "teacher_not_found", status: 404 };
   const people = cancelled || b.people === undefined || b.people === null ? null : b.people;
   if (people !== null && (!Number.isInteger(people) || people < 0 || people > STUDIO_BEDS)) return { error: "invalid_people", status: 400 };
 

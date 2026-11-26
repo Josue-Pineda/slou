@@ -24,7 +24,7 @@ interface Row {
 }
 interface Recent { id: string; teacher: string; date: string; amountCents: number; method: Method; paidFrom: string; weekStart: string | null }
 interface PaymentReview { id: string; paidOn: string; amountCents: number; previousTeacher: string; currentTeacherId: string; currentTeacher: string; classDate: string }
-interface Board { today: string; week: { start: string; end: string; days: string[]; payOn: string }; teachers: Row[]; recent: Recent[]; reviews: PaymentReview[]; tiers: { minPeople: number; rateCents: number }[] }
+interface Board { today: string; week: { start: string; end: string; days: string[]; payOn: string }; teachers: Row[]; recent: Recent[]; reviews: PaymentReview[]; unassigned?: { id: string; date: string; time: string; name: string | null }[]; tiers: { minPeople: number; rateCents: number }[] }
 
 const METHOD: Record<Method, string> = { transfer: "Transferencia", cash: "Efectivo" };
 const hour = (t: string | null) => clock(t, "Sin hora");
@@ -147,6 +147,15 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
       <TeacherTools onSaved={load} />
       {!d ? <Loading /> : (
         <>
+          {d.unassigned?.length ? <section className="panel">
+            <h2>Clases sin maestra activa</h2>
+            <ul className="changes">
+              {d.unassigned.map((slot) => <li key={`${slot.id}-${slot.date}`}>
+                <span>{day(slot.date)} · {hour(slot.time)}{slot.name ? ` · ${slot.name}` : ""}</span>{" "}
+                <a className="link" href={`/staff/clases?fecha=${slot.date}&hora=${encodeURIComponent(slot.time)}`}>Abrir clase</a>
+              </li>)}
+            </ul>
+          </section> : null}
           {d.reviews?.length ? <section className="panel" id="pagos-reasignados">
             <h2>Pagos de clases reasignadas</h2>
             <p className="muted small">Coteja estos movimientos con el banco antes de registrar otro pago por las mismas clases.</p>

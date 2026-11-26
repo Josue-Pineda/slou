@@ -9,7 +9,7 @@ import { clock } from "./time";
 // Platform colors describe reservations without exposing numbered places.
 
 interface Booking { id: string; userId: string; bed: number | null; via: string; platform?: string | null; status: string; source: string; name: string }
-interface AgendaClass { date: string; time: string; name: string; teacher: string; client: string | null; started: boolean; bookings: Booking[] }
+interface AgendaClass { date: string; time: string; name: string; teacher: string; client: string | null; started: boolean; needsTeacher?: number; bookings: Booking[] }
 interface Agenda { from: string; to: string; beds: number; today: string; classes: AgendaClass[] }
 
 // Same colors as the iOS agenda (ios/SLOU/StaffModels.swift).
@@ -132,7 +132,7 @@ export function WeekCalendar({ onOpenDay }: { onOpenDay: (date: string, time?: s
                               title={b ? `Lugar reservado: ${b.name || "Clienta"} · ${LABEL[b.platform ?? ""] ?? LABEL[b.via] ?? b.via}` : "Lugar disponible"} />
                           ))}
                         </span>
-                        <span className={`week-availability${full ? " full" : ""}`}>{full ? "Completa" : `${shown.beds - taken} ${(shown.beds - taken) === 1 ? "lugar disponible" : "lugares disponibles"}`}</span>
+                        <span className={`week-availability${full ? " full" : ""}`}>{k.needsTeacher ? "Falta asignar cobertura" : full ? "Completa" : `${shown.beds - taken} ${(shown.beds - taken) === 1 ? "lugar disponible" : "lugares disponibles"}`}</span>
                         {waitlist ? <span className="week-wait">{waitlist} en espera</span> : null}
                         <button className="week-reservations" onClick={() => setOpen({ date: d, time: k.time })} aria-label={`Ver ${taken} reservas de las ${hhmm(k.time)}`}><Users size={14} aria-hidden="true" /> Reservas</button>
                       </article>

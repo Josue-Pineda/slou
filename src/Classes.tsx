@@ -14,6 +14,7 @@ import { clock } from "./time";
 interface Slot {
   slotId: string | null; planId: string | null; time: string | null; teacherId: string; teacher: string; regularTeacherId: string; regularTeacher: string;
   className?: string; client?: string | null; classId: string | null; people: number | null; cancelled?: number; taughtById: string | null; taughtBy: string | null;
+  needsTeacher?: number;
 }
 interface Extra { classId: string; time: string | null; people: number | null; cancelled?: number; taughtById: string; taughtBy: string }
 interface Day { date: string; today: string; beds: number; slots: Slot[]; extras: Extra[]; teachers: { id: string; name: string }[] }
@@ -43,7 +44,7 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
 
   // Bookings per class (beds taken, waitlist), and the class whose list is open.
   const [beds, setBeds] = useState<Record<string, { taken: number; waitlist: number; checkedIn: number }>>({});
-  const [focusTime, setFocusTime] = useState<string | null>(null);
+  const [focusTime, setFocusTime] = useState<string | null>(() => new URLSearchParams(location.search).get("hora"));
   const [roster, setRoster] = useState<string | null>(null);
   const load = useCallback(() => {
     setError(null);
@@ -102,8 +103,9 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
 
   const record = async (slot: Slot, people: number | null, cancelled = false) => {
     const key = keyOf(slot);
+    const teacherId = sub[key] || (slot.needsTeacher && !cancelled ? "" : slot.teacherId);
+    if (!teacherId) return;
     setBusy(key);
-    const teacherId = (slot.slotId && sub[slot.slotId]) || slot.teacherId;
     const name = day?.teachers.find((t) => t.id === teacherId)?.name ?? slot.teacher;
     try {
       const { id } = await api<{ id: string }>("/staff/classes", {
@@ -202,18 +204,19 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
                 </article>
               );
             }
-            const chosen = (s.slotId && sub[s.slotId]) || s.teacherId;
-            const unsaved = !!s.slotId && chosen !== s.teacherId;
+            const chosen = sub[key] || (s.needsTeacher ? "" : s.teacherId);
+            const unsaved = !!s.slotId && !!sub[key] && chosen !== s.teacherId;
             return (
               <article key={key} id={`attendance-${key}`} data-attendance-time={s.time ?? undefined} tabIndex={-1} className={overdue(s) ? "slot due" : unsaved ? "slot unsaved" : "slot"}>
                 {head}
-                {s.slotId ? (
+                {s.slotId || s.needsTeacher ? (
                   <label className="slot-who">
                     <span className="sr-only">Maestra</span>
-                    <select value={chosen} onChange={(e) => setSub({ ...sub, [s.slotId!]: e.target.value })}>
+                    <select value={chosen} onChange={(e) => setSub({ ...sub, [key]: e.target.value })}>
+                      {s.needsTeacher ? <option value="">Elige una maestra activa</option> : null}
                       {day.teachers.map((t) => <option key={t.id} value={t.id}>{t.id === s.regularTeacherId ? t.name : `${t.name} (suplente)`}</option>)}
                     </select>
-                    {unsaved ? <span className="due-text small-note">Sin guardar</span> : s.teacherId !== s.regularTeacherId ? <span className="muted small-note">Suple a {s.regularTeacher}</span> : null}
+                    {s.needsTeacher && !chosen ? <span className="due-text small-note">Sin maestra activa</span> : unsaved ? <span className="due-text small-note">Sin guardar</span> : s.teacherId !== s.regularTeacherId ? <span className="muted small-note">Suple a {s.regularTeacher}</span> : null}
                   </label>
                 ) : (
                   <p className="slot-who"><strong>{s.teacher}</strong> <button className="link small" onClick={() => removeExtra(s)}>Quitar</button></p>
@@ -224,10 +227,10 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
                   <>
                     <p className="tag">¿Cuántas personas llegaron?</p>
                     <div className="count-pad" style={{ "--cols": counts.length } as React.CSSProperties} role="group" aria-label={`Personas en la clase de ${hhmm(s.time)}`}>
-                      {counts.map((n) => <button key={n} disabled={busy === key} onClick={() => record(s, n)} aria-label={`Registrar ${n} ${n === 1 ? "asistente" : "asistentes"} a las ${hhmm(s.time)}`}>{n}</button>)}
+                      {counts.map((n) => <button key={n} disabled={!chosen || busy === key} onClick={() => record(s, n)} aria-label={`Registrar ${n} ${n === 1 ? "asistente" : "asistentes"} a las ${hhmm(s.time)}`}>{n}</button>)}
                     </div>
                     {s.time && beds[s.time]?.taken ? (
-                      <button className="secondary full" disabled={busy === key} onClick={() => record(s, beds[s.time!].checkedIn)}>
+                      <button className="secondary full" disabled={!chosen || busy === key} onClick={() => record(s, beds[s.time!].checkedIn)}>
                         Usar llegadas registradas: {beds[s.time].checkedIn}
                       </button>
                     ) : null}

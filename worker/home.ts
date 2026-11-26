@@ -13,6 +13,9 @@ import { capReached } from "./platform-cap";
 // Reception sees who taught and how many came, never what a class pays.
 
 const weekdayOf = (day: string) => ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7) + 1; // 1 = Monday
+// Staff must still see a live slot when its regular teacher is inactive.
+const staffSlotOn = (date: string, weekday: string) => `s.weekday = ${weekday} AND (k.id IS NOT NULL OR (
+  s.active = 1 AND (s.starts_on IS NULL OR s.starts_on <= ${date}) AND (s.ends_on IS NULL OR s.ends_on >= ${date})))`;
 
 export function registerHomeRoutes(app: Hono<AppEnv>) {
   const staff = requireRole("staff");
@@ -27,22 +30,23 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       db.prepare(
         `SELECT s.id AS slotId, NULL AS planId, s.class_time AS time, COALESCE(o.teacher_id, s.teacher_id) AS teacherId,
                 COALESCE(ot.name, t.name) AS teacher, s.teacher_id AS regularTeacherId, t.name AS regularTeacher, cs.name AS client, s.class_name AS className,
-                k.id AS classId, k.people, k.cancelled, k.teacher_id AS taughtById, kt.name AS taughtBy
+                k.id AS classId, k.people, k.cancelled, k.teacher_id AS taughtById, kt.name AS taughtBy,
+                k.id IS NULL AND COALESCE(ot.active, t.active) = 0 AS needsTeacher
          FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id
          LEFT JOIN class_day_plan o ON o.schedule_id = s.id AND o.class_date = ?1 AND o.kind = 'override' AND o.voided_at IS NULL
          LEFT JOIN teachers ot ON ot.id = o.teacher_id
          LEFT JOIN income_sources cs ON cs.id = s.source_id
          LEFT JOIN teacher_classes k ON k.schedule_id = s.id AND k.class_date = ?1 AND k.voided_at IS NULL
          LEFT JOIN teachers kt ON kt.id = k.teacher_id
-         WHERE s.weekday = ?2 AND (s.active = 1 OR k.id IS NOT NULL) AND (t.active = 1 OR k.id IS NOT NULL)
-           AND (k.id IS NOT NULL OR ((s.starts_on IS NULL OR s.starts_on <= ?1) AND (s.ends_on IS NULL OR s.ends_on >= ?1)))
+         WHERE ${staffSlotOn("?1", "?2")}
          ORDER BY s.class_time, t.name`,
       ).bind(date, weekdayOf(date)),
       // Extra classes added for that day only: shown in the grid like any slot.
       db.prepare(
         `SELECT NULL AS slotId, p.id AS planId, p.class_time AS time, p.teacher_id AS teacherId, t.name AS teacher,
                 p.teacher_id AS regularTeacherId, t.name AS regularTeacher, cs.name AS client, p.class_name AS className,
-                k.id AS classId, k.people, k.cancelled, k.teacher_id AS taughtById, kt.name AS taughtBy
+                k.id AS classId, k.people, k.cancelled, k.teacher_id AS taughtById, kt.name AS taughtBy,
+                k.id IS NULL AND t.active = 0 AS needsTeacher
          FROM class_day_plan p JOIN teachers t ON t.id = p.teacher_id
          LEFT JOIN income_sources cs ON cs.id = p.source_id
          LEFT JOIN teacher_classes k ON k.day_plan_id = p.id AND k.voided_at IS NULL
@@ -149,10 +153,9 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
         `SELECT COUNT(*) AS scheduled, SUM(recorded) AS recorded, SUM(CASE WHEN recorded = 0 AND time < ?1 THEN 1 ELSE 0 END) AS overdue
          FROM (
            SELECT s.class_time AS time, (k.id IS NOT NULL) AS recorded
-           FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id AND t.active = 1
+           FROM class_schedule s
            LEFT JOIN teacher_classes k ON k.schedule_id = s.id AND k.class_date = ?2 AND k.voided_at IS NULL
-           WHERE s.active = 1 AND s.weekday = ?3
-             AND (s.starts_on IS NULL OR s.starts_on <= ?2) AND (s.ends_on IS NULL OR s.ends_on >= ?2)
+           WHERE ${staffSlotOn("?2", "?3")}
            UNION ALL
            SELECT p.class_time, (k.id IS NOT NULL)
            FROM class_day_plan p LEFT JOIN teacher_classes k ON k.day_plan_id = p.id AND k.voided_at IS NULL

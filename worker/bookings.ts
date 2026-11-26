@@ -54,34 +54,41 @@ const hoursUntil = (env: Env, date: string, time: string) =>
   (Date.parse(`${date}T${time}:00Z`) - Date.parse(`${localNow(env).replace(" ", "T")}:00Z`)) / 3_600_000;
 const weekRange = (d: string) => { const mon = addDays(d, 1 - weekdayOf(d)); return [mon, addDays(mon, 6)] as const; };
 
-export interface ClassRow { date: string; time: string; name: string; teacher: string; teacherId: string; classTypeId: string | null; scheduleId: string | null; planId: string | null; caps: Partial<Record<Via, number>> | null; client: string | null }
+export interface ClassRow { date: string; time: string; name: string; teacher: string; teacherId: string; classTypeId: string | null; scheduleId: string | null; planId: string | null; caps: Partial<Record<Via, number>> | null; client: string | null; needsTeacher?: number }
 
 // The classes given on each date: the timetable (with that day's teacher), plus
 // extras, minus classes recorded as cancelled. Client-only classes (Koltin) are
 // kept for reception but marked, so the public calendar can leave them out.
-export async function classesBetween(env: Env, from: string, to: string): Promise<ClassRow[]> {
+export async function classesBetween(env: Env, from: string, to: string, includeUnassigned = false): Promise<ClassRow[]> {
   const db = env.DB;
   const dates: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
   const res = await db.batch(dates.flatMap((d) => [
     db.prepare(
-      `SELECT ?1 AS date, s.class_time AS time, COALESCE(s.class_name, (SELECT name FROM class_types WHERE id = 'class-default')) AS name, COALESCE(ot.name, t.name) AS teacher, COALESCE(o.teacher_id, s.teacher_id) AS teacherId,
-              s.class_type_id AS classTypeId, s.id AS scheduleId, NULL AS planId, s.platform_caps AS caps, src.name AS client
-       FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id AND t.active = 1
+      `SELECT ?1 AS date, s.class_time AS time, COALESCE(s.class_name, (SELECT name FROM class_types WHERE id = 'class-default')) AS name, COALESCE(kt.name, ot.name, t.name) AS teacher, COALESCE(k.teacher_id, o.teacher_id, s.teacher_id) AS teacherId,
+              s.class_type_id AS classTypeId, s.id AS scheduleId, NULL AS planId, s.platform_caps AS caps, src.name AS client,
+              k.id IS NULL AND COALESCE(ot.active, t.active) = 0 AS needsTeacher
+       FROM class_schedule s JOIN teachers t ON t.id = s.teacher_id
        LEFT JOIN class_day_plan o ON o.schedule_id = s.id AND o.class_date = ?1 AND o.kind = 'override' AND o.voided_at IS NULL
        LEFT JOIN teachers ot ON ot.id = o.teacher_id
+       LEFT JOIN teacher_classes k ON ?3 = 1 AND k.schedule_id = s.id AND k.class_date = ?1 AND k.voided_at IS NULL
+       LEFT JOIN teachers kt ON kt.id = k.teacher_id
        LEFT JOIN income_sources src ON src.id = s.source_id
        WHERE s.active = 1 AND s.weekday = ?2 AND (s.starts_on IS NULL OR s.starts_on <= ?1) AND (s.ends_on IS NULL OR s.ends_on >= ?1)
+         AND (COALESCE(ot.active, t.active) = 1 OR ?3 = 1)
          AND NOT EXISTS (SELECT 1 FROM teacher_classes k WHERE k.schedule_id = s.id AND k.class_date = ?1 AND k.voided_at IS NULL AND k.cancelled = 1)`,
-    ).bind(d, weekdayOf(d)),
+    ).bind(d, weekdayOf(d), Number(includeUnassigned)),
     db.prepare(
-      `SELECT p.class_date AS date, p.class_time AS time, COALESCE(p.class_name, (SELECT name FROM class_types WHERE id = 'class-default')) AS name, t.name AS teacher, t.id AS teacherId,
-              p.class_type_id AS classTypeId, NULL AS scheduleId, p.id AS planId, NULL AS caps, src.name AS client
+      `SELECT p.class_date AS date, p.class_time AS time, COALESCE(p.class_name, (SELECT name FROM class_types WHERE id = 'class-default')) AS name, COALESCE(kt.name, t.name) AS teacher, COALESCE(k.teacher_id, t.id) AS teacherId,
+              p.class_type_id AS classTypeId, NULL AS scheduleId, p.id AS planId, NULL AS caps, src.name AS client,
+              k.id IS NULL AND t.active = 0 AS needsTeacher
        FROM class_day_plan p JOIN teachers t ON t.id = p.teacher_id
+       LEFT JOIN teacher_classes k ON ?2 = 1 AND k.day_plan_id = p.id AND k.voided_at IS NULL
+       LEFT JOIN teachers kt ON kt.id = k.teacher_id
        LEFT JOIN income_sources src ON src.id = p.source_id
-       WHERE p.class_date = ?1 AND p.kind = 'extra' AND p.voided_at IS NULL AND p.class_time IS NOT NULL
+       WHERE p.class_date = ?1 AND p.kind = 'extra' AND p.voided_at IS NULL AND p.class_time IS NOT NULL AND (t.active = 1 OR ?2 = 1)
          AND NOT EXISTS (SELECT 1 FROM teacher_classes k WHERE k.day_plan_id = p.id AND k.voided_at IS NULL AND k.cancelled = 1)`,
-    ).bind(d),
+    ).bind(d, Number(includeUnassigned)),
   ]));
   return res.flatMap((r) => r.results as (Omit<ClassRow, "caps"> & { caps: string | null })[])
     .map((r) => ({ ...r, caps: r.caps ? safeCaps(r.caps) : null }))
@@ -453,7 +460,7 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
   app.get("/staff/bookings/agenda", staff, async (c) => {
     const from = isDate(c.req.query("from")) ? c.req.query("from")! : localToday(c.env);
     const to = isDate(c.req.query("to")) && c.req.query("to")! >= from && c.req.query("to")! <= addDays(from, 6) ? c.req.query("to")! : from;
-    const classes = await classesBetween(c.env, from, to);
+    const classes = await classesBetween(c.env, from, to, true);
     const { results } = await c.env.DB.prepare(
       `SELECT b.id, b.user_id AS userId, b.class_date AS date, b.class_time AS time, b.bed, b.via, b.platform, b.status, b.source,
               TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name
@@ -465,7 +472,7 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
     return c.json({
       from, to, beds: STUDIO_BEDS, today: localToday(c.env),
       classes: classes.map((k) => ({
-        date: k.date, time: k.time, name: k.name, teacher: k.teacher, client: k.client,
+        date: k.date, time: k.time, name: k.name, teacher: k.needsTeacher ? "Sin maestra activa" : k.teacher, client: k.client, needsTeacher: k.needsTeacher,
         started: `${k.date} ${k.time}` <= nowStamp,
         bookings: results.filter((b) => b.date === k.date && b.time === k.time).map(({ date: _d, time: _t, ...b }) => b),
       })),

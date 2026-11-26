@@ -807,8 +807,8 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .week-class:hover { border-color: var(--ink); }
 .week-class.is-started { background: var(--pass-mid); }
 .week-class-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.week-class-top strong { color: var(--ink); font-size: 0.90625rem; white-space: nowrap; }
-.week-count { flex: none; font-family: var(--mono); font-size: 0.78125rem; font-weight: 600; color: var(--ink); background: var(--pass-top); border-radius: 999px; padding: 2px 8px; }
+.week-class-top strong { color: var(--ink); font-size: 0.875rem; white-space: nowrap; }
+.week-count { flex: none; font-family: var(--mono); font-size: 0.75rem; font-weight: 600; color: var(--ink); background: var(--pass-top); border-radius: 999px; padding: 2px 8px; }
 .week-count.full { background: var(--ink); color: var(--pass-mid); }
 .week-teacher { font-size: 0.8125rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .week-beds { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
