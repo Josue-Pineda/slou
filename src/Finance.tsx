@@ -130,7 +130,7 @@ export default function Finance({ user, onLogout, section }: { user: User; onLog
         </div>
       ) : null}
       {section === "resumen" ? (view === "flujo" ? <CashFlow month={month} /> : <Summary month={month} />) : null}
-      {section === "maestras" ? <Teachers month={month} /> : null}
+      {section === "maestras" ? <Teachers key={month} month={month} onMonthChange={setMonth} /> : null}
       {section === "ingresos" ? <Income month={month} /> : null}
       {section === "gastos" ? <Expenses month={month} /> : null}
       {section === "plataformas" ? <Platforms month={month} /> : null}
@@ -541,26 +541,36 @@ const tierText = (tiers: Tier[]) =>
     return `${range}: ${money(t.rateCents)}`;
   }).join(" · ");
 
-function Teachers({ month }: { month: string }) {
+function Teachers({ month, onMonthChange }: { month: string; onMonthChange: (month: string) => void }) {
   const voidRow = useVoid();
   const t = useLoad<{ teachers: Teacher[]; tiers: Tier[]; accounts: string[]; today: string }>(`/admin/finance/teachers?month=${month}`);
   const k = useLoad<{ classes: ClassRow[] }>(`/admin/finance/classes?month=${month}`);
   const p = useLoad<{ payments: PaymentRow[] }>(`/admin/finance/payments?month=${month}`);
-  const [modal, setModal] = useState<null | { kind: "teacher"; teacher?: Teacher }>(null);
+  const [teacher, setTeacher] = useState<Teacher | null>(null);
+  const [payment, setPayment] = useState<PaymentRow | null>(null);
   const reload = () => { t.reload(); k.reload(); p.reload(); };
 
   if (t.error) return <p className="error">{t.error}</p>;
   if (!t.data) return <Loading />;
   const teachers = t.data.teachers;
   const active = teachers.filter((x) => x.active);
-  const totals = active.reduce((a, x) => ({ earned: a.earned + x.earnedCents, paid: a.paid + x.paidCents, owed: a.owed + Math.max(0, x.owedCents), classes: a.classes + x.classes }), { earned: 0, paid: 0, owed: 0, classes: 0 });
+  const payments = p.data?.payments.filter((x) => !x.voidedAt);
+  const paid = payments?.reduce((sum, x) => sum + x.amountCents, 0);
+  const owed = active.reduce((sum, x) => sum + Math.max(0, x.owedCents), 0);
+  const monthLabel = monthName(month, { month: "long" });
 
   return (
     <>
       <div className="kpis">
-        <div className="kpi feature"><span className="tag">Pagado a maestras en {monthName(month, { month: "long" })}</span><strong>{money(totals.paid)}</strong><span className="muted">{plural(totals.classes, "clase registrada", "clases registradas")}</span></div>
-        <div className="kpi"><span className="tag">Por pagar</span><strong>{money(totals.owed)}</strong><span className="muted">Clases dadas que aún no se pagan</span></div>
+        <div className="kpi feature"><span className="tag">Pagado a maestras en {monthLabel}</span><strong>{paid === undefined ? "—" : money(paid)}</strong>{payments ? <span className="muted">{plural(payments.length, "pago registrado", "pagos registrados")}</span> : null}</div>
+        <div className="kpi"><span className="tag">Por pagar</span><strong>{money(owed)}</strong><span className="muted">Clases dadas que aún no se pagan</span></div>
       </div>
+
+      <section className="panel" aria-labelledby="teacher-payments-heading">
+        <h2 id="teacher-payments-heading">Pagos de {monthLabel}</h2>
+        {p.error ? <p className="error">{p.error}</p> : !p.data ? <Loading /> : <TeacherPayments rows={p.data.payments} onEdit={setPayment}
+          onVoid={(row) => voidRow(`/admin/finance/payments/${row.id}`, "Pago anulado", reload)} />}
+      </section>
 
       {!teachers.length ? (
         <Empty title="Aún no hay maestras">Agrégalas en Nómina → Semana, con su forma de pago. Ahí también se registran sus clases y sus pagos.</Empty>
@@ -570,7 +580,7 @@ function Teachers({ month }: { month: string }) {
             <article key={x.id} className={x.active ? "panel teacher" : "panel teacher off"}>
               <header>
                 <h2>{x.name}</h2>
-                <button className="link" onClick={() => setModal({ kind: "teacher", teacher: x })}>Editar</button>
+                <button className="link" onClick={() => setTeacher(x)}>Editar</button>
               </header>
               <p className="muted small-note">{schemeText(x)}{!x.active ? " · inactiva" : ""}</p>
               {x.savedCents !== null ? (
@@ -614,28 +624,91 @@ function Teachers({ month }: { month: string }) {
         )}
       </section>
 
-      <section className="panel">
-        <h2>Pagos de {monthName(month, { month: "long" })}</h2>
-        {!p.data ? <Loading /> : p.data.payments.length === 0 ? <p className="muted">Sin pagos registrados.</p> : (
-          <div className="table-wrap">
-            <table className="data compact">
-              <thead><tr><th>Día</th><th>Maestra</th><th className="num">Monto</th><th>Forma</th><th>Salió de</th><th /></tr></thead>
-              <tbody>
-                {p.data.payments.map((r) => (
-                  <tr key={r.id} className={r.voidedAt ? "voided" : ""}>
-                    <td>{dayLabel(r.date)}</td><td>{r.teacher}{r.note ? <span className="muted block">{r.note}</span> : null}</td>
-                    <td className="num">{money(r.amountCents)}</td><td>{METHOD[r.method]}</td><td>{r.paidFrom}</td>
-                    <td>{r.voidedAt ? <span className="muted">Anulado</span> : <button className="link" onClick={() => voidRow(`/admin/finance/payments/${r.id}`, "Pago anulado", reload)}>Anular</button>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      {modal?.kind === "teacher" ? <TeacherForm teacher={modal.teacher} tiers={t.data.tiers} today={t.data.today} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
+      {teacher ? <TeacherForm teacher={teacher} tiers={t.data.tiers} today={t.data.today} onClose={() => setTeacher(null)} onSaved={() => { setTeacher(null); reload(); }} /> : null}
+      {payment ? <EditTeacherPayment row={payment} accounts={t.data.accounts} today={t.data.today} onClose={() => setPayment(null)} onSaved={(date) => {
+        setPayment(null);
+        const paidMonth = date.slice(0, 7);
+        if (paidMonth === month) reload();
+        else onMonthChange(paidMonth);
+      }} /> : null}
     </>
+  );
+}
+
+function TeacherPayments({ rows, onEdit, onVoid }: { rows: PaymentRow[]; onEdit: (row: PaymentRow) => void; onVoid: (row: PaymentRow) => void }) {
+  const [teacherId, setTeacherId] = useState("");
+  const teachers = [...new Map(rows.map((r) => [r.teacherId, r.teacher]))].sort((a, b) => a[1].localeCompare(b[1], "es-MX"));
+  const selected = teachers.some(([id]) => id === teacherId) ? teacherId : "";
+  const filtered = selected ? rows.filter((r) => r.teacherId === selected) : rows;
+  const payments = filtered.filter((r) => !r.voidedAt);
+  const voided = filtered.filter((r) => r.voidedAt);
+  const list = (items: PaymentRow[]) => (
+    <ul className="teacher-payment-list">
+      {items.map((r) => (
+        <li key={r.id}>
+          <div className="teacher-payment-info">
+            <strong>{r.teacher}</strong>
+            <span className="muted small"><time dateTime={r.date}>{dayLabel(r.date)}</time> · {METHOD[r.method]} · {r.paidFrom}</span>
+            {r.note ? <span className="muted small">{r.note}</span> : null}
+          </div>
+          <strong className="num">{money(r.amountCents)}</strong>
+          {r.voidedAt ? null : <div className="teacher-payment-actions">
+            <button type="button" className="ghost small" aria-label={`Editar pago a ${r.teacher} del ${dayLabel(r.date)}`} onClick={() => onEdit(r)}>Editar pago</button>
+            <button type="button" className="link small" aria-label={`Anular pago a ${r.teacher} del ${dayLabel(r.date)}`} onClick={() => onVoid(r)}>Anular</button>
+          </div>}
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <>
+      {teachers.length > 1 ? <label className="teacher-payment-filter"><span className="tag">Filtrar por maestra</span>
+        <select value={selected} onChange={(e) => setTeacherId(e.target.value)}>
+          <option value="">Todas las maestras</option>
+          {teachers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label> : null}
+      {payments.length ? list(payments) : <p className="muted">Sin pagos registrados{selected ? " para esta maestra" : ""}.</p>}
+      {voided.length ? <details className="more"><summary>Pagos anulados ({voided.length})</summary>{list(voided)}</details> : null}
+    </>
+  );
+}
+
+function EditTeacherPayment({ row, accounts, today, onClose, onSaved }: { row: PaymentRow; accounts: string[]; today: string; onClose: () => void; onSaved: (date: string) => void }) {
+  const act = useAction();
+  const [form, setForm] = useState({ amount: (row.amountCents / 100).toFixed(2), date: row.date, method: row.method, paidFrom: row.paidFrom });
+  const [saving, setSaving] = useState(false);
+  const amountCents = pesos(form.amount);
+  const changed = amountCents !== row.amountCents || form.date !== row.date || form.method !== row.method || form.paidFrom !== row.paidFrom;
+  const canSave = changed && amountCents > 0 && Number.isFinite(amountCents) && !!form.date && form.date <= today && !saving;
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canSave) return;
+    setSaving(true);
+    const saved = await act(() => api("/admin/finance/correct", { method: "POST", body: { table: "payments", id: row.id,
+      amountCents, date: form.date, method: form.method, paidFrom: form.paidFrom } }), "Pago actualizado");
+    if (saved) onSaved(form.date);
+    else setSaving(false);
+  };
+  return (
+    <Modal title={`Editar pago a ${row.teacher}`} onClose={onClose}>
+      <form className="product-form" onSubmit={submit}>
+        <div className="form-row">
+          <label><span className="tag">Monto pagado</span><input required autoFocus inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></label>
+          <label><span className="tag">Día del pago</span><input required type="date" max={today} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></label>
+        </div>
+        <div className="form-row">
+          <label><span className="tag">Forma de pago</span><select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
+            {Object.entries(METHOD).map(([method, label]) => <option key={method} value={method}>{label}</option>)}
+          </select></label>
+          <label><span className="tag">Cuenta de origen</span><select value={form.paidFrom} onChange={(e) => setForm({ ...form, paidFrom: e.target.value })}>
+            {[...new Set([...accounts, row.paidFrom])].map((account) => <option key={account} value={account}>{account}</option>)}
+          </select></label>
+        </div>
+        <p className="muted small">La corrección se refleja en Nómina y en Flujo de caja. El registro anterior queda en Pagos anulados.</p>
+        <button type="submit" className="primary" disabled={!canSave}>{saving ? "Guardando…" : "Guardar cambios"}</button>
+      </form>
+    </Modal>
   );
 }
 

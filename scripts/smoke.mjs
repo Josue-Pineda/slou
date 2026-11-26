@@ -1800,6 +1800,17 @@ check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
   const board = (await admin("GET", `/admin/finance/payroll?week=${week(earlier)}`)).body;
   check("payroll: changing a payment's day voids it and saves it on the new day, for the same week; never in the future", fixed.status === 200 && copy?.date === earlier && copy.amountCents === 90000
     && original?.voidedAt && tooLate.status === 400 && board?.recent.some((p) => p.id === fixed.body?.id && p.date === earlier && p.weekStart === week(earlier)), { copy, original, tooLate: tooLate.status });
+  const edit = { table: "payments", id: fixed.body?.id, amountCents: 40000, date: earlier, method: "cash", paidFrom: `Caja de prueba ${run}` };
+  const wrongMethod = await admin("POST", "/admin/finance/correct", { ...edit, method: "card" });
+  const edits = await Promise.all([admin("POST", "/admin/finance/correct", edit), admin("POST", "/admin/finance/correct", edit)]);
+  const newId = edits.find((r) => r.status === 200)?.body.id;
+  const edited = await listed(earlier.slice(0, 7));
+  const corrected = edited.find((p) => p.id === newId);
+  const payroll = (await admin("GET", `/admin/finance/payroll?week=${week(earlier)}`)).body;
+  check("payroll: edits update amount, method and account once, preserving teacher, week and history", wrongMethod.status === 400
+    && edits.filter((r) => r.status === 200).length === 1 && edited.some((p) => p.id === edit.id && p.voidedAt)
+    && corrected?.amountCents === 40000 && corrected.teacherId === meli && corrected.method === "cash" && corrected.paidFrom === edit.paidFrom
+    && payroll?.recent.some((p) => p.id === newId && p.weekStart === week(earlier)), { edits, corrected });
 }
 
 // ---------- Teachers are paid on the week's last day with classes (usually Sunday) ----------

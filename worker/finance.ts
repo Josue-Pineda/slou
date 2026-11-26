@@ -1313,12 +1313,17 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     income: { table: "income_entries", date: "received_on" }, expenses: { table: "expenses", date: "spent_on" }, payments: { table: "teacher_payments", date: "paid_on" },
   };
   app.post("/admin/finance/correct", admin, async (c) => {
-    const b = await c.req.json<{ table?: string; id?: string; amountCents?: number; date?: string | null; concept?: string; note?: string | null }>();
+    const b = await c.req.json<{ table?: string; id?: string; amountCents?: number; date?: string | null; concept?: string; note?: string | null; method?: string; paidFrom?: string }>();
     const spec = CORRECTABLE[b.table ?? ""];
     if (!spec || !b.id) return bad(c, "not_found", 404);
     if (!isCents(b.amountCents, b.table === "income" ? 0 : 1)) return bad(c, "invalid_amount");
     if (b.date && !isDate(b.date)) return bad(c, "invalid_date");
     if (b.table === "payments" && (!b.date || b.date > localToday(c.env))) return bad(c, "invalid_date");
+    const method = b.table === "payments" && b.method !== undefined ? METHODS.find((m) => m === b.method) : null;
+    if (method === undefined) return bad(c, "invalid_method");
+    const changesAccount = b.table === "payments" && b.paidFrom !== undefined;
+    const paidFrom = changesAccount ? text(b.paidFrom, 40) : null;
+    if (changesAccount && !paidFrom) return bad(c, "invalid_paid_from");
     const row = await c.env.DB.prepare(`SELECT * FROM ${spec.table} WHERE id = ? AND voided_at IS NULL`).bind(b.id).first<Record<string, unknown>>();
     if (!row) return bad(c, "not_found", 404);
     const concept = b.table === "expenses" && b.concept !== undefined ? optText(b.concept, 80) : null;
@@ -1327,20 +1332,25 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const copy: Record<string, unknown> = { ...row, id, amount_cents: b.amountCents, created_by: c.get("user").id, created_at: now(), voided_at: null };
     if (b.date !== undefined) copy[spec.date] = b.date || null;
     if (concept) copy.concept = concept;
+    if (method) copy.method = method;
+    if (paidFrom && paidFrom !== row.paid_from) {
+      copy.paid_from = paidFrom;
+      copy.account_id = null; // Let the payment insert trigger resolve the account name.
+    }
     const original = optText(b.note ?? (row.note as string | null) ?? "", 160);
     copy.note = `${original ? `${original} · ` : ""}Corrige ${String(row.id).slice(0, 8)}`;
     const cols = Object.keys(copy);
     const corrections = [
       c.env.DB.prepare(`UPDATE ${spec.table} SET voided_at = ? WHERE id = ? AND voided_at IS NULL`).bind(now(), b.id),
-      c.env.DB.prepare(`INSERT INTO ${spec.table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).bind(...cols.map((k) => copy[k] ?? null)),
+      c.env.DB.prepare(`INSERT INTO ${spec.table} (${cols.join(", ")}) SELECT ${cols.map(() => "?").join(", ")} WHERE changes() = 1`).bind(...cols.map((k) => copy[k] ?? null)),
     ];
     if (b.table === "income") corrections.push(c.env.DB.prepare(
       `UPDATE invoices SET income_entry_id = ?, received_cents = ?,
        withholdings_confirmed = CASE WHEN ? <> ? OR (? IS NOT NULL AND ? <> paid_on) THEN 0 ELSE withholdings_confirmed END,
-       paid_on = COALESCE(?, paid_on) WHERE income_entry_id = ? AND voided_at IS NULL`,
+       paid_on = COALESCE(?, paid_on) WHERE income_entry_id = ? AND voided_at IS NULL AND changes() = 1`,
     ).bind(id, b.amountCents, b.amountCents, row.amount_cents, b.date ?? null, b.date ?? null, b.date ?? null, b.id));
-    await c.env.DB.batch(corrections);
-    return c.json({ id });
+    const [voided] = await c.env.DB.batch(corrections);
+    return voided.meta.changes ? c.json({ id }) : bad(c, "not_found", 404);
   });
 
   // ---------- income statement ----------

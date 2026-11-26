@@ -399,6 +399,18 @@ tr.voided td:last-child { text-decoration: none; }
 .teacher-grid, .source-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .teacher header { display: flex; justify-content: space-between; align-items: baseline; }
 .teacher.off { opacity: 0.6; }
+.teacher-payment-filter { display: flex; flex-direction: column; gap: 6px; max-width: 18rem; }
+.teacher-payment-list { list-style: none; padding: 0; margin: 0; }
+.teacher-payment-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 12px 0; }
+.teacher-payment-list > li + li { border-top: 1px solid var(--line); }
+.teacher-payment-info { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.teacher-payment-list .num { white-space: nowrap; }
+.teacher-payment-actions { display: flex; gap: 10px; }
+@media (max-width: 600px) {
+  .teacher-payment-list > li { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+  .teacher-payment-actions { grid-column: 1 / -1; }
+  .teacher-payment-actions button { min-height: 44px; }
+}
 .owed { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); }
 .owed.due { background: #f6e3d6; border-color: #e8c7b0; color: var(--cup-dark); }
 .owed strong { font-size: 1.125rem; }
