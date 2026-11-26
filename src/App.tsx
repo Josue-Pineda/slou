@@ -24,6 +24,7 @@ import Privacy from "./Privacy";
 import PurchaseDone from "./PurchaseDone";
 import StaffHome from "./StaffHome";
 import PayrollPage from "./Payroll";
+import PayrollProjection from "./PayrollProjection";
 import SchedulePage from "./ScheduleBoard";
 import BookingSettings from "./BookingSettings";
 import Messages from "./Messages";
@@ -132,6 +133,7 @@ export default function App() {
     if (path === "/admin/horario") return work(<SchedulePage {...props} />);
     if (path === "/admin/reservas") return work(<BookingSettings {...props} />);
     if (path === "/admin/pagos") return work(<PayrollPage {...props} />);
+    if (path === "/admin/pagos/simulador") return work(<PayrollProjection {...props} />);
     if (path.startsWith("/admin")) return work(<Home {...props} />);
   }
   if (role !== "customer") return <StaffHome config={config} user={me.user} onLogout={logout} />;

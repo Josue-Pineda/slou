@@ -10,6 +10,8 @@ import { FITUNE_SOURCE, fituneAutomatic } from "./fitune-sales";
 import { invoiceMath, ratesFor, splitWithVat, type InvoiceKind } from "./tax";
 import { paidVisits, personVisits, visitCaps } from "./platform-cap";
 import { paymentFees } from "./card-fees";
+import { ATTENDANCE_PAY_SQL, weeklyClassPay } from "./teacher-pay";
+import { payrollProjection } from "./payroll-projection";
 
 // Studio bookkeeping (admin-only): teachers and their pay, income by platform,
 // fixed and variable expenses, and the month's income statement.
@@ -339,13 +341,6 @@ function payRuleStatement(c: Ctx, id: string, b: TeacherChange) {
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(teacher_id, starts_on) DO UPDATE SET tiers_json = excluded.tiers_json, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
     .bind(id, b.tiersFrom, b.tiers === null ? null : JSON.stringify([...b.tiers!].sort((a, b) => a.minPeople - b.minPeople)), c.get("user").id, now());
 }
-// One resolver for recording, resetting, restoring and repricing automatic classes.
-const ATTENDANCE_PAY_SQL = (teacher: string, date: string, people: string) => `COALESCE(
-  (SELECT json_extract(tier.value, '$.rateCents') FROM json_each(
-    (SELECT tiers_json FROM teacher_pay_rules WHERE teacher_id = ${teacher} AND starts_on <= ${date} ORDER BY starts_on DESC LIMIT 1)
-  ) tier WHERE json_extract(tier.value, '$.minPeople') <= ${people}
-    ORDER BY json_extract(tier.value, '$.minPeople') DESC LIMIT 1),
-  (SELECT rate_cents FROM pay_tiers WHERE min_people <= ${people} ORDER BY min_people DESC LIMIT 1), 0)`;
 async function attendancePay(db: D1Database, teacherId: string, date: string, people: number) {
   const row = await db.prepare(`SELECT ${ATTENDANCE_PAY_SQL("?1", "?2", "?3")} AS cents`).bind(teacherId, date, people).first<{ cents: number }>();
   return row?.cents ?? 0;
@@ -735,7 +730,19 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   app.get("/admin/finance/payroll", admin, async (c) => {
     const db = c.env.DB;
     const today = localToday(c.env);
-    const [mon, sun] = weekOf(isDate(c.req.query("week")) ? c.req.query("week")! : today);
+    const selectedWeek = c.req.query("week");
+    const projection = c.req.query("projection");
+    if (projection !== undefined) {
+      if (!isMonth(projection) || !isDate(selectedWeek)) return bad(c, "invalid_date");
+      const date = new Date(`${selectedWeek}T00:00:00Z`);
+      if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== selectedWeek) return bad(c, "invalid_date");
+      const [mon, sun] = weekOf(selectedWeek);
+      if (!mon.startsWith(projection) && !sun.startsWith(projection)) return bad(c, "invalid_date");
+      const result = await payrollProjection(c.env, projection, mon, sun, c.req.query("edits"));
+      c.header("Cache-Control", "no-store");
+      return result ? c.json(result) : bad(c, "invalid_payroll_scenario");
+    }
+    const [mon, sun] = weekOf(isDate(selectedWeek) ? selectedWeek : today);
     const days = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(`${mon}T12:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
     const [teachers, classes, later, slots, overrides, extras, recent, added] = await db.batch([
       db.prepare(
@@ -1613,7 +1620,7 @@ export async function recordClass(c: Ctx, b: ClassInput): Promise<ClassResult> {
     const already = await db.prepare(
       "SELECT 1 FROM teacher_classes WHERE teacher_id = ? AND voided_at IS NULL AND class_date BETWEEN ? AND ? AND pay_cents > 0 LIMIT 1",
     ).bind(teacher.id, mon, sun).first();
-    pay = already ? 0 : teacher.rate_cents ?? 0;
+    pay = weeklyClassPay(teacher.rate_cents, !!already);
   }
   const id = crypto.randomUUID();
   try {

@@ -63,4 +63,46 @@ await req('PATCH', `/admin/finance/teachers/${t.id}`, { tiers: personal, tiersFr
 check('invalid ranges and dates reject atomically', !(await req('GET', '/admin/finance/teachers')).teachers.some((x) => x.name === 'Should not change'));
 await req('PATCH', `/admin/finance/teachers/${t.id}`, { tiers: null, tiersFrom: today });
 check('can return to general table from selected date', (await record(t.id, today, 0)).payCents === rate(0));
+
+// Two real planned classes straddle a month inside one Monday–Sunday week.
+const year = Number(today.slice(0, 4)) + 1;
+let inMonth = `${year}-04-01`;
+if (new Date(inMonth).getUTCDay() === 1) inMonth = `${year}-05-01`;
+const beforeMonth = new Date(Date.parse(inMonth) - 86400000).toISOString().slice(0, 10);
+const month = inMonth.slice(0, 7);
+const fixed = await req('POST', '/admin/finance/teachers', { name: `Sueldo QA ${Date.now()}`, scheme: 'weekly_fixed', rateCents: 56000 });
+await req('PATCH', `/admin/finance/teachers/${t.id}`, { tiersFrom: inMonth, tiers: [{ minPeople: 0, rateCents: 51000 }, { minPeople: 3, rateCents: 62000 }] });
+for (const date of [beforeMonth, inMonth]) {
+  await req('POST', '/staff/classes/extra', { date, time: '00:42', teacherId: fixed.id });
+}
+const quote = (selectedMonth, week, edits = [], status = 200) => {
+  const params = new URLSearchParams({ projection: selectedMonth, week, edits: JSON.stringify(edits) });
+  return req('GET', `/admin/finance/payroll?${params}`, undefined, status);
+};
+const original = await quote(month, inMonth);
+const planned = original.days.flatMap((d) => d.items).filter((i) => i.teacherId === fixed.id);
+check('projection charges a weekly salary once across a calendar month boundary',
+  planned.length === 2 && planned[0].date === beforeMonth && planned[0].cents === 56000 && planned[1].cents === 0);
+const edited = await quote(month, inMonth, [
+  { id: planned[0].id, teacherId: null, people: 0 },
+  { id: `extra:${inMonth}:00:43`, date: inMonth, time: '00:43', teacherId: t.id, people: 3 },
+]);
+check('removal and adding a class with dated attendance tiers update both totals',
+  edited.totals.weekCents - original.totals.weekCents === 62000 &&
+  edited.totals.monthCents - original.totals.monthCents === 56000 + 62000);
+const swap = await quote(month, inMonth, [{ id: planned[1].id, teacherId: t.id, people: 0 }]);
+check('reassigning a class uses the replacement teacher’s rule for that date',
+  swap.days.flatMap((d) => d.items).find((i) => i.id === planned[1].id)?.cents === 51000);
+await quote(month, inMonth, [{ id: planned[1].id, teacherId: t.id, people: 7 }], 400);
+await quote(month, inMonth, [{ id: `extra:${inMonth}:00:42`, date: inMonth, time: '00:42', teacherId: t.id, people: 1 }], 400);
+const current = await quote(today.slice(0, 7), today);
+const currentItems = current.days.flatMap((d) => d.items);
+check('recorded adjustments and cancelled classes stay in their actual state',
+  currentItems.find((i) => i.id === cancelled.id)?.state === 'cancelled' &&
+  currentItems.some((i) => i.state === 'extra' && i.cents === 2700) &&
+  currentItems.find((i) => i.id === special.id)?.state === 'recorded');
+await quote(today.slice(0, 7), today, [{ id: special.id, teacherId: null, people: 0 }], 400);
+assert.deepEqual(await quote(month, inMonth), original);
+assert.deepEqual(await req('GET', `/admin/finance/payments?month=${today.slice(0, 7)}`), paymentsBefore);
+check('simulations leave the real calendar and payments intact', true);
 console.log(`${passed} ALL PASSED`);

@@ -1,0 +1,94 @@
+.projection .page-head { align-items: start; gap: 12px; }
+.projection-section-head svg { width: 18px; height: 18px; }
+.projection-toolbar, .projection-section-head, .projection-day-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.projection-toolbar, .projection-section-head { flex-wrap: wrap; }
+.projection-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.projection-nav strong { text-align: center; }
+.projection-nav strong:first-letter { text-transform: uppercase; }
+.projection .projection-toolbar .seg > button[aria-pressed="true"] { background-color: var(--ink); color: var(--card); }
+.projection-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.projection-summary .kpi { min-width: 0; }
+.projection-summary .kpi strong, .projection-delta { overflow-wrap: anywhere; }
+.projection-delta { font-size: .8125rem; font-weight: 700; color: var(--ink); }
+.projection-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
+.projection-layout > .panel { min-width: 0; }
+.projection-calendar { container-type: inline-size; }
+.projection-calendar h2, .projection-teachers h2 { margin: 0; }
+.projection-week, .projection-month, .projection-day-tabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.projection-day { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.projection-day-head { min-width: 0; }
+.projection-day-head strong { font-size: .8125rem; font-weight: 700; }
+.projection-add-day { padding: 0; width: 44px; flex: 0 0 44px; height: 44px; border: 0; border-radius: 999px; background: var(--card-2); }
+.projection-add-day svg { vertical-align: middle; width: 16px; height: 16px; }
+.projection-day-head strong:first-letter { text-transform: uppercase; }
+.projection-day-short { display: none; }
+.projection-week .projection-day-head { gap: 4px; }
+.projection-week .projection-day-short { display: inline; }
+.projection-week .projection-day-long { display: none; }
+.projection-day-tabs { display: none; }
+.projection-weekday, .projection-outside, .projection-date { text-align: center; }
+.projection-weekday, .projection-outside { font-size: .75rem; font-weight: 600; color: var(--muted); }
+.projection-outside { align-self: center; }
+.projection-date { display: grid; gap: 2px; place-content: center; min-height: 52px; padding: 6px 0; border: 0; border-radius: 14px; background: var(--card-2); }
+.projection-date span { font-size: .6875rem; }
+.projection-date-cost { font-weight: 700; }
+.projection-date[aria-pressed="true"] { background: var(--ink); color: var(--card); }
+.projection-date:not([aria-pressed="true"]):hover { box-shadow: inset 0 0 0 1px var(--ink); }
+.projection-slot { display: grid; justify-items: start; gap: 3px; width: 100%; min-width: 0; padding: 10px; border: 0; border-radius: 14px; background: var(--card-2); text-align: left; color: var(--ink); }
+.projection-slot > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.projection-slot strong, .projection-slot-pay { font-size: .8125rem; font-weight: 700; }
+.projection-slot-time, .projection-slot-kind, .projection-empty { font-size: .75rem; color: var(--muted); }
+.projection-slot.changed { box-shadow: inset 0 0 0 2px var(--brand-primary); }
+.projection-slot.cancelled .projection-slot-pay { color: var(--danger); }
+button.projection-slot:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.projection-calendar[data-dragging] button.projection-slot { outline: 1px dashed var(--ink); outline-offset: -2px; }
+.projection-day-detail .projection-day { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.projection-day-detail .projection-day-head, .projection-day-detail .projection-empty { grid-column: 1 / -1; }
+.projection-teacher-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 8px; }
+.projection-drag-hint { font-size: .8125rem; }
+.projection-teacher { background: var(--card-2); padding: 12px; border-radius: 14px; display: grid; gap: 8px; min-width: 0; }
+.projection-teacher[draggable="true"] { cursor: grab; }
+.projection-teacher-name { display: flex; gap: 6px; align-items: start; }
+.projection-teacher-name > div { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.projection-teacher-name svg { width: 16px; height: 16px; margin-top: 2px; color: var(--muted); }
+.projection-teacher-name span, .projection-teacher dd { font-size: .8125rem; }
+.projection-teacher dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.projection-teacher dl > div { display: grid; gap: 2px; min-width: 0; }
+.projection-teacher dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.projection-form, .projection-form label { display: grid; gap: 8px; min-width: 0; }
+.projection-form { gap: 14px; }
+.projection-form select, .projection-form input { width: 100%; min-width: 0; }
+.projection-note { font-size: .875rem; }
+.projection :is(.projection-slot, .projection-date, .projection-add-day):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+@media (min-width: 1160px) {
+  .projection-layout { grid-template-columns: minmax(0, 1fr) minmax(215px, 22%); }
+  .projection-teacher-list { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 650px) {
+  .projection-day-tabs { display: grid; }
+  .projection-week { grid-template-columns: minmax(0, 1fr); }
+  .projection-week .projection-day:not([data-selected]) { display: none; }
+  .projection-week .projection-day-short { display: none; }
+  .projection-week .projection-day-long { display: inline; }
+  .projection-date .projection-date-cost { display: none; }
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .projection-drag-hint, .projection-teacher-name svg { display: none; }
+}
+@media (max-width: 760px) {
+  .projection-toolbar > .projection-nav { width: 100%; }
+  .projection-summary .kpi { padding: 14px; }
+  .projection-summary .kpi strong { font-size: 1.25rem; }
+  .projection-summary .kpi .muted { font-size: .75rem; }
+  .projection-layout > .panel { padding: 14px; }
+  .projection-day-detail .projection-day { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 405px) {
+  .projection-month .projection-date { position: relative; }
+  .projection-month .projection-date span { display: none; }
+  .projection-month .projection-date[data-has-classes]::after {
+    content: ""; position: absolute; bottom: 7px; left: calc(50% - 2px); width: 4px; height: 4px;
+    border-radius: 50%; background-color: currentColor;
+  }
+}

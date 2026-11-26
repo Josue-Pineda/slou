@@ -177,6 +177,7 @@ export const ERROR_TEXT: Record<string, string> = {
   tiers_need_zero: "La tarifa necesita una fila que empiece en 0 personas.",
   people_required: "Escribe cuántas personas llegaron: su pago depende de eso.",
   invalid_date: "Revisa la fecha.",
+  invalid_payroll_scenario: "Revisa el horario y la maestra. Si cambió la agenda, restablece la simulación.",
   invalid_amount: "Revisa el monto.",
   invoice_payment_short: "El depósito debe cubrir el total de la factura.",
   invoice_income_mismatch: "El depósito debe corresponder al cliente, al mes facturado y a la fecha del cobro.",
