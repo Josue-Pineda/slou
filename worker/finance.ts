@@ -365,6 +365,34 @@ export const OWED_SQL = `
   + COALESCE((SELECT SUM(amount_cents) FROM teacher_extras x WHERE x.teacher_id = t.id AND x.voided_at IS NULL AND x.extra_date >= t.balance_from), 0)
   - COALESCE((SELECT SUM(amount_cents) FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL AND p.paid_on >= t.balance_from), 0)`;
 
+// A re-logged slot can leave a payment with its former teacher. Only surface
+// cases where that week's payments exceed what she still has recorded there.
+const PAYMENT_WEEK_SQL = (p: string) => `COALESCE(${p}.week_start, date(${p}.paid_on, 'weekday 0', '-6 days'))`;
+const PAYMENT_REVIEW_SQL = `
+  WITH reassigned AS (
+    SELECT DISTINCT k.class_date, k.teacher_id AS new_teacher, old.teacher_id AS old_teacher,
+           date(k.class_date, 'weekday 0', '-6 days') AS week_start
+    FROM teacher_classes k JOIN teacher_classes old ON old.class_date = k.class_date
+      AND ((k.schedule_id IS NOT NULL AND k.schedule_id = old.schedule_id)
+        OR (k.day_plan_id IS NOT NULL AND k.day_plan_id = old.day_plan_id))
+    WHERE k.class_date <= ? AND k.voided_at IS NULL AND k.cancelled = 0 AND old.cancelled = 0
+      AND old.voided_at <= k.created_at AND old.teacher_id <> k.teacher_id
+  )
+  SELECT p.id, p.paid_on AS paidOn, p.amount_cents AS amountCents, former.name AS previousTeacher,
+         current.id AS currentTeacherId, current.name AS currentTeacher, MIN(m.class_date) AS classDate
+  FROM reassigned m JOIN teachers former ON former.id = m.old_teacher JOIN teachers current ON current.id = m.new_teacher
+  JOIN teacher_payments p ON p.teacher_id = m.old_teacher AND ${PAYMENT_WEEK_SQL("p")} = m.week_start
+  WHERE p.voided_at IS NULL AND p.paid_on >= former.balance_from AND m.class_date >= former.balance_from
+    AND (SELECT SUM(q.amount_cents) FROM teacher_payments q WHERE q.teacher_id = m.old_teacher
+          AND ${PAYMENT_WEEK_SQL("q")} = m.week_start AND q.voided_at IS NULL AND q.paid_on >= former.balance_from)
+      > COALESCE((SELECT SUM(c.pay_cents) FROM teacher_classes c WHERE c.teacher_id = m.old_teacher
+          AND c.class_date BETWEEN m.week_start AND date(m.week_start, '+6 days')
+          AND c.class_date >= former.balance_from AND c.voided_at IS NULL), 0)
+      + COALESCE((SELECT SUM(x.amount_cents) FROM teacher_extras x WHERE x.teacher_id = m.old_teacher
+          AND x.extra_date BETWEEN m.week_start AND date(m.week_start, '+6 days')
+          AND x.extra_date >= former.balance_from AND x.voided_at IS NULL), 0)
+  GROUP BY p.id, m.new_teacher ORDER BY classDate DESC, p.paid_on DESC`;
+
 export { isMonth, shiftMonth, weekOf };
 
 export function registerFinanceRoutes(app: Hono<AppEnv>) {
@@ -668,7 +696,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const month = monthOf(c);
     const { results } = await c.env.DB.prepare(
       `SELECT p.id, p.teacher_id AS teacherId, t.name AS teacher, p.paid_on AS date, p.amount_cents AS amountCents,
-              p.method, p.paid_from AS paidFrom, p.note, p.voided_at AS voidedAt
+              p.method, p.paid_from AS paidFrom, ${PAYMENT_WEEK_SQL("p")} AS weekStart, p.note, p.voided_at AS voidedAt
        FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id
        WHERE substr(p.paid_on, 1, 7) = ? ORDER BY p.paid_on DESC, p.created_at DESC`,
     )
@@ -744,13 +772,14 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     }
     const [mon, sun] = weekOf(isDate(selectedWeek) ? selectedWeek : today);
     const days = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(`${mon}T12:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
-    const [teachers, classes, later, slots, overrides, extras, recent, added] = await db.batch([
+    const [teachers, classes, later, slots, overrides, extras, recent, added, reviews] = await db.batch([
       db.prepare(
         `SELECT t.id, t.name, t.pay_scheme AS scheme, t.rate_cents AS rateCents, (${UNPAID}) AS partner, ${OWED_SQL} AS owedCents, t.balance_from AS balanceFrom,
            (SELECT p.method FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastMethod,
-           (SELECT p.paid_from FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastPaidFrom
+           (SELECT p.paid_from FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastPaidFrom,
+           COALESCE((SELECT SUM(p.amount_cents) FROM teacher_payments p WHERE p.teacher_id = t.id AND ${PAYMENT_WEEK_SQL("p")} = ? AND p.voided_at IS NULL), 0) AS registeredWeekCents
          FROM teachers t WHERE t.active = 1 ORDER BY partner, t.name`,
-      ),
+      ).bind(mon),
       db.prepare(
         `SELECT k.id, k.teacher_id AS teacherId, k.class_date AS date, k.class_time AS time, k.cancelled, k.people, k.pay_cents AS payCents,
                 k.pay_custom AS custom, k.note, k.schedule_id AS scheduleId, k.day_plan_id AS planId, src.name AS client
@@ -774,6 +803,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       ),
       // Money owed that is not a class: bonuses, extra work, a difference paid on purpose.
       db.prepare("SELECT id, teacher_id AS teacherId, extra_date AS date, amount_cents AS amountCents, concept FROM teacher_extras WHERE voided_at IS NULL AND extra_date BETWEEN ? AND ? ORDER BY created_at").bind(mon, sun),
+      db.prepare(PAYMENT_REVIEW_SQL).bind(sun),
     ]);
     type K = { id: string; teacherId: string; date: string; time: string | null; cancelled: number; people: number | null; payCents: number; custom: number; note: string | null; scheduleId: string | null; planId: string | null; client: string | null };
     type X = { id: string; teacherId: string; date: string; amountCents: number; concept: string };
@@ -791,7 +821,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
         .filter((x) => x.date === day && x.teacherId === teacherId && !done.has(x.id)).map((x) => ({ time: x.time, client: null }));
       return [...fromTimetable, ...fromExtras].sort((a, b) => a.time.localeCompare(b.time));
     };
-    type T = { id: string; name: string; scheme: string; rateCents: number | null; partner: number; owedCents: number; balanceFrom: string; lastMethod: string | null; lastPaidFrom: string | null };
+    type T = { id: string; name: string; scheme: string; rateCents: number | null; partner: number; owedCents: number; balanceFrom: string; lastMethod: string | null; lastPaidFrom: string | null; registeredWeekCents: number };
     const studioAccount = await db.prepare("SELECT name FROM money_accounts WHERE id = 'acc-slou'").first<{ name: string }>();
     const rows = (teachers.results as T[]).map((t) => {
       const perDay = days.map((day) => {
@@ -827,6 +857,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       return {
         id: t.id, name: t.name, partner: !!t.partner, scheme: t.scheme, perClassCents: t.scheme === "per_class_flat" ? t.rateCents : null,
         days: perDay, weekCents, paidCents: weekCents - pendingCents + creditCents, pendingCents, creditCents,
+        registeredWeekCents: t.registeredWeekCents,
         // What she is still owed from weeks before this one.
         earlierCents: owedUpToWeek - pendingCents,
         upcoming: perDay.reduce((n, d) => n + d.upcoming, 0),
@@ -834,12 +865,12 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       };
     });
     const tiers = await db.prepare("SELECT min_people AS minPeople, rate_cents AS rateCents FROM pay_tiers ORDER BY min_people").all();
-    return c.json({ today, week: { start: mon, end: sun, days, payOn: await payDayOf(db, mon, sun, today) }, teachers: rows, recent: recent.results, tiers: tiers.results });
+    return c.json({ today, week: { start: mon, end: sun, days, payOn: await payDayOf(db, mon, sun, today) }, teachers: rows, recent: recent.results, reviews: reviews.results, tiers: tiers.results });
   });
 
   // Several payments in one go ("Pagar a todas"), one statement; returns their ids for "Deshacer".
   app.post("/admin/finance/payments/batch", admin, async (c) => {
-    const b = await c.req.json<{ date?: string; weekStart?: string; payments?: { teacherId?: string; amountCents?: number; method?: string; paidFrom?: string }[] }>();
+    const b = await c.req.json<{ date?: string; weekStart?: string; payments?: { teacherId?: string; amountCents?: number; method?: string; paidFrom?: string; note?: string }[] }>();
     const today = localToday(c.env);
     // A payment already made: any past day, never a future one.
     if (b.date !== undefined && (!isDate(b.date) || b.date > today)) return bad(c, "invalid_date");
@@ -853,7 +884,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       const method = METHODS.find((m) => m === p.method);
       const paidFrom = text(p.paidFrom, 40);
       if (typeof p.teacherId !== "string" || !isCents(p.amountCents, 1) || !method || !paidFrom) return bad(c, "invalid_amount");
-      rows.push({ id: crypto.randomUUID(), teacherId: p.teacherId, amountCents: p.amountCents, method, paidFrom });
+      rows.push({ id: crypto.randomUUID(), teacherId: p.teacherId, amountCents: p.amountCents, method, paidFrom, note: optText(p.note, 160) });
     }
     // All or nothing: check every teacher before writing a single payment.
     const ids = [...new Set(rows.map((r) => r.teacherId))];
@@ -861,7 +892,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (found?.n !== ids.length) return bad(c, "teacher_not_found", 404);
     await c.env.DB.prepare(
       `INSERT INTO teacher_payments (id, teacher_id, paid_on, amount_cents, method, paid_from, note, week_start, created_by, created_at)
-       SELECT j.value ->> 'id', j.value ->> 'teacherId', ?, j.value ->> 'amountCents', j.value ->> 'method', ${ACCOUNT_NAME_SQL("(j.value ->> 'paidFrom')")}, NULL, ?, ?, ?
+       SELECT j.value ->> 'id', j.value ->> 'teacherId', ?, j.value ->> 'amountCents', j.value ->> 'method', ${ACCOUNT_NAME_SQL("(j.value ->> 'paidFrom')")}, j.value ->> 'note', ?, ?, ?
        FROM json_each(?) j`,
     ).bind(date, weekStart, c.get("user").id, now(), JSON.stringify(rows)).run();
     return c.json({ ids: rows.map((r) => r.id) });
@@ -1313,7 +1344,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     income: { table: "income_entries", date: "received_on" }, expenses: { table: "expenses", date: "spent_on" }, payments: { table: "teacher_payments", date: "paid_on" },
   };
   app.post("/admin/finance/correct", admin, async (c) => {
-    const b = await c.req.json<{ table?: string; id?: string; amountCents?: number; date?: string | null; concept?: string; note?: string | null; method?: string; paidFrom?: string }>();
+    const b = await c.req.json<{ table?: string; id?: string; amountCents?: number; date?: string | null; concept?: string; note?: string | null; method?: string; paidFrom?: string; teacherId?: string }>();
     const spec = CORRECTABLE[b.table ?? ""];
     if (!spec || !b.id) return bad(c, "not_found", 404);
     if (!isCents(b.amountCents, b.table === "income" ? 0 : 1)) return bad(c, "invalid_amount");
@@ -1326,6 +1357,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (changesAccount && !paidFrom) return bad(c, "invalid_paid_from");
     const row = await c.env.DB.prepare(`SELECT * FROM ${spec.table} WHERE id = ? AND voided_at IS NULL`).bind(b.id).first<Record<string, unknown>>();
     if (!row) return bad(c, "not_found", 404);
+    const teacherId = b.table === "payments" ? b.teacherId : undefined;
+    if (teacherId !== undefined && !(typeof teacherId === "string" && await c.env.DB.prepare("SELECT 1 FROM teachers WHERE id = ?").bind(teacherId).first())) return bad(c, "teacher_not_found", 404);
     const concept = b.table === "expenses" && b.concept !== undefined ? optText(b.concept, 80) : null;
     if (b.table === "expenses" && b.concept !== undefined && !concept) return bad(c, "invalid_concept");
     const id = crypto.randomUUID();
@@ -1333,6 +1366,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (b.date !== undefined) copy[spec.date] = b.date || null;
     if (concept) copy.concept = concept;
     if (method) copy.method = method;
+    if (teacherId !== undefined) copy.teacher_id = teacherId;
     if (paidFrom && paidFrom !== row.paid_from) {
       copy.paid_from = paidFrom;
       copy.account_id = null; // Let the payment insert trigger resolve the account name.

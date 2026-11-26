@@ -1813,6 +1813,32 @@ check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
     && payroll?.recent.some((p) => p.id === newId && p.weekStart === week(earlier)), { edits, corrected });
 }
 
+// ---------- Reassigned classes with a payment still on the former teacher ----------
+{
+  const former = (await admin("POST", "/admin/finance/teachers", { name: `Titular ${run}`, scheme: "per_class_flat", rateCents: 20000 })).body.id;
+  const substitute = (await admin("POST", "/admin/finance/teachers", { name: `Suplente ${run}`, scheme: "per_class_flat", rateCents: 20000 })).body.id;
+  const date = new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10);
+  const plan = (await admin("POST", "/staff/classes/extra", { date, time: "19:37", teacherId: former })).body.id;
+  const first = await admin("POST", "/admin/finance/classes", { teacherId: former, planId: plan, date, people: 3 });
+  const payment = await admin("POST", "/admin/finance/payments/batch", { date, weekStart: date, payments: [{ teacherId: former, amountCents: 20000, method: "transfer", paidFrom: "SLOU", note: "Referencia del banco" }] });
+  const id = payment.body?.ids?.[0];
+  const board = async () => (await admin("GET", `/admin/finance/payroll?week=${date}`)).body;
+  const normal = await board();
+  await admin("POST", `/admin/finance/classes/${first.body.id}/void`);
+  const replacement = await admin("POST", "/admin/finance/classes", { teacherId: substitute, planId: plan, date, people: 3 });
+  const changed = await board();
+  check("payroll: a reassigned class flags the original payment without counting it for the substitute", replacement.status === 200
+    && !normal.reviews.some((x) => x.id === id) && changed.reviews.some((x) => x.id === id && x.amountCents === 20000 && x.currentTeacher === `Suplente ${run}`)
+    && changed.teachers.find((x) => x.id === substitute)?.registeredWeekCents === 0, { changed: changed.reviews });
+  const edited = await admin("POST", "/admin/finance/correct", { table: "payments", id, teacherId: substitute, amountCents: 20000, date });
+  const resolved = await board();
+  const list = (await admin("GET", `/admin/finance/payments?month=${date.slice(0, 7)}`)).body.payments;
+  check("payroll: correcting the beneficiary resolves the review and preserves week and payment reference", edited.status === 200
+    && !resolved.reviews.some((x) => x.id === id) && resolved.teachers.find((x) => x.id === substitute)?.registeredWeekCents === 20000
+    && list.some((x) => x.id === edited.body.id && x.teacherId === substitute && x.weekStart === normal.week.start && x.note.startsWith("Referencia del banco"))
+    && list.some((x) => x.id === id && x.voidedAt), { resolved: resolved.reviews, edited: edited.body });
+}
+
 // ---------- Teachers are paid on the week's last day with classes (usually Sunday) ----------
 {
   const year = 1000 + Math.floor(Math.random() * 190);

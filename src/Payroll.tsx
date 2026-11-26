@@ -19,10 +19,12 @@ interface DayCell { date: string; classes: number; cancelled: number; people: nu
 interface Row {
   id: string; name: string; partner: boolean; scheme: string; perClassCents: number | null; days: DayCell[];
   weekCents: number; paidCents: number; pendingCents: number; earlierCents: number; creditCents: number; upcoming: number;
+  registeredWeekCents: number;
   lastMethod: Method; lastPaidFrom: string; owedCents?: number;
 }
 interface Recent { id: string; teacher: string; date: string; amountCents: number; method: Method; paidFrom: string; weekStart: string | null }
-interface Board { today: string; week: { start: string; end: string; days: string[]; payOn: string }; teachers: Row[]; recent: Recent[]; tiers: { minPeople: number; rateCents: number }[] }
+interface PaymentReview { id: string; paidOn: string; amountCents: number; previousTeacher: string; currentTeacherId: string; currentTeacher: string; classDate: string }
+interface Board { today: string; week: { start: string; end: string; days: string[]; payOn: string }; teachers: Row[]; recent: Recent[]; reviews: PaymentReview[]; tiers: { minPeople: number; rateCents: number }[] }
 
 const METHOD: Record<Method, string> = { transfer: "Transferencia", cash: "Efectivo" };
 const hour = (t: string | null) => clock(t, "Sin hora");
@@ -46,6 +48,7 @@ const why = (r: Row, k: Item) =>
   : k.people != null ? filled(k.people) : "";
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" });
 const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
+const reviewHref = (r: PaymentReview) => `/admin/finanzas/maestras?mes=${r.paidOn.slice(0, 7)}&pago=${encodeURIComponent(r.id)}`;
 // Ways to order the week's cards; the biggest pay comes first by default.
 const classesOf = (r: Row) => r.days.reduce((n, x) => n + x.classes, 0);
 const SORTS: { key: string; label: string; by: (a: Row, b: Row) => number }[] = [
@@ -93,12 +96,12 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
     api(`/admin/finance/extras/${k.id}/void`, { method: "POST" })
       .then(() => { toast(`Monto adicional de ${r.name} anulado`, "ok", { label: "Deshacer", run: () => api(`/admin/finance/extras/${k.id}/restore`, { method: "POST" }).then(load) }); load(); })
       .catch((e) => toast(errorText(e), "error"));
-  const pay = async (rows: { row: Row; cents: number; method: Method; paidFrom: string }[], date = payDate ?? d?.week.payOn) => {
+  const pay = async (rows: { row: Row; cents: number; method: Method; paidFrom: string; note?: string }[], date = payDate ?? d?.week.payOn) => {
     setBusy(rows.length === 1 ? rows[0].row.id : "all");
     try {
       const { ids } = await api<{ ids: string[] }>("/admin/finance/payments/batch", {
         method: "POST",
-        body: { date, weekStart: d!.week.start, payments: rows.map((r) => ({ teacherId: r.row.id, amountCents: r.cents, method: r.method, paidFrom: r.paidFrom })) },
+        body: { date, weekStart: d!.week.start, payments: rows.map((r) => ({ teacherId: r.row.id, amountCents: r.cents, method: r.method, paidFrom: r.paidFrom, note: r.note })) },
       });
       const total = rows.reduce((n, r) => n + r.cents, 0);
       const when = date && date !== d!.today ? ` · ${day(date)}` : "";
@@ -116,7 +119,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
   // Payments cover the oldest classes first, so "pay" settles earlier weeks too.
   const due = (t: Row) => t.pendingCents + t.earlierCents;
   const payable = teachers.filter((t) => !t.partner && due(t) > 0);
-  const totals = teachers.reduce((a, t) => ({ week: a.week + t.weekCents, paid: a.paid + t.paidCents, pending: a.pending + (t.partner ? 0 : due(t)) }), { week: 0, paid: 0, pending: 0 });
+  const totals = teachers.reduce((a, t) => ({ week: a.week + t.weekCents, paid: a.paid + t.registeredWeekCents, pending: a.pending + (t.partner ? 0 : due(t)) }), { week: 0, paid: 0, pending: 0 });
   const order = SORTS.find((x) => x.key === sort) ?? SORTS[0];
   const shown = teachers
     .filter((t) => !q.trim() || fold(t.name).includes(fold(q.trim())))
@@ -144,9 +147,19 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
       <TeacherTools onSaved={load} />
       {!d ? <Loading /> : (
         <>
+          {d.reviews?.length ? <section className="panel" id="pagos-reasignados">
+            <h2>Pagos de clases reasignadas</h2>
+            <p className="muted small">Coteja estos movimientos con el banco antes de registrar otro pago por las mismas clases.</p>
+            <ul className="changes">
+              {d.reviews.map((r) => <li key={`${r.id}-${r.currentTeacher}`}>
+                <span>{r.currentTeacher} cubrió clases de {r.previousTeacher} el {short(r.classDate)}. Figura un pago de <strong>{mxn(r.amountCents)}</strong> del {short(r.paidOn)} a {r.previousTeacher}.</span>{" "}
+                <a className="link" href={reviewHref(r)}>Revisar pago</a>
+              </li>)}
+            </ul>
+          </section> : null}
           <div className="kpis">
             <div className="kpi feature"><span className="tag">Generado en la semana</span><strong>{mxn(totals.week)}</strong><span className="muted">{teachers.reduce((n, t) => n + t.days.reduce((m, x) => m + x.classes, 0), 0)} clases</span></div>
-            <div className="kpi"><span className="tag">Pagado</span><strong>{mxn(totals.paid)}</strong></div>
+            <div className="kpi"><span className="tag">Pagos registrados para la semana</span><strong>{mxn(totals.paid)}</strong></div>
             <div className={totals.pending ? "kpi due" : "kpi"}><span className="tag">Por pagar</span><strong>{mxn(totals.pending)}</strong>
               {payable.length > 1 ? <button className="primary small" disabled={!!busy} onClick={() => setAll(true)}>Pagar a todas</button> : null}
             </div>
@@ -209,11 +222,12 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
                 {r.partner ? null : (
                   <div className="pay-foot">
                     <p className="small-note">
-                      Semana {mxn(r.weekCents)}{r.paidCents ? ` · pagado ${mxn(r.paidCents)}` : ""} · <strong className={r.pendingCents ? "due-text" : "ok-text"}>{r.pendingCents ? `por pagar ${mxn(r.pendingCents)}` : r.weekCents ? "pagada" : "sin clases"}</strong>
+                      Semana {mxn(r.weekCents)}{r.weekCents || r.registeredWeekCents ? ` · pagos registrados ${mxn(r.registeredWeekCents)}` : ""} · <strong className={r.pendingCents ? "due-text" : "ok-text"}>{r.pendingCents ? `por pagar ${mxn(r.pendingCents)}` : r.weekCents ? "cubierta" : "sin clases"}</strong>
                       {r.earlierCents ? <span className="due-text"> · debe {mxn(r.earlierCents)} de semanas anteriores</span> : null}
-                      {r.creditCents ? <span className="ok-text"> · {mxn(r.creditCents)} a favor (se le pagó de más)</span> : null}
+                      {r.creditCents ? <span className="ok-text"> · {mxn(r.creditCents)} de saldo a favor acumulado</span> : null}
                     </p>
                     <div className="pay-actions">
+                      {d.reviews?.some((review) => review.currentTeacherId === r.id) ? <a className="link small" href="#pagos-reasignados">Revisar pagos previos</a> : null}
                       <button className="link small" onClick={() => setExtra(r)}>Monto adicional</button>
                       <button className="link small" onClick={() => setOther(r)}>Otro monto</button>
                       {due(r) > 0 ? (
@@ -265,14 +279,14 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
 
       {other && d ? (
         <OtherAmount row={other} due={due(other)} method={methodOf(other)} today={d.today} payOn={payDate ?? d.week.payOn} onClose={() => setOther(null)}
-          onPay={async (cents, m, paidFrom, date, extraConcept) => {
+          onPay={async (cents, m, paidFrom, date, extraConcept, note) => {
             setOther(null);
             // The difference is part of her pay: record it first so the week adds up to what was paid.
             if (extraConcept) {
               try { await api("/admin/finance/extras", { method: "POST", body: { teacherId: other.id, date, amountCents: cents - due(other), concept: extraConcept } }); }
               catch (e) { toast(errorText(e), "error"); return; }
             }
-            pay([{ row: other, cents, method: m, paidFrom }], date);
+            pay([{ row: other, cents, method: m, paidFrom, note }], date);
           }} />
       ) : null}
       {extra && d ? <ExtraAmount row={extra} today={d.today} weekEnd={d.week.end} onClose={() => setExtra(null)} onSaved={(msg) => { setExtra(null); toast(msg, "ok"); load(); }} /> : null}
@@ -313,14 +327,14 @@ function PaymentDate({ payment, today, onClose, onSaved }: { payment: Recent; to
 // Partial payment, more than she is owed, another day or another account. Paying
 // more asks what the difference is: part of her pay (it is added as an extra
 // amount, so the week matches what she got) or an advance that stays in her favor.
-function OtherAmount({ row, due, method, today, payOn, onClose, onPay }: { row: Row; due: number; method: Method; today: string; payOn: string; onClose: () => void; onPay: (cents: number, m: Method, paidFrom: string, date: string, extraConcept: string | null) => void }) {
-  const [f, setF] = useState({ amount: "", method, paidFrom: row.lastPaidFrom, date: payOn, diff: "extra" as "extra" | "advance", concept: "Ajuste de pago" });
+function OtherAmount({ row, due, method, today, payOn, onClose, onPay }: { row: Row; due: number; method: Method; today: string; payOn: string; onClose: () => void; onPay: (cents: number, m: Method, paidFrom: string, date: string, extraConcept: string | null, note: string) => void }) {
+  const [f, setF] = useState({ amount: "", method, paidFrom: row.lastPaidFrom, date: payOn, diff: "extra" as "extra" | "advance", concept: "Ajuste de pago", note: "" });
   const cents = pesos(f.amount || "0");
   const over = cents - due;
   const ok = cents > 0 && (over <= 0 || f.diff === "advance" || !!f.concept.trim());
   return (
     <Modal title={`Pago a ${row.name}`} onClose={onClose}>
-      <form className="product-form pay-form" onSubmit={(e) => { e.preventDefault(); if (ok) onPay(cents, f.method, f.paidFrom.trim() || row.lastPaidFrom, f.date, over > 0 && f.diff === "extra" ? f.concept.trim() : null); }}>
+      <form className="product-form pay-form" onSubmit={(e) => { e.preventDefault(); if (ok) onPay(cents, f.method, f.paidFrom.trim() || row.lastPaidFrom, f.date, over > 0 && f.diff === "extra" ? f.concept.trim() : null, f.note.trim()); }}>
         <label><span className="tag">Monto <span className="muted">· semana {mxn(row.pendingCents)}{row.earlierCents ? ` + ${mxn(row.earlierCents)} anterior` : ""}</span></span><input className="amount-input" required autoFocus inputMode="decimal" placeholder="$0" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
         {over > 0 ? (
           <fieldset className="diff-choice">
@@ -337,6 +351,7 @@ function OtherAmount({ row, due, method, today, payOn, onClose, onPay }: { row: 
           <label><span className="tag">Día</span><input type="date" required max={today} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
           <label><span className="tag">Salió de</span><input required value={f.paidFrom} onChange={(e) => setF({ ...f, paidFrom: e.target.value })} /></label>
         </div>
+        <label><span className="tag">Referencia o persona que recibió el pago</span><input maxLength={160} placeholder="Opcional" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
         <button type="submit" className="primary big" disabled={!ok}>{cents > 0 ? `Registrar ${mxn(cents)}` : "Escribe el monto"}</button>
       </form>
     </Modal>
