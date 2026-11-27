@@ -6,11 +6,11 @@ struct AgendaView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                PillSwitch(selection: $view, options: [("record", "Registrar"), ("bookings", "Horario y reservas")]).padding(.horizontal, 16).padding(.bottom, 8)
+                PillSwitch(selection: $view, options: [("record", "Registrar"), ("bookings", "Reservas")]).padding(.horizontal, 16).padding(.bottom, 8)
                 if view == "record" { AttendanceView() } else { BookingsAgendaView() }
             }
             .background(Color.page)
-            .staffAccountMenu("Clases")
+            .staffAccountMenu("Agenda y reservas")
         }
     }
     static func iso(_ d: Date) -> String { BookingsAgendaView.iso(d) }

@@ -1,9 +1,8 @@
 import SwiftUI
 
 // The app for reception and admins: the counter work, native. Agenda (classes,
-// beds and arrivals) and Venta for everyone; reception also has Clientas. Admins
-// get Resumen, Nómina (paying teachers) and Estadísticas (the month's money) in
-// its place; Clientas stays one tap away from Resumen and from Venta. Imports
+// beds and arrivals) and Nueva venta for everyone. Reception also has Directorio.
+// Admins get Inicio, Nómina and Finanzas, with Directorio available from Inicio. Imports
 // and the rest of the admin stay on the web, in the account menu.
 
 @MainActor
@@ -30,14 +29,14 @@ struct StaffTabs: View {
 
     var body: some View {
         TabView(selection: $staff.tab) {
-            if isAdmin { SummaryView().tabItem { Label("Resumen", systemImage: "chart.bar") }.tag("resumen") }
-            AgendaView().tabItem { Label { Text("Clases") } icon: { Image(uiImage: PilatesSymbol.booking.image).renderingMode(.template) } }.tag("agenda")
+            if isAdmin { SummaryView().tabItem { Label("Inicio", systemImage: "chart.bar") }.tag("resumen") }
+            AgendaView().tabItem { Label { Text("Agenda") } icon: { Image(uiImage: PilatesSymbol.booking.image).renderingMode(.template) } }.tag("agenda")
             if isAdmin { PayrollView().tabItem { Label("Nómina", systemImage: "banknote") }.tag("nomina") }
-            NewSaleView().tabItem { Label("Venta", systemImage: "cart") }.tag("venta")
+            NewSaleView().tabItem { Label("Nueva venta", systemImage: "cart") }.tag("venta")
             if isAdmin {
-                StatsView().tabItem { Label("Estadísticas", systemImage: "chart.pie") }.tag("estadisticas")
+                StatsView().tabItem { Label("Finanzas", systemImage: "chart.pie") }.tag("estadisticas")
             } else {
-                ClientsView().tabItem { Label("Clientas", systemImage: "person.2") }.tag("clientas")
+                ClientsView().tabItem { Label("Directorio", systemImage: "person.2") }.tag("clientas")
             }
         }
         .environmentObject(staff)
@@ -332,7 +331,7 @@ struct ClientsView: View {
     var body: some View {
         NavigationStack {
             ClientSearchList()
-                .staffAccountMenu("Clientas")
+                .staffAccountMenu("Directorio")
         }
     }
 }
@@ -534,7 +533,7 @@ struct SummaryView: View {
                         alerts(h)
                         SectionTitle("Hoy")
                         HStack(spacing: 12) {
-                            Link(destination: APIConfig.base.appending(path: "staff/hoy")) { MetricTile(label: "Ventas de hoy", value: Money.mxn(h.sales.cents), note: h.sales.sales == 1 ? "1 ticket" : "\(h.sales.sales) tickets", dark: true) }.buttonStyle(.plain)
+                            Link(destination: APIConfig.base.appending(path: "staff/hoy")) { MetricTile(label: "Tickets del día", value: Money.mxn(h.sales.cents), note: h.sales.sales == 1 ? "1 ticket" : "\(h.sales.sales) tickets", dark: true) }.buttonStyle(.plain)
                             Button { staff.tab = "agenda" } label: { MetricTile(label: "Clases registradas", value: "\(h.classes.recorded)/\(h.classes.scheduled)",
                                        note: h.classes.recorded < h.classes.scheduled ? "faltan \(h.classes.scheduled - h.classes.recorded)" : "todas al día", index: 1) }.buttonStyle(.plain)
                         }
@@ -554,11 +553,11 @@ struct SummaryView: View {
                     }
                     SectionTitle("Atajos")
                     VStack(spacing: 0) {
-                        NavigationLink { ClientSearchList().navigationTitle("Clientas") } label: { RowLabel(text: "Clientas", icon: "person.2") }
+                        NavigationLink { ClientSearchList().navigationTitle("Directorio") } label: { RowLabel(text: "Directorio", icon: "person.2") }
                         Divider().padding(.leading, 52)
                         NavigationLink { AdminManagementView() } label: { RowLabel(text: "Administrar catálogos", icon: "slider.horizontal.3") }
                         Divider().padding(.leading, 52)
-                        NavigationLink { ProductsAdminView() } label: { RowLabel(text: "Productos y precios", icon: "tag") }
+                        NavigationLink { ProductsAdminView() } label: { RowLabel(text: "Productos y paquetes", icon: "tag") }
                     }
                     .background(Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     SectionTitle("Comunidad")
@@ -566,7 +565,7 @@ struct SummaryView: View {
                         NavigationLink { CommunityView(staff: true) } label: { RowLabel(text: "Publicaciones", icon: "bubble.left.and.bubble.right") }
                         Divider().padding(.leading, 52)
                         NavigationLink { ReportsView() } label: {
-                            RowLabel(text: reports > 0 ? "Reportes por revisar (\(reports))" : "Reportes", icon: "flag", tint: reports > 0 ? .danger : .ink)
+                            RowLabel(text: reports > 0 ? "Reportes de publicaciones (\(reports))" : "Reportes de publicaciones", icon: "flag", tint: reports > 0 ? .danger : .ink)
                         }
                     }
                     .background(Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -579,8 +578,8 @@ struct SummaryView: View {
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }
             .background(Color.page)
-            .staffAccountMenu("Resumen")
-            .navigationDestination(isPresented: $clients) { ClientSearchList().navigationTitle("Clientas") }
+            .staffAccountMenu("Inicio")
+            .navigationDestination(isPresented: $clients) { ClientSearchList().navigationTitle("Directorio") }
             .refreshable { await load() }
             .task { await load() }
         }

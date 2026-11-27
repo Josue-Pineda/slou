@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-// Estadísticas, for admins: the month's result, income and expenses at a glance
+// Finance, for admins: the month's result, income and expenses at a glance
 // (/admin/finance/summary, the same numbers as Finanzas on the web), with
 // registering an expense or an income one tap away. Also the charts Resumen
 // shows from /staff/home, and the catalog editor (/staff/catalog).
@@ -189,7 +189,7 @@ private struct Legend: View {
     }
 }
 
-// MARK: - Estadísticas
+// MARK: - Resumen del mes
 
 struct StatsView: View {
     @State private var month: String?
@@ -241,7 +241,7 @@ struct StatsView: View {
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }
             .background(Color.page)
-            .staffAccountMenu("Estadísticas")
+            .staffAccountMenu("Resumen del mes")
             .refreshable { await load() }
             .task(id: month) { await load() }
             .sheet(item: $sheet) { s in
@@ -699,7 +699,7 @@ struct ProductsAdminView: View {
             if let error { Text(error).foregroundStyle(Color.danger) }
         }
         .scrollContentBackground(.hidden).background(Color.page)
-        .navigationTitle("Productos").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Productos y paquetes").navigationBarTitleDisplayMode(.inline)
         .overlay { if !loaded { SkeletonList() } }
         .refreshable { await load() }
         .task { await load() }

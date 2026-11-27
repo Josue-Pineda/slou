@@ -419,7 +419,7 @@ struct ReportsView: View {
             }
         }
         .scrollContentBackground(.hidden).background(Color.page)
-        .navigationTitle("Reportes")
+        .navigationTitle("Reportes de publicaciones")
         .refreshable { await load() }
         .task { await load() }
     }
