@@ -11,7 +11,8 @@ import { invoiceMath, ratesFor, splitWithVat, type InvoiceKind } from "./tax";
 import { paidVisits, personVisits, visitCaps } from "./platform-cap";
 import { paymentFees } from "./card-fees";
 import { ATTENDANCE_PAY_SQL, weeklyClassPay } from "./teacher-pay";
-import { payrollProjection } from "./payroll-projection";
+import { comparePayrollScenarios, isPayrollDate, payrollProjection } from "./payroll-projection";
+import { payrollScenariosForWeek, readPayrollScenarios, savePayrollScenario } from "./payroll-scenarios";
 
 // Studio bookkeeping (admin-only): teachers and their pay, income by platform,
 // fixed and variable expenses, and the month's income statement.
@@ -775,16 +776,20 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   app.get("/admin/finance/payroll", admin, async (c) => {
     const db = c.env.DB;
     const today = localToday(c.env);
+    const scenarios = c.req.query("scenarios");
+    if (scenarios !== undefined) return readPayrollScenarios(c, scenarios);
     const selectedWeek = c.req.query("week");
     const projection = c.req.query("projection");
     if (projection !== undefined) {
-      if (!isMonth(projection) || !isDate(selectedWeek)) return bad(c, "invalid_date");
-      const date = new Date(`${selectedWeek}T00:00:00Z`);
-      if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== selectedWeek) return bad(c, "invalid_date");
+      if (!isMonth(projection) || !isPayrollDate(selectedWeek)) return bad(c, "invalid_date");
       const [mon, sun] = weekOf(selectedWeek);
       if (!mon.startsWith(projection) && !sun.startsWith(projection)) return bad(c, "invalid_date");
-      const result = await payrollProjection(c.env, projection, mon, sun, c.req.query("edits"));
       c.header("Cache-Control", "no-store");
+      if (c.req.query("compare") === "1") {
+        const saved = await payrollScenariosForWeek(db, c.get("user").id, mon);
+        return c.json(await comparePayrollScenarios(c.env, projection, mon, sun, saved));
+      }
+      const result = await payrollProjection(c.env, projection, mon, sun, c.req.query("edits"), c.req.query("allowStale") === "1");
       return result ? c.json(result) : bad(c, "invalid_payroll_scenario");
     }
     const [mon, sun] = weekOf(isDate(selectedWeek) ? selectedWeek : today);
@@ -886,6 +891,9 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const tiers = await db.prepare("SELECT min_people AS minPeople, rate_cents AS rateCents FROM pay_tiers ORDER BY min_people").all();
     return c.json({ today, week: { start: mon, end: sun, days, payOn: await payDayOf(db, mon, sun, today) }, teachers: rows, recent: recent.results, reviews: reviews.results, unassigned, tiers: tiers.results });
   });
+
+  // A scenario writes only to its own table. Payments still go through the payment routes.
+  app.post("/admin/finance/payroll", admin, savePayrollScenario);
 
   // Several payments in one go ("Pagar a todas"), one statement; returns their ids for "Deshacer".
   app.post("/admin/finance/payments/batch", admin, async (c) => {

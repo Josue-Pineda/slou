@@ -35,6 +35,7 @@
 .projection-date[aria-pressed="true"] { background: var(--ink); color: var(--card); }
 .projection-date:not([aria-pressed="true"]):hover { box-shadow: inset 0 0 0 1px var(--ink); }
 .projection-slot { display: grid; justify-items: start; gap: 3px; width: 100%; min-width: 0; padding: 10px; border: 0; border-radius: 14px; background: var(--card-2); text-align: left; color: var(--ink); }
+.projection-week .projection-slot { padding-inline: 8px; }
 .projection-slot > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .projection-slot strong, .projection-slot-pay { font-size: .8125rem; font-weight: 700; }
 .projection-slot-time, .projection-slot-kind, .projection-empty { font-size: .75rem; color: var(--muted); }
@@ -58,6 +59,18 @@ button.projection-slot:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(
 .projection-form, .projection-form label { display: grid; gap: 8px; min-width: 0; }
 .projection-form { gap: 14px; }
 .projection-form select, .projection-form input { width: 100%; min-width: 0; }
+.projection-actions, .projection-active-scenario { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.projection-active-scenario strong, .projection-scenario strong, .projection-compare-row strong { overflow-wrap: anywhere; }
+.projection-scenario-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.projection-scenario, .projection-compare-row { background: var(--card-2); border-radius: 14px; padding: 14px; min-width: 0; }
+.projection-scenario { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.projection-scenario > div { display: grid; gap: 4px; min-width: 0; }
+.projection-scenario > button { flex: none; }
+.projection-compare-row { display: grid; gap: 10px; }
+.projection-compare-row dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.projection-compare-row dl > div { display: grid; align-content: start; gap: 3px; min-width: 0; }
+.projection-compare-row dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.projection-compare-row p { margin: 0; }
 .projection-note { font-size: .875rem; }
 .projection :is(.projection-slot, .projection-date, .projection-add-day):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
@@ -77,6 +90,8 @@ button.projection-slot:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(
   .projection-drag-hint, .projection-teacher-name svg { display: none; }
 }
 @media (max-width: 760px) {
+  .projection .page-head .projection-actions { width: 100%; }
+  .projection .page-head .projection-actions > button { flex: 1 1 140px; }
   .projection-toolbar > .projection-nav { width: 100%; }
   .projection-summary .kpi { padding: 14px; }
   .projection-summary .kpi strong { font-size: 1.25rem; }

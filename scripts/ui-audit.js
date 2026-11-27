@@ -33,17 +33,17 @@
 const FORM_BUTTONS = ["Revisar calendario de Fitune", "Personalizar horas", "Registrar clase", "Agregar maestra", "Tarifa por asistencia", "Otro monto", "Monto adicional", "Registrar gasto", "Registrar pago", "Registrar ingreso",
   "Agregar plataforma u origen", "Nueva clienta", "Nueva factura", "Tus datos fiscales", "+ Clase extra", "Agregar cliente", "Agregar convenio", "Agregar tipo de clase", "Agregar categoría", "Agregar cuenta",
   // Nómina → Últimos pagos: the day of a payment (nothing is saved until "Guardar fecha").
-  "Cambiar fecha", "Editar pago", "Agregar clase",
+  "Cambiar fecha", "Editar pago", "Agregar clase", "Guardar escenario",
   // Editors that open in a dialog from the menu itself (nothing is saved until "Guardar orden").
   "Ordenar"];
 
 // Openers found by selector, when text varies or a label is reused by an inline form.
 // A platform card in Ingresos opens its income form, whose "Cambiar tarifa" opens the rates form.
 const OPENERS = [".line-open", '.line-open[data-kind="general"]', '.line-open[data-kind="fitune"]', ".source-grid .panel.source", ".tile-restock",
-  '[data-invoice-state="open"]', '[data-invoice-state="paid"][data-payment-method="PPD"]', ".projection-day[data-selected] button.projection-slot"];
+  '[data-invoice-state="open"]', '[data-invoice-state="paid"][data-payment-method="PPD"]', ".projection-day[data-selected] button.projection-slot", ".projection-library-open"];
 // Buttons inside an opened sheet that open a second form (nothing is saved by clicking them).
 // Fitune's sheet: its card fee rates and the bank statement box (nothing is saved until "Guardar").
-const INNER_FORMS = ["Corregir", "Cambiar tarifa", "Tarifa de Stripe", "Pegar estado de cuenta", "Volver a pegar"];
+const INNER_FORMS = ["Corregir", "Cambiar tarifa", "Tarifa de Stripe", "Pegar estado de cuenta", "Volver a pegar", "Comparar escenarios"];
 
 // Every page of the work area (staffNav in src/ui.tsx, plus the ones reached from it).
 // A page added to the menu should be added here too; links on the current page are

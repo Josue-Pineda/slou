@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, GripVertical, Plus } from "lucide-react";
 import { api, errorText, mxn, type User } from "./api";
 import { clock, plural } from "./time";
-import { Loading, Modal, staffNav, useRefreshOnReturn, WorkBar } from "./ui";
+import { Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
+import { ComparePayrollScenarios, PayrollScenarioLibrary, SavePayrollScenario, type PayrollScenario, type ScenarioSummary } from "./PayrollScenarios";
+import type { PayrollEdit as Edit } from "../worker/payroll-projection";
 import "./payroll-projection.css";
 
 type Teacher = { id: string; name: string; active: number; scheme: string; rateCents: number | null };
@@ -10,8 +12,7 @@ type Item = { id: string; date: string; time: string | null; name: string; teach
   cents: number; state: "planned" | "recorded" | "cancelled" | "extra"; changed?: boolean };
 type Day = { date: string; items: Item[] };
 type Totals = { weekCents: number; monthCents: number; recordedCents: number; monthRecordedCents: number };
-type Week = { month: string; start: string; beds: number; days: Day[]; teachers: Teacher[]; baseline: Totals; totals: Totals };
-type Edit = { id: string; teacherId: string | null; people: number; date?: string; time?: string };
+type Week = { month: string; start: string; beds: number; days: Day[]; teachers: Teacher[]; baseline: Totals; totals: Totals; skipped: string[] };
 type Editor = { date: string; item?: Item };
 
 const dateAt = (iso: string) => new Date(`${iso}T12:00:00Z`);
@@ -37,13 +38,15 @@ const schemeLabel = (t: Teacher) => t.scheme === "weekly_fixed" ? `${mxn(t.rateC
   t.scheme === "per_class_flat" ? `${mxn(t.rateCents ?? 0)} por clase` : "Según asistencia";
 const dragType = "application/x-slou-maestra";
 
-function getWeek(month: string, week: string, edits: Edit[] = []) {
+function getWeek(month: string, week: string, edits: Edit[] = [], allowStale = false) {
   const params = new URLSearchParams({ projection: month, week });
   if (edits.length) params.set("edits", JSON.stringify(edits));
+  if (allowStale && edits.length) params.set("allowStale", "1");
   return api<Week>(`/admin/finance/payroll?${params}`);
 }
 
 export default function PayrollProjection({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const toast = useToast();
   const [date, setDate] = useState(studioToday);
   const [view, setView] = useState<"week" | "month">("week");
   const [data, setData] = useState<Week[]>([]);
@@ -53,21 +56,25 @@ export default function PayrollProjection({ user, onLogout }: { user: User; onLo
   const [editor, setEditor] = useState<Editor | null>(null);
   const [dragging, setDragging] = useState(false);
   const [reload, setReload] = useState(0);
+  const [scenario, setScenario] = useState<ScenarioSummary | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [dialog, setDialog] = useState<"save" | "library" | "compare" | null>(null);
   const drafts = useRef(new Map<string, Edit[]>());
   const month = date.slice(0, 7);
   const start = monday(date);
+  const monthWeeks = useMemo(() => weeksOf(month), [month]);
   const refresh = useCallback(() => setReload((n) => n + 1), []);
   useEffect(() => {
     let current = true;
     setLoading(true);
     setError(null);
-    Promise.all(weeksOf(month).map((week) => getWeek(month, week, drafts.current.get(week))))
+    Promise.all(monthWeeks.map((week) => getWeek(month, week, drafts.current.get(week), true)))
       .then((result) => { if (current) setData(result); })
       .catch((e) => { if (current) setError(errorText(e)); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [month, reload]);
-  useRefreshOnReturn(() => { if (!saving && !editor) refresh(); });
+  }, [month, monthWeeks, reload]);
+  useRefreshOnReturn(() => { if (!saving && !editor && !dialog) refresh(); });
 
   const weeks = data[0]?.month === month ? data : [];
   const week = weeks.find((w) => w.start === start);
@@ -78,6 +85,7 @@ export default function PayrollProjection({ user, onLogout }: { user: User; onLo
   const monthDays = weeks.flatMap((w) => w.days);
   const pickedDay = week?.days.find((d) => d.date === date);
   const changes = weeks.reduce((sum, w) => sum + (drafts.current.get(w.start)?.length ?? 0), 0);
+  const skipped = weeks.reduce((sum, w) => sum + w.skipped.length, 0);
   const sum = weeks.reduce((out, w) => ({
     monthCents: out.monthCents + w.totals.monthCents,
     recorded: out.recorded + w.totals.monthRecordedCents, baseline: out.baseline + w.baseline.monthCents,
@@ -100,9 +108,13 @@ export default function PayrollProjection({ user, onLogout }: { user: User; onLo
     setSaving(true);
     setError(null);
     try {
-      const next = await getWeek(month, key, updated);
-      drafts.current.set(key, updated);
-      setData((values) => values.map((value) => value.start === key ? next : value));
+      const stale = new Set(weeks.find((week) => week.start === key)?.skipped);
+      stale.delete(edit.id);
+      const next = await getWeek(month, key, updated.filter((entry) => !stale.has(entry.id)));
+      if (updated.length) drafts.current.set(key, updated);
+      else drafts.current.delete(key);
+      setData((values) => values.map((value) => value.start === key ? { ...next, skipped: [...stale] } : value));
+      setDirty(true);
       setEditor(null);
     } catch (e) {
       setError(errorText(e));
@@ -115,8 +127,23 @@ export default function PayrollProjection({ user, onLogout }: { user: User; onLo
     if (view === "week") setDate(shift(date, 7 * by));
     else setDate(`${nextMonth(month, by)}-01`);
   };
+  const canLeaveDraft = () => !dirty || window.confirm("Tienes cambios sin guardar. ¿Quieres descartarlos?");
   const reset = () => {
+    if (!canLeaveDraft()) return;
     drafts.current.clear();
+    setScenario(null);
+    setDirty(false);
+    setDialog(null);
+    refresh();
+  };
+  const openScenario = ({ edits, ...saved }: PayrollScenario) => {
+    if (!canLeaveDraft()) return;
+    drafts.current = new Map(Object.entries(edits));
+    setScenario(saved);
+    setDirty(false);
+    setDate(saved.date);
+    setView(saved.view);
+    setDialog(null);
     refresh();
   };
 
@@ -163,9 +190,18 @@ export default function PayrollProjection({ user, onLogout }: { user: User; onLo
     <WorkBar title="Administración" user={user.name ?? user.email} nav={staffNav(true)} onLogout={onLogout} />
     <div className="page-head">
       <div><h1>Simular nómina</h1><p className="muted">Prueba cambios en el horario y compara el costo sin modificar la agenda ni los pagos.</p></div>
-      {drafts.current.size ? <button type="button" className="secondary" disabled={loading || saving} onClick={reset}>Restablecer simulación</button> : null}
+      <div className="projection-actions">
+        <button type="button" className="secondary projection-library-open" disabled={saving} onClick={() => setDialog("library")}>Escenarios guardados</button>
+        <button type="button" className="primary" disabled={loading || saving || !week} onClick={() => setDialog("save")}>Guardar escenario</button>
+      </div>
     </div>
+    {scenario || dirty ? <div className="projection-active-scenario">
+      {scenario ? <strong>{scenario.name}</strong> : null}
+      {dirty ? <span className="tag">Cambios sin guardar</span> : null}
+      <button type="button" className="link" disabled={loading || saving} onClick={reset}>Restablecer simulación</button>
+    </div> : null}
     {!editor && error ? <p role="alert" className="error">{error}</p> : null}
+    {!loading && skipped ? <p role="status" className="muted">{plural(skipped, "cambio guardado ya no aplica", "cambios guardados ya no aplican")} a la agenda de este mes.</p> : null}
     <div className="projection-toolbar">
       <div className="seg kind" role="group" aria-label="Vista del calendario">
         <button type="button" className={view === "week" ? "on" : ""} aria-pressed={view === "week"} onClick={() => setView("week")}>Vista semanal</button>
@@ -233,6 +269,17 @@ export default function PayrollProjection({ user, onLogout }: { user: User; onLo
       {editor ? <EditClass key={editor.item?.id ?? editor.date} editor={editor} teachers={activeTeachers} beds={week.beds} error={error}
         saving={saving} onClose={() => { setEditor(null); setError(null); }} onApply={apply} /> : null}
     </> : error ? <button type="button" className="secondary" onClick={refresh}>Reintentar</button> : null}
+    {dialog === "save" ? <SavePayrollScenario scenario={scenario} draft={{ date, view, edits: Object.fromEntries(drafts.current) }}
+      onClose={() => setDialog(null)} onSaved={(saved) => {
+        setScenario(saved);
+        setDirty(false);
+        setDialog(null);
+        toast("Guardamos el escenario");
+      }} /> : null}
+    {dialog === "library" ? <PayrollScenarioLibrary currentId={scenario?.id} onOpen={openScenario}
+      onNew={reset} onCompare={() => setDialog("compare")} onClose={() => setDialog(null)} /> : null}
+    {dialog === "compare" ? <ComparePayrollScenarios month={month} start={start} weeks={monthWeeks}
+      weekLabel={`${shortDay(start)} al ${shortDay(shift(start, 6))}`} monthLabel={monthLabel(month)} onClose={() => setDialog(null)} /> : null}
   </main>;
 }
 

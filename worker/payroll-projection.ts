@@ -2,14 +2,14 @@ import { classesBetween } from "./bookings";
 import type { Env } from "./env";
 import { STUDIO_BEDS } from "./rules";
 import { ATTENDANCE_PAY_SQL, weeklyClassPay } from "./teacher-pay";
-import { normalizeTime } from "./util";
+import { isDate, normalizeTime } from "./util";
 
 type Teacher = { id: string; name: string; active: number; scheme: string; rateCents: number | null };
 type Recorded = { id: string; date: string; time: string | null; teacherId: string; people: number | null; cents: number;
   cancelled: number; name: string; scheduleId: string | null; planId: string | null };
 type Extra = { id: string; date: string; teacherId: string; cents: number; name: string };
 type Plan = { id: string; date: string; time: string; name: string; teacherId: string | null; people: number };
-type Edit = { id: string; teacherId: string | null; people: number; date?: string; time?: string };
+export type PayrollEdit = { id: string; teacherId: string | null; people: number; date?: string; time?: string };
 type Item = Omit<Plan, "time" | "people"> & { time: string | null; people: number | null; cents: number;
   state: "planned" | "recorded" | "cancelled" | "extra"; changed?: boolean };
 
@@ -18,25 +18,47 @@ const occurrence = (date: string, id: string) => `${date}:${id}`;
 const byDay = (a: { date: string; time: string | null }, b: { date: string; time: string | null }) =>
   a.date.localeCompare(b.date) || (a.time ?? "99").localeCompare(b.time ?? "99");
 
-function applyEdits(base: Plan[], edits: Edit[], active: Set<string>, days: string[], recorded: Recorded[]) {
+export function isPayrollDate(value: unknown): value is string {
+  if (!isDate(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function validPayrollEdits(value: unknown, start: string, end: string): value is PayrollEdit[] {
+  if (!Array.isArray(value) || value.length > 200) return false;
+  if (!value.every((edit) => {
+    if (!edit || typeof edit.id !== "string" || edit.id.length > 180 ||
+      (edit.teacherId !== null && (typeof edit.teacherId !== "string" || !edit.teacherId || edit.teacherId.length > 160)) ||
+      !Number.isInteger(edit.people) || edit.people < 0 || edit.people > STUDIO_BEDS) return false;
+    if (edit.date === undefined && edit.time === undefined) {
+      const date = edit.id.slice(0, 10);
+      return isPayrollDate(date) && date >= start && date <= end && edit.id[10] === ":" && edit.id.length > 11;
+    }
+    return isPayrollDate(edit.date) && edit.date >= start && edit.date <= end && typeof edit.time === "string" &&
+      normalizeTime(edit.time) === edit.time && !!edit.teacherId && edit.id === `extra:${edit.date}:${edit.time}`;
+  })) return false;
+  return new Set(value.map((edit) => edit.id)).size === value.length;
+}
+
+export const endOfPayrollWeek = (start: string) => shift(start, 6);
+
+function applyEdits(base: Plan[], edits: PayrollEdit[], active: Set<string>, recorded: Recorded[]) {
   const slots = new Map(base.map((p) => [p.id, p]));
   const occupied = new Set([...base, ...recorded].map((p) => occurrence(p.date, p.time ?? "")));
+  const skipped: string[] = [];
   for (const edit of edits) {
-    if (!edit || typeof edit.id !== "string" || (edit.teacherId !== null && !active.has(edit.teacherId))
-      || !Number.isInteger(edit.people) || edit.people < 0 || edit.people > STUDIO_BEDS) return null;
+    if (edit.teacherId !== null && !active.has(edit.teacherId)) { skipped.push(edit.id); continue; }
     const existing = slots.get(edit.id);
-    if (existing) {
-      if (edit.date !== undefined || edit.time !== undefined) return null;
+    if (existing && edit.date === undefined) {
       slots.set(edit.id, { ...existing, teacherId: edit.teacherId, people: edit.people });
     } else {
       const { date, time } = edit;
-      if (!date || !time || !days.includes(date) || normalizeTime(time) !== time || edit.id !== `extra:${date}:${time}`
-        || !edit.teacherId || occupied.has(occurrence(date, time))) return null;
+      if (!date || !time || occupied.has(occurrence(date, time))) { skipped.push(edit.id); continue; }
       slots.set(edit.id, { id: edit.id, date, time, name: "Clase adicional", teacherId: edit.teacherId, people: edit.people });
       occupied.add(occurrence(date, time));
     }
   }
-  return [...slots.values()].sort(byDay);
+  return { plans: [...slots.values()].sort(byDay), skipped };
 }
 
 async function price(db: D1Database, plans: Plan[], teachers: Map<string, Teacher>, recorded: Recorded[]) {
@@ -74,17 +96,8 @@ function totals(items: Item[], month: string) {
   return sums;
 }
 
-export async function payrollProjection(env: Env, month: string, start: string, end: string, changes?: string) {
-  let edits: Edit[];
-  try {
-    edits = changes ? JSON.parse(changes) : [];
-  } catch {
-    return null;
-  }
-  if (!Array.isArray(edits) || edits.length > 200 || new Set(edits.map((e) => e?.id)).size !== edits.length) return null;
-
+async function loadWeek(env: Env, start: string, end: string) {
   const db = env.DB;
-  const days = Array.from({ length: 7 }, (_, i) => shift(start, i));
   const [schedule, [teacherRows, classRows, attendanceRows, extraRows]] = await Promise.all([
     classesBetween(env, start, end),
     db.batch([
@@ -110,22 +123,50 @@ export async function payrollProjection(env: Env, month: string, start: string, 
   const base = schedule.filter((p) => !done.has(occurrence(p.date, p.scheduleId ?? p.planId ?? p.time)) && !done.has(occurrence(p.date, p.time)))
     .map((p): Plan => ({ id: occurrence(p.date, p.scheduleId ?? p.planId ?? p.time), date: p.date, time: p.time, name: p.name,
       teacherId: p.teacherId, people: bookings.get(occurrence(p.date, p.time)) ?? 0 })).sort(byDay);
-  const scenario = applyEdits(base, edits, active, days, recorded);
-  if (!scenario) return null;
-
   const actual: Item[] = [
     ...recorded.map((r): Item => ({ id: r.id, date: r.date, time: r.time, teacherId: r.teacherId, people: r.people,
       name: r.name, cents: r.cents, state: r.cancelled ? "cancelled" : "recorded" })),
     ...(extraRows.results as Extra[]).map((x): Item => ({ ...x, time: null, people: null, state: "extra" })),
   ];
   const original = await price(db, base, teachers, recorded);
-  const projected = edits.length ? await price(db, scenario, teachers, recorded) : original;
-  const baseline = totals([...actual, ...original], month);
-  const changed = new Set(edits.map((e) => e.id));
-  const items = [...actual, ...projected.map((p) => ({ ...p, changed: changed.has(p.id) }))].sort(byDay);
+  return { base, active, recorded, teachers, original, actual };
+}
+
+type WeekInput = Awaited<ReturnType<typeof loadWeek>>;
+async function quoteEdits(db: D1Database, input: WeekInput, edits: PayrollEdit[], allowStale: boolean) {
+  const { plans, skipped } = applyEdits(input.base, edits, input.active, input.recorded);
+  if (skipped.length && !allowStale) return null;
+  const quoted = edits.length > skipped.length ? await price(db, plans, input.teachers, input.recorded) : input.original;
+  const skippedIds = new Set(skipped);
+  const changed = new Set(edits.filter((edit) => !skippedIds.has(edit.id)).map((edit) => edit.id));
+  return { items: [...input.actual, ...quoted.map((item) => ({ ...item, changed: changed.has(item.id) }))], skipped };
+}
+
+export async function payrollProjection(env: Env, month: string, start: string, end: string, changes?: string, allowStale = false) {
+  let edits: unknown;
+  try { edits = changes ? JSON.parse(changes) : []; } catch { return null; }
+  if (!validPayrollEdits(edits, start, end)) return null;
+  const input = await loadWeek(env, start, end);
+  const result = await quoteEdits(env.DB, input, edits, allowStale);
+  if (!result) return null;
+  const { items, skipped } = result;
+  const days = Array.from({ length: 7 }, (_, i) => shift(start, i));
+  items.sort(byDay);
   return {
-    month, start, end, beds: STUDIO_BEDS, baseline, totals: totals(items, month),
-    teachers: [...teachers.values()].filter((t) => t.active || items.some((i) => i.teacherId === t.id)),
+    month, start, end, beds: STUDIO_BEDS, baseline: totals([...input.actual, ...input.original], month), totals: totals(items, month), skipped,
+    teachers: [...input.teachers.values()].filter((t) => t.active || items.some((i) => i.teacherId === t.id)),
     days: days.map((date) => ({ date, items: items.filter((p) => p.date === date) })),
   };
+}
+
+export async function comparePayrollScenarios(env: Env, month: string, start: string, end: string,
+  scenarios: { id: string; name: string; version: number; edits: PayrollEdit[] }[]) {
+  const input = await loadWeek(env, start, end);
+  const baseline = totals([...input.actual, ...input.original], month);
+  const rows = [];
+  for (const { edits, ...scenario } of scenarios) {
+    const result = await quoteEdits(env.DB, input, edits, true);
+    if (result) rows.push({ ...scenario, totals: totals(result.items, month), skipped: result.skipped.length });
+  }
+  return { start, baseline, scenarios: rows };
 }

@@ -83,10 +83,11 @@ const original = await quote(month, inMonth);
 const planned = original.days.flatMap((d) => d.items).filter((i) => i.teacherId === fixed.id);
 check('projection charges a weekly salary once across a calendar month boundary',
   planned.length === 2 && planned[0].date === beforeMonth && planned[0].cents === 56000 && planned[1].cents === 0);
-const edited = await quote(month, inMonth, [
+const scenarioEdits = [
   { id: planned[0].id, teacherId: null, people: 0 },
   { id: `extra:${inMonth}:00:43`, date: inMonth, time: '00:43', teacherId: t.id, people: 3 },
-]);
+];
+const edited = await quote(month, inMonth, scenarioEdits);
 check('removal and adding a class with dated attendance tiers update both totals',
   edited.totals.weekCents - original.totals.weekCents === 62000 &&
   edited.totals.monthCents - original.totals.monthCents === 56000 + 62000);
@@ -105,4 +106,43 @@ await quote(today.slice(0, 7), today, [{ id: special.id, teacherId: null, people
 assert.deepEqual(await quote(month, inMonth), original);
 assert.deepEqual(await req('GET', `/admin/finance/payments?month=${today.slice(0, 7)}`), paymentsBefore);
 check('simulations leave the real calendar and payments intact', true);
+
+const scenarioFields = { name: '  Cobertura de abril  ', date: inMonth, view: 'month', edits: { [original.start]: scenarioEdits } };
+const saved = await req('POST', '/admin/finance/payroll', scenarioFields);
+const simple = await req('POST', '/admin/finance/payroll', { ...scenarioFields, name: 'Horario original', edits: {} });
+const loaded = await req('GET', `/admin/finance/payroll?scenarios=${saved.id}`);
+assert.deepEqual(loaded.edits, scenarioFields.edits);
+check('named scenarios retain their opened month and every saved edit',
+  loaded.name === 'Cobertura de abril' && loaded.date === inMonth && loaded.view === 'month');
+assert.equal((await req('GET', '/admin/finance/payroll?scenarios=')).scenarios.length, 2);
+await req('POST', '/admin/finance/payroll', { ...scenarioFields, name: 'COBERTURA DE ABRIL' }, 409);
+const updated = await req('POST', '/admin/finance/payroll', { ...scenarioFields, name: 'Cobertura y clase adicional', id: saved.id, version: saved.version });
+check('a scenario can be updated and a stale save cannot overwrite it',
+  updated.version === saved.version + 1 && (await req('POST', '/admin/finance/payroll', { ...scenarioFields, id: saved.id, version: saved.version }, 409)).error === 'payroll_scenario_conflict');
+const compare = () => req('GET', `/admin/finance/payroll?projection=${month}&week=${inMonth}&compare=1`);
+const compared = await compare();
+assert.deepEqual(compared.baseline, original.totals);
+assert.deepEqual(compared.scenarios.find((s) => s.id === updated.id).totals, edited.totals);
+assert.deepEqual(compared.scenarios.find((s) => s.id === simple.id).totals, original.totals);
+assert.deepEqual(await quote(month, inMonth), original);
+assert.deepEqual(await req('GET', `/admin/finance/payments?month=${today.slice(0, 7)}`), paymentsBefore);
+check('comparison reprices saved scenarios on the same agenda without changing payroll', true);
+
+await req('POST', '/staff/classes/extra', { date: inMonth, time: '00:43', teacherId: fixed.id });
+const conflicts = await compare();
+const params = new URLSearchParams({ projection: month, week: inMonth, allowStale: '1', edits: JSON.stringify(scenarioEdits) });
+const resumed = await req('GET', `/admin/finance/payroll?${params}`);
+check('a changed agenda skips conflicting edits while keeping the scenario and other edits',
+  conflicts.scenarios.find((s) => s.id === updated.id).skipped === 1 && resumed.skipped[0] === scenarioEdits[1].id &&
+  resumed.days.flatMap((d) => d.items).find((i) => i.id === planned[0].id)?.teacherId === null &&
+  (await req('GET', `/admin/finance/payroll?scenarios=${saved.id}`)).edits[original.start].length === 2);
+
+const staffEmail = `projection-staff-${Date.now()}@slou.test`;
+await req('POST', '/admin/staff', { email: staffEmail });
+cookie = '';
+await req('GET', '/admin/finance/payroll?scenarios=', undefined, 401);
+await req('POST', '/auth/dev', { email: staffEmail });
+await req('GET', `/admin/finance/payroll?scenarios=${saved.id}`, undefined, 403);
+await req('POST', '/admin/finance/payroll', scenarioFields, 403);
+check('saved scenarios and scenario creation require an admin session', true);
 console.log(`${passed} ALL PASSED`);
