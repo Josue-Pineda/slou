@@ -43,3 +43,17 @@ $("now").onclick = async () => {
   $("status").textContent = "Sincronizando… (puede tardar un minuto)";
   show(await chrome.runtime.sendMessage({ type: "sync-now" }));
 };
+
+$("calendar").onclick = async () => {
+  const button = $("calendar"), status = $("calendar-status");
+  button.disabled = true;
+  status.textContent = "Leyendo el calendario de Fitune…";
+  try {
+    const r = await chrome.runtime.sendMessage({ type: "review-calendar" });
+    status.textContent = r.error ?? `Revisión guardada en Clases → Horario semanal (${r.events} fichas).`;
+  } catch {
+    status.textContent = "No se pudo leer el calendario. Revisa la sesión de Fitune e inténtalo de nuevo.";
+  } finally {
+    button.disabled = false;
+  }
+};

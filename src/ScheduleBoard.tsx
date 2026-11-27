@@ -5,6 +5,7 @@ import { api, ApiError, errorText, studioBeds } from "./api";
 import { Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 import type { User } from "./api";
 import { clock } from "./time";
+import { FituneCalendarReview } from "./FituneCalendarReview";
 
 // The weekly timetable as a board, for admins. Drag a class to another day or
 // hour, drop a teacher on a class to give it to her, drop a teacher on an empty
@@ -110,6 +111,8 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
         Arrastra una clase a otro día u hora · suelta una maestra sobre una clase para dársela o sobre una hora vacía para agregar · arrastra a «Quitar» para borrarla.
         En el iPad: toca una clase o una maestra y luego toca dónde va. {later ? <strong>Los cambios empiezan el {short(from)}; antes sigue el horario de hoy.</strong> : "Los cambios empiezan hoy; las clases ya registradas no cambian."}
       </p>
+
+      <FituneCalendarReview />
 
       <div className="board-tools">
         <div className="board-teachers" role="group" aria-label="Maestras">

@@ -33,6 +33,44 @@
     return null;
   }
 
+  async function calendarReview(from, to) {
+    const t = findTools();
+    if (!t) return { error: "not_ready" };
+    const { client, gql } = t;
+    const CALENDAR = gql`query slouCalendarReview($from: DateTime, $to: DateTime, $page: Int, $limit: Int, $readActive: Boolean!, $readCanceled: Boolean!) {
+      active: branchSchedules(filter: { startAtGteq: $from, startAtLteq: $to, statusIn: [active] }, page: $page, limit: $limit) @include(if: $readActive) {
+        collection { id startAt klass { title } staff { displayName } } metadata { totalPages } }
+      canceled: branchSchedules(filter: { startAtGteq: $from, startAtLteq: $to, canceledAtNull: false }, page: $page, limit: $limit) @include(if: $readCanceled) {
+        collection { id startAt klass { title } staff { displayName } } metadata { totalPages } }
+    }`;
+    const end = new Date(Date.parse(`${to}T06:00:00Z`) + 86_399_000);
+    const events = new Map();
+    const variables = { from: `${from} 06:00:00`, to: fmt(end), limit: 100 };
+    const take = (items, cancelled) => {
+      for (const item of items) {
+        const id = String(item.id);
+        if (events.has(id)) throw new Error("inconsistent_calendar");
+        events.set(id, { id, ...local(item.startAt), name: item.klass?.title ?? null, teacher: item.staff?.displayName ?? null, cancelled });
+      }
+    };
+    let activePages = 1, canceledPages = 1;
+    for (let page = 1; page <= 4; page++) {
+      const readActive = page <= activePages, readCanceled = page <= canceledPages;
+      const r = await client.query({ query: CALENDAR, variables: { ...variables, page, readActive, readCanceled }, fetchPolicy: "no-cache" });
+      const { active, canceled } = r.data;
+      if (readActive) {
+        take(active.collection, false);
+        activePages = active.metadata.totalPages;
+      }
+      if (readCanceled) {
+        take(canceled.collection, true);
+        canceledPages = canceled.metadata.totalPages;
+      }
+      if (page >= Math.max(activePages, canceledPages)) return { from, to, events: [...events.values()] };
+    }
+    return { error: "incomplete_calendar" };
+  }
+
   const BACK_DAYS = 3;
   // Answer well before the bridge gives up (150 s), even if Fitune is slow.
   const DEADLINE_MS = 100_000;
@@ -149,11 +187,12 @@
   }
 
   window.addEventListener("message", async (e) => {
-    if (e.source !== window || (e.data?.slouFitune !== "collect" && e.data?.slouFitune !== "sales")) return;
+    if (e.source !== window || !["collect", "sales", "calendar-review"].includes(e.data?.slouFitune)) return;
     let out;
     try {
-      out = e.data.slouFitune === "sales" ? await sales(e.data.from, e.data.to)
-        : await collect(Math.min(Math.max(Number(e.data.days) || 2, 1), 14));
+      if (e.data.slouFitune === "calendar-review") out = await calendarReview(e.data.from, e.data.to);
+      else if (e.data.slouFitune === "sales") out = await sales(e.data.from, e.data.to);
+      else out = await collect(Math.min(Math.max(Number(e.data.days) || 2, 1), 14));
     }
     catch (err) { out = { error: String(err?.message || err).slice(0, 200) }; }
     window.postMessage({ slouFitune: "result", id: e.data.id, ...out }, location.origin);

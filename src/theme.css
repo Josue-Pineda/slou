@@ -900,3 +900,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 /* Type scale: 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 30, 32 px (scripts/ui-audit.js
    checks it). An h3 without its own size took the browser's 1.17em (18.7 px). */
 :where(.work, .modal) h3 { font-size: 1.125rem; }
+
+.fitune-calendar-review { margin-block: 14px; }
+.fitune-calendar-review > div:not([hidden]) { margin-top: 12px; }
+.fitune-calendar-rows { list-style: none; padding: 0; margin-block: 12px; display: grid; gap: 8px; }
+.fitune-calendar-rows > li { border: 1px solid var(--edge); border-radius: var(--r-md); padding: 12px; }
+.fitune-calendar-rows h3, .fitune-calendar-rows p { margin: 0 0 4px; overflow-wrap: anywhere; }
+.fitune-calendar-rows h3 { font-size: 16px; }
+.fitune-calendar-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; margin-top: 8px; }

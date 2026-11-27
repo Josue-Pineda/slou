@@ -12,6 +12,7 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === "sync") { sync(false);
 chrome.runtime.onMessage.addListener((m, _s, send) => {
   if (m?.type === "sync-now") { sync(true).then(send); return true; } // two days, right away
   if (m?.type === "sync-platforms") { platforms(null).then(send); return true; }
+  if (m?.type === "review-calendar") { exclusive(readCalendarReview).then(send); return true; }
 });
 
 // Fitpass, TotalPass and Wellhub check-ins, once a night (platforms.js).
@@ -118,6 +119,25 @@ function exclusive(job) {
   const next = queue.then(job, job);
   queue = next.catch(() => {});
   return next;
+}
+
+async function readCalendarReview() {
+  try {
+    const { token, base } = await chrome.storage.local.get(["token", "base"]);
+    if (!token) return { error: "Falta guardar el token de SLOU." };
+    const result = await askFitune({ type: "calendar-review", ...calendarWindow(new Date()) });
+    if (!result || result.error) return { error: `Fitune: ${result?.error ?? "sin respuesta"}` };
+    const response = await fetch(`${base || DEFAULT_BASE}/api/fitune/calendar-review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ from: result.from, to: result.to, events: result.events }),
+    });
+    const data = await response.json();
+    if (!response.ok) return { error: `SLOU: ${data.error ?? response.status}` };
+    return data;
+  } catch (e) {
+    return { error: `No se pudo guardar la revisión: ${e.message}` };
+  }
 }
 
 let running = null;

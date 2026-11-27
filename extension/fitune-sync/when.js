@@ -21,4 +21,12 @@ function plan(now, lastRun = 0, lastFullDate = "") {
   return null;
 }
 
+function calendarWindow(now) {
+  const day = new Date(localParts(now).date + "T00:00:00Z");
+  day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
+  const from = day.toISOString().slice(0, 10);
+  day.setUTCDate(day.getUTCDate() + 13);
+  return { from, to: day.toISOString().slice(0, 10) };
+}
+
 if (typeof module !== "undefined") module.exports = { plan };

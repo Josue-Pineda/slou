@@ -14,7 +14,7 @@ import { capReached } from "./platform-cap";
 
 const weekdayOf = (day: string) => ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7) + 1; // 1 = Monday
 // Staff must still see a live slot when its regular teacher is inactive.
-const staffSlotOn = (date: string, weekday: string) => `s.weekday = ${weekday} AND (k.id IS NOT NULL OR (
+export const staffSlotOn = (date: string, weekday: string) => `s.weekday = ${weekday} AND (k.id IS NOT NULL OR (
   s.active = 1 AND (s.starts_on IS NULL OR s.starts_on <= ${date}) AND (s.ends_on IS NULL OR s.ends_on >= ${date})))`;
 
 export function registerHomeRoutes(app: Hono<AppEnv>) {

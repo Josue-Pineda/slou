@@ -30,7 +30,7 @@
 
 // Buttons that only open a form (nothing is saved by clicking them): each one found
 // on a page is opened, its dialog audited, then closed.
-const FORM_BUTTONS = ["Registrar clase", "Agregar maestra", "Tarifa por asistencia", "Otro monto", "Monto adicional", "Registrar gasto", "Registrar pago", "Registrar ingreso",
+const FORM_BUTTONS = ["Revisar calendario de Fitune", "Registrar clase", "Agregar maestra", "Tarifa por asistencia", "Otro monto", "Monto adicional", "Registrar gasto", "Registrar pago", "Registrar ingreso",
   "Agregar plataforma u origen", "Nueva clienta", "Nueva factura", "Tus datos fiscales", "+ Clase extra", "Agregar cliente", "Agregar convenio", "Agregar tipo de clase", "Agregar categoría", "Agregar cuenta",
   // Nómina → Últimos pagos: the day of a payment (nothing is saved until "Guardar fecha").
   "Cambiar fecha", "Editar pago", "Agregar clase",
@@ -81,10 +81,13 @@ async function uiAudit({ widths = [390, 820, 1440], wait = 1500, paths, dialogs 
           if (!button) continue;
           button.click();
           await new Promise((ok) => setTimeout(ok, 400));
-          if (!win.document.querySelector(".modal")) continue;
-          for (const i of auditDocument(win, win.document.querySelector(".modal"))) issues.push({ width, path: `${path} › ${name}`, ...i });
+          const modal = win.document.querySelector(".modal");
+          const region = modal ?? (button.getAttribute("aria-expanded") === "true" && win.document.getElementById(button.getAttribute("aria-controls")));
+          if (!region) continue;
+          for (const i of auditDocument(win, region)) issues.push({ width, path: `${path} › ${name}`, ...i });
           checked.push(`${width} ${path} › ${name}`);
-          win.document.querySelector('.modal [aria-label="Cerrar"]')?.click();
+          if (modal) modal.querySelector('[aria-label="Cerrar"]')?.click();
+          else button.click();
           await new Promise((ok) => setTimeout(ok, 300));
         }
       }
