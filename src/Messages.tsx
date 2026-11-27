@@ -259,7 +259,7 @@ function Import() {
         return (
           <div key={f.name} className="import-summary">
             <strong>{f.kind === "packs" ? "Membresías y packs" : f.kind === "contacts" ? "Detalles de contacto" : "Últimas asistencias"}</strong> <span className="muted">· {f.name}</span>
-            <p>{s.rows} renglones · {s.contacts} clientas ({s.newContacts} nuevas, {s.withoutPhone} sin teléfono) · {s.packages} paquetes nuevos · {f.kind === "attendance" ? `${s.visits} clases · ${s.bookings ?? 0} reservas próximas (en Clases y reservas)${s.bookingsUpdated ? `, ${s.bookingsUpdated} actualizadas` : ""} · ` : f.kind === "contacts" ? `${s.visits} próximas reservas · ` : ""}{s.firstTime} First Time</p>
+            <p>{s.rows} renglones · {s.contacts} clientas ({s.newContacts} nuevas, {s.withoutPhone} sin teléfono) · {s.packages} paquetes nuevos · {f.kind === "attendance" ? `${s.visits} clases · ${s.bookings ?? 0} reservas próximas (en Agenda y reservas)${s.bookingsUpdated ? `, ${s.bookingsUpdated} actualizadas` : ""} · ` : f.kind === "contacts" ? `${s.visits} próximas reservas · ` : ""}{s.firstTime} First Time</p>
             {s.issueCount || f.skipped ? <p className="due-text small-note">{s.issueCount + f.skipped} renglones sin fecha o correo se omitieron.</p> : null}
             {f.done ? <p className="ok-text small-note"><Check className="inline-icon" aria-hidden /> Importado</p> : null}
           </div>

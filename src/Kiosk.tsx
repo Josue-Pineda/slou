@@ -52,7 +52,7 @@ export default function Kiosk() {
   return <main className="kiosk">
     <header><span className="kiosk-brand">{studio}</span><span>Bienvenida al estudio</span></header>
     <section className="kiosk-panel">
-      {active === false ? <><h1>Abre el kiosco con recepción</h1><p>La sesión terminó. El equipo puede volver a activarlo desde Clases y reservas.</p><a className="btn" href="/staff">Entrar como equipo</a></> : active === null ? <p role="status">{error || "Preparando el kiosco…"}</p> : done ? <>
+      {active === false ? <><h1>Abre el kiosco con recepción</h1><p>La sesión terminó. El equipo puede volver a activarlo desde Agenda y reservas.</p><a className="btn" href="/staff">Entrar como equipo</a></> : active === null ? <p role="status">{error || "Preparando el kiosco…"}</p> : done ? <>
         <CheckCircle2 size={60} aria-hidden="true" /><h1 ref={heading} tabIndex={-1}>¡Ya registramos tu llegada!</h1><p role="status">Disfruta tu clase.</p><button className="btn primary" onClick={reset}>Siguiente clienta</button>
       </> : selected ? <>
         <span className="eyebrow">CONFIRMA TU CLASE</span><h1 ref={heading} tabIndex={-1}>{selected.name}</h1><p className="kiosk-class">{selected.className} · {clock(selected.time)}</p><p>Con {selected.teacher}</p>

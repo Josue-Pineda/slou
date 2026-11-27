@@ -7,7 +7,7 @@ import { staffNav, WorkBar } from "./ui";
 
 // Estadísticas: classes (attendance and First Time), reservations (occupancy
 // vs who came) and retention. Counter
-// sales live in Reportes → Reporte de ventas.
+// sales live in Reportes → Ventas por periodo.
 export default function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [days, setDays] = useState(30);
   const [view, setView] = useState<"classes" | "reservations" | "retention">(() => {

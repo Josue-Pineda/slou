@@ -74,7 +74,7 @@ function query(f: Filters) {
 }
 const short = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
 
-// "Reporte de ventas": one screen for every sale. What sells, how much it brings
+// "Ventas por periodo": one screen for every sale. What sells, how much it brings
 // in and its margin for everyone; the admin also gets payment method, who sold
 // and the customer section. Every filter recalculates cards, charts and tables.
 export default function Reports({ user, onLogout }: { user: User; onLogout: () => void }) {
@@ -114,7 +114,7 @@ export default function Reports({ user, onLogout }: { user: User; onLogout: () =
     <main className="work">
       <WorkBar title={isAdmin ? "Administración" : "Front Desk"} user={user.name ?? user.email} nav={staffNav(isAdmin)} onLogout={onLogout} />
       <div className="page-head">
-        <h1>Reporte de ventas</h1>
+        <h1>Ventas por periodo</h1>
         <div className="head-actions">
           <div className="seg compact" role="radiogroup" aria-label="Periodo">
             {PERIODS.map(([p, label]) => <button key={p} role="radio" aria-checked={f.periodo === p} className={f.periodo === p ? "on" : ""} onClick={() => set({ periodo: p, ...(p === "rango" && !f.desde && r ? { desde: r.from, hasta: r.to } : {}) })}>{label}</button>)}

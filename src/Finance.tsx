@@ -1516,7 +1516,7 @@ type DetailData = { records: DetailRecord[]; totalCents: number; link: { href: s
 const KIND_HINT: Record<LineDetail["kind"], string> = {
   platform: "Lo registrado de esta plataforma en el mes. Si la línea sale de check-ins o de facturas, aquí no hay ingreso registrado todavía.",
   other: "Ingresos registrados de este origen en el mes.",
-  sale: "Ventas del Front Desk de esta categoría. Se corrigen anulando la venta en Ventas del día.",
+  sale: "Ventas del Front Desk de esta categoría. Se corrigen anulando la venta en Tickets del día.",
   payroll: "Pagos a esta maestra en la semana.",
   fixed: "Gasto fijo del mes.",
   general: "Gasto registrado en el mes.",

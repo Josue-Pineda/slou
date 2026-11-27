@@ -26,7 +26,7 @@ export default function BookingSettings({ user, onLogout }: { user: User; onLogo
               <h2>{s.clientBooking ? "Las clientas reservan desde la app" : "Solo recepción reserva"}</h2>
               <p className="muted">{s.clientBooking
                 ? "Ven el calendario, reservan un lugar y cancelan desde su app. Mientras Fitune siga abierto, revisa que una clase no se llene en los dos lados."
-                : "Front Desk aparta lugares desde Clases y reservas → Reservas. Abre la app a las clientas cuando dejen de reservar en Fitune."}</p>
+                : "Front Desk aparta lugares desde Agenda y reservas → Reservas. Abre la app a las clientas cuando dejen de reservar en Fitune."}</p>
             </div>
             <button className={s.clientBooking ? "secondary" : "primary"} onClick={() => save({ ...s, clientBooking: !s.clientBooking }, s.clientBooking ? "Reservas en la app cerradas" : "Reservas en la app abiertas")}>
               {s.clientBooking ? "Cerrar reservas en la app" : "Abrir reservas en la app"}

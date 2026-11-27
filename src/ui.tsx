@@ -523,8 +523,8 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
 export const staffNav = (isAdmin: boolean): NavItem[] => [
   ...(isAdmin ? [{ href: "/admin", label: "Inicio", section: "Inicio" }] : []),
   { href: "/staff", label: "Nueva venta", section: "Ventas" },
-  { href: "/staff/hoy", label: "Ventas del día", section: "Ventas" },
-  { href: "/staff/clases", label: "Clases y reservas", section: "Clases" },
+  { href: "/staff/hoy", label: "Tickets del día", section: "Ventas" },
+  { href: "/staff/clases", label: "Agenda y reservas", section: "Clases" },
   ...(isAdmin
     ? [
         { href: "/admin/horario", label: "Horario semanal", section: "Clases" },
@@ -553,7 +553,7 @@ export const staffNav = (isAdmin: boolean): NavItem[] => [
         { href: "/admin/finanzas/facturas", label: "Facturas", section: "Finanzas" },
       ]
     : []),
-  { href: "/staff/reportes", label: "Reporte de ventas", section: "Reportes" },
+  { href: "/staff/reportes", label: "Ventas por periodo", section: "Reportes" },
   ...(isAdmin ? [{ href: "/admin/ventas", label: "Estadísticas", section: "Reportes" }] : []),
 ];
 

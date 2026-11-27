@@ -871,7 +871,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 .work .pay-foot { border-top-color: var(--edge); }
 @media (max-width: 560px) { .work .pay-row { border-radius: var(--r-lg); padding: 18px; } .work .pay-classes { padding-inline: 12px; } }
 
-/* Reporte de ventas: filters that recalculate the whole report (and live in the URL).
+/* Sales by period: filters that recalculate the whole report (and live in the URL).
    Labels on top, fields wrap to two per row on a phone. */
 .work .report-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 12px 16px; align-items: end; }
 .work .report-filters label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8125rem; font-weight: 600; color: var(--ink-soft); min-width: 0; }

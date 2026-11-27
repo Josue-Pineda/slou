@@ -154,12 +154,12 @@ export function StaffAlerts() {
 
 // Shortcuts to look things up. Anything that creates a record lives in "Nuevo" (top bar).
 const SHORTCUTS: { href: string; label: string; hint: string; icon: LucideIcon }[] = [
-  { href: "/staff/hoy", label: "Ventas del día", hint: "Tickets y cobros de hoy", icon: Receipt },
+  { href: "/staff/hoy", label: "Tickets del día", hint: "Consulta los cobros del día", icon: Receipt },
   { href: "/admin/finanzas/maestras", label: "Nómina del mes", hint: "Clases y pagos por maestra", icon: Wallet },
   { href: "/admin/finanzas", label: "Hoja del mes", hint: "Ingresos, sueldos y gastos", icon: FileSpreadsheet },
   { href: "/admin/finanzas/plataformas", label: "Plataformas", hint: "Check-ins y cobros", icon: BadgeCheck },
   { href: "/admin/finanzas/facturas", label: "Facturas", hint: "Emitidas y por cobrar", icon: FileText },
-  { href: "/staff/reportes", label: "Reportes", hint: "Ventas y asistencia", icon: ChartColumn },
+  { href: "/staff/reportes", label: "Ventas por periodo", hint: "Totales y filtros de ventas", icon: ChartColumn },
 ]
 function Shortcuts() {
   return (

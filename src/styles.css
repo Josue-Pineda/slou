@@ -794,7 +794,7 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .code-input { font-family: var(--mono); font-size: 1.75rem; letter-spacing: 0; text-align: center; }
 .apple-btn { width: 300px; max-width: 100%; align-self: center; min-height: 44px; border-radius: 999px; background: #000; color: #fff; font-weight: 600; border: 0; }
 
-/* Week calendar (Clases y reservas): Fitune-like grid, beds colored by platform. */
+/* Week calendar (Agenda y reservas): Fitune-like grid, beds colored by platform. */
 .week-cal { display: grid; gap: 12px; }
 .week-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .week-head .muted { margin: 0; }
