@@ -105,6 +105,17 @@ fun SignedIn(model: AppViewModel) {
     var buying by rememberSaveable { mutableStateOf(false) }
     var clients by rememberSaveable { mutableStateOf(false) }
     val tabState = rememberSaveableStateHolder()
+    LaunchedEffect(model.accountLinkPending) {
+        if (model.accountLinkPending) {
+            model.accountLinkPending = false
+            if (!model.isStaff) {
+                buying = false
+                ranking = false
+                model.tab = "cuenta"
+                model.refreshSchedule()
+            }
+        }
+    }
     if (buying) {
         BuyPackagesScreen(model, onClose = { buying = false })
         return

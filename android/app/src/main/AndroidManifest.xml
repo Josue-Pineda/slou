@@ -32,8 +32,8 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="slou.jpblabs.workers.dev" android:pathPrefix="/cuenta" />
-                <data android:scheme="https" android:host="slou.jpblabs.workers.dev" android:pathPrefix="/compra" />
+                <data android:scheme="https" android:host="slou.jpblabs.workers.dev" android:path="/cuenta" />
+                <data android:scheme="https" android:host="slou.jpblabs.workers.dev" android:path="/compra" />
             </intent-filter>
         </activity>
 

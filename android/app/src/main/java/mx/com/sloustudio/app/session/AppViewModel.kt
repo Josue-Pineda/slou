@@ -25,6 +25,7 @@ class AppViewModel : ViewModel() {
     var phase by mutableStateOf(Phase.LOADING); private set
     var me by mutableStateOf<Me?>(null); private set
     var schedule by mutableStateOf<Schedule?>(null); private set
+    var accountLinkPending by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var tab by mutableStateOf<String?>(null)
     /** Ask once after signing in whether to sign in with fingerprint or face next time (iOS: offerFaceID). */

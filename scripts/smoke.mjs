@@ -940,6 +940,11 @@ check("she books bed 3 with her package", bk1.status === 200 && bk1.body.booking
 check("the same class twice is refused", (await bkAna("POST", "/me/bookings", { date: tomorrow, time: "21:00" })).body?.error === "already_booked");
 const bkSch = (await bkAna("GET", "/me/schedule")).body;
 check("her package shows 1 class left and the booking in Mis clases", bkSch.packages.find((p) => p.name === `2 Clases ${run}`)?.left === 1 && bkSch.bookings.length === 1, bkSch);
+const bkHistory = (await bkAna("GET", "/me/schedule?packageHistory=1")).body;
+check("package history shows the same active balance as the calendar", bkHistory.packages.some((p) => p.id === bk1.body.booking.package_id && p.left === 1) && bkHistory.history.length === 0 && bkHistory.hasMore === false, bkHistory);
+const otherHistory = (await ana("GET", "/me/schedule?packageHistory=1")).body;
+check("package history never lists another customer's package", ![...otherHistory.packages, ...otherHistory.history].some((p) => p.id === bk1.body.booking.package_id));
+check("package history needs a customer session and a positive page", (await anon("GET", "/me/schedule?packageHistory=1")).status === 401 && (await bkAna("GET", "/me/schedule?packageHistory=0")).status === 400);
 // Fill the class from reception: five more clients, one through each way of paying.
 const bkUsers = [];
 for (let k = 1; k <= 6; k++) {

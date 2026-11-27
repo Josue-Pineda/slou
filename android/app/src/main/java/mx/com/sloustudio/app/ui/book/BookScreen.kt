@@ -194,7 +194,7 @@ private fun Classes(model: AppViewModel, onBuy: () -> Unit) {
             Column(Modifier.padding(horizontal = 16.dp).riseIn(0).fillMaxWidth().background(Slou.surface, Slou.tileShape)) {
                 classes.forEachIndexed { i, k ->
                     if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = Slou.ink.copy(alpha = 0.08f))
-                    ClassRow(k) { picked = k }
+                    ClassRow(k, s.open) { picked = k }
                 }
             }
         }
@@ -270,15 +270,14 @@ private fun DayChip(iso: String, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ClassRow(k: Schedule.Klass, onClick: () -> Unit) {
+private fun ClassRow(k: Schedule.Klass, bookingOpen: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(16.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(Modifier.width(82.dp * maxOf(1f, LocalDensity.current.fontScale)).heightIn(min = 64.dp).background(Slou.passMid, RoundedCornerShape(10.dp)).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.width(82.dp * maxOf(1f, LocalDensity.current.fontScale)).heightIn(min = 48.dp).background(Slou.passMid, RoundedCornerShape(10.dp)).padding(8.dp), contentAlignment = Alignment.Center) {
             Text(Fmt.time(k.time), style = MaterialTheme.typography.titleSmall, color = Slou.ink, maxLines = 1, softWrap = false)
-            Icon(mx.com.sloustudio.app.ui.components.PilatesIcons.Booking, null, tint = Slou.ink, modifier = Modifier.size(22.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(k.name, style = MaterialTheme.typography.titleMedium, color = Slou.ink)
@@ -289,6 +288,14 @@ private fun ClassRow(k: Schedule.Klass, onClick: () -> Unit) {
                 k.free > 0 -> "${k.free} ${if (k.free == 1) "lugar disponible" else "lugares disponibles"}"
                 else -> "Lista de espera"
             }, style = MaterialTheme.typography.labelMedium, color = if (k.free > 0 || k.mine != null) Slou.ok else Slou.muted)
+            LinkButton(
+                when {
+                    k.mine != null || k.started || !bookingOpen -> "Ver clase"
+                    k.free == 0 -> "Entrar a lista de espera"
+                    else -> "Reservar"
+                },
+                onClick,
+            )
         }
     }
 }
@@ -327,6 +334,7 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
     }
 
     suspend fun acceptAndBook() {
+        busy = true
         try {
             Api.post("/me/waiver", WaiverBody(accept = true, notes = waiverNotes))
             askWaiver = false
@@ -334,6 +342,8 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
             book()
         } catch (e: ApiError) {
             error = e.message; askWaiver = false
+        } finally {
+            busy = false
         }
     }
 
@@ -393,7 +403,6 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
                 } else {
                     Tag("Tu lugar en clase")
                     Text(if (k.free == 0) "La clase está llena." else "${k.free} lugares disponibles", color = Slou.bodyText)
-                    model.currentPack?.let { Text("Se descuenta de ${it.name}.", style = MaterialTheme.typography.bodyMedium, color = Slou.muted) }
                     val label = when {
                         busy -> "Reservando…"
                         k.free == 0 -> "Entrar a la lista de espera"

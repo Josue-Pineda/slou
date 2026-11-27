@@ -398,14 +398,37 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
   // ---------- the client, in the installed app ----------
 
   app.get("/me/schedule", customer, async (c) => {
-    const cfg = await settings(c.env);
     const user = c.get("user");
     const today = localToday(c.env);
-    const u = await c.env.DB.prepare("SELECT waiver_accepted_at FROM users WHERE id = ?").bind(user.id).first<{ waiver_accepted_at: string | null }>();
     const { results: packs } = await c.env.DB.prepare(
-      `SELECT p.id, p.name, p.credits_total AS credits, p.expires_on AS expiresOn, p.booking_rules AS rules, ${USED_SQL()} AS used FROM client_packages p
+      `SELECT p.id, p.name, p.credits_total AS credits, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn, p.booking_rules AS rules, ${USED_SQL()} AS used FROM client_packages p
        WHERE p.user_id = ?1 AND (p.expires_on >= ?2 OR (p.expires_on IS NULL AND p.purchased_on >= ?3)) ORDER BY COALESCE(p.expires_on, '9999')`,
-    ).bind(user.id, today, addDays(today, -62)).all<{ id: string; name: string; credits: number | null; expiresOn: string | null; rules: string; used: number; usedDay: number }>();
+    ).bind(user.id, today, addDays(today, -62)).all<{ id: string; name: string; credits: number | null; purchasedOn: string | null; expiresOn: string | null; rules: string; used: number }>();
+    const packages = packs.map(({ rules, ...p }) => ({ ...p, terms: rulesLabel(parseRules(rules)), left: p.credits == null ? null : Math.max(p.credits - p.used, 0) })).filter((p) => p.left !== 0);
+    const historyPage = c.req.query("packageHistory");
+    if (historyPage !== undefined) {
+      const page = Number(historyPage);
+      if (!Number.isSafeInteger(page) || page < 1 || page > 1000) return c.json({ error: "invalid_page" }, 400);
+      const pageSize = 20;
+      const { results } = await c.env.DB.prepare(
+        `SELECT p.id, p.name, p.credits_total AS credits, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn,
+                ${USED_SQL()} AS used
+         FROM client_packages p
+         WHERE p.user_id = ?1 AND p.id NOT IN (SELECT value FROM json_each(?2))
+         ORDER BY COALESCE(p.purchased_on, p.created_at) DESC, p.id LIMIT ?3 OFFSET ?4`,
+      ).bind(user.id, JSON.stringify(packages.map((p) => p.id)), pageSize + 1, (page - 1) * pageSize)
+        .all<{ id: string; name: string; credits: number | null; purchasedOn: string | null; expiresOn: string | null; used: number }>();
+      return c.json({
+        packages,
+        history: results.slice(0, pageSize).map((p) => ({
+          ...p, left: p.credits == null ? null : Math.max(p.credits - p.used, 0),
+          status: p.credits != null && p.used >= p.credits ? "used" : "expired",
+        })),
+        hasMore: results.length > pageSize,
+      });
+    }
+    const cfg = await settings(c.env);
+    const u = await c.env.DB.prepare("SELECT waiver_accepted_at FROM users WHERE id = ?").bind(user.id).first<{ waiver_accepted_at: string | null }>();
     const { results: mine } = await c.env.DB.prepare(
       `SELECT id, class_date AS date, class_time AS time, bed, status, via,
        CASE WHEN status = 'waitlist' THEN (SELECT COUNT(*) FROM bookings w WHERE w.class_date = bookings.class_date AND w.class_time = bookings.class_time AND w.status = 'waitlist' AND (w.created_at < bookings.created_at OR (w.created_at = bookings.created_at AND w.id <= bookings.id))) ELSE NULL END AS position FROM bookings
@@ -414,7 +437,7 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
     return c.json({
       open: cfg.clientBooking, cancellationPolicy: `Puedes cancelar hasta ${cfg.cancelHours} horas antes sin consumir la clase. Si cancelas después o no asistes, se descuenta del paquete. No hay cargos monetarios adicionales.`, cancelHours: cfg.cancelHours, reminderHours: cfg.reminderHours, weeklyLimit: cfg.weeklyLimit, beds: STUDIO_BEDS,
       waiver: { accepted: !!u?.waiver_accepted_at, text: cfg.waiverText },
-      packages: packs.map(({ rules, ...p }) => ({ ...p, terms: rulesLabel(parseRules(rules)), left: p.credits == null ? null : Math.max(p.credits - p.used, 0) })).filter((p) => p.left !== 0),
+      packages,
       classes: cfg.clientBooking ? await calendar(c.env, today, addDays(today, cfg.bookingDays), user.id, true) : [],
       bookings: mine,
     });

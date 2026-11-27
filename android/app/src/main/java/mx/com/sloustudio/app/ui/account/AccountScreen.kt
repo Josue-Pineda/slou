@@ -18,6 +18,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +46,7 @@ import mx.com.sloustudio.app.ui.theme.Slou
 @Composable
 fun AccountScreen(model: AppViewModel, onBuy: () -> Unit, extraSettings: @Composable ColumnScope.() -> Unit = {}) {
     val uri = LocalUriHandler.current
+    var showPackages by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -52,6 +57,8 @@ fun AccountScreen(model: AppViewModel, onBuy: () -> Unit, extraSettings: @Compos
 
         Tag("Paquetes", Modifier.padding(top = 4.dp))
         Panel(Modifier.riseIn(1)) {
+            LinkRow("Mis paquetes", trailing = Lucide.ChevronRight) { showPackages = true }
+            RowDivider()
             LinkRow("Comprar paquete", trailing = Lucide.ChevronRight, onClick = onBuy)
             RowDivider()
             LinkRow("Horario de la semana", trailing = Lucide.ExternalLink) { uri.openUri(ApiConfig.page("sitio/horario")) }
@@ -68,6 +75,7 @@ fun AccountScreen(model: AppViewModel, onBuy: () -> Unit, extraSettings: @Compos
             LinkRow("Cerrar sesión", color = Slou.danger, onClick = model::signOut)
         }
     }
+    if (showPackages) PackageHistory { showPackages = false }
 }
 
 @Composable

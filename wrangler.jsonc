@@ -25,7 +25,8 @@
     "ADMIN_EMAILS": "jpinedabejar@gmail.com,bmaylett@gmail.com,montsexia30@gmail.com,slou.studio1216@gmail.com",
     "STUDIO_NAME": "Slou",
     "MAIL_FROM": "acceso@sloustudio.com.mx",
-    "FCM_PROJECT_ID": "slou-android-app"
+    "FCM_PROJECT_ID": "slou-android-app",
+    "ANDROID_APP_LINK_SHA256": "85:D4:1F:F5:0A:E3:E6:AC:69:E9:F1:50:D5:52:C4:0A:AC:4C:AD:35:DC:E7:8E:F9:7B:6F:D3:C7:43:E1:8B:E2"
   },
   "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true }

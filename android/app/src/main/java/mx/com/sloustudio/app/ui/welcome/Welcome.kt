@@ -181,7 +181,7 @@ private fun EntrarScreen(model: AppViewModel, onClose: () -> Unit) {
                         if (!resetPassword && doors?.email == true && doors.phone != null) {
                             PillSwitch(channel, listOf("email" to "Correo", "phone" to "Celular"), onSelect = { channel = it; to = "" })
                         }
-                        if (channel == "email") Field(to, { to = it.trim() }, "tu@correo.com", keyboard = KeyboardType.Email)
+                        if (channel == "email") Field(to, { to = it.trim() }, "Correo", keyboard = KeyboardType.Email)
                         else Field(to, { to = it }, "Celular, 10 dígitos", keyboard = KeyboardType.Phone)
                         PrimaryButton(if (busy) "Enviando…" else "Enviarme un código", enabled = !busy && to.length >= 6, onClick = {
                             act {

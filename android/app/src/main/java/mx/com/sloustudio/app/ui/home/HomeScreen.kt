@@ -172,7 +172,7 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit, onRanking: () -> Unit) {
             }
 
             VisitRankingCard(onRanking)
-            stats?.let { StatsGrid(it, Modifier.riseIn(4)) }
+            stats?.takeIf { it.total > 0 }?.let { StatsGrid(it, Modifier.riseIn(4)) }
 
             latest?.let { p -> LatestPost(p, Modifier.riseIn(5)) { model.tab = "comunidad" } }
         }

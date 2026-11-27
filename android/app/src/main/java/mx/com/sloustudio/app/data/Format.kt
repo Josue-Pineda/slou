@@ -23,6 +23,10 @@ object Fmt {
     /** "2026-10-27" → "Martes 27 de octubre" */
     fun long(iso: String): String = day(iso).format(DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", mx)).firstUpper()
 
+    fun dateWithYear(iso: String): String = runCatching {
+        LocalDate.parse(iso).format(DateTimeFormatter.ofPattern("d 'de' MMMM 'de' uuuu", mx))
+    }.getOrDefault(iso)
+
     /**
      * "07:00" → "7:00 am". Also reads "7:00" and "7:00 pm" (rows imported from a
      * spreadsheet once had that), so a stray format never shows as "12:00 am am".

@@ -42,7 +42,10 @@ data class Schedule(
     val bookings: List<Booking>,
 ) {
     @Serializable data class Waiver(val accepted: Boolean, val text: String)
-    @Serializable data class Pack(val id: String, val name: String, val credits: Int? = null, val left: Int? = null, val expiresOn: String? = null)
+    @Serializable data class Pack(
+        val id: String, val name: String, val credits: Int? = null, val left: Int? = null,
+        val expiresOn: String? = null, val purchasedOn: String? = null, val status: String? = null,
+    )
     @Serializable data class Mine(val id: String, val bed: Int? = null, val status: String, val position: Int? = null)
     @Serializable data class ClassDetails(val description: String? = null, val durationMinutes: Int? = null, val level: String? = null, val imageUrl: String? = null)
     @Serializable data class Klass(
@@ -52,6 +55,9 @@ data class Schedule(
     ) { val id get() = "$date $time" }
     @Serializable data class Booking(val id: String, val date: String, val time: String, val bed: Int? = null, val status: String, val position: Int? = null)
 }
+
+@Serializable
+data class PackageOverview(val packages: List<Schedule.Pack>, val history: List<Schedule.Pack>, val hasMore: Boolean)
 
 @Serializable
 data class MyStats(
