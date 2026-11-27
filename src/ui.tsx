@@ -531,7 +531,7 @@ export const staffNav = (isAdmin: boolean): NavItem[] => [
         { href: "/admin/reservas", label: "Reglas de reserva", section: "Clases" },
       ]
     : []),
-  { href: isAdmin ? "/admin/clientas" : "/staff/clientas", label: "Clientas", section: "Clientas" },
+  { href: isAdmin ? "/admin/clientas" : "/staff/clientas", label: "Directorio", section: "Clientas" },
   { href: "/staff/mensajes", label: "Seguimiento", section: "Clientas" },
   ...(isAdmin
     ? [
