@@ -83,6 +83,13 @@ button.projection-slot:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(
 .projection-pair-cost td { padding-block: 0; font-size: 1.125rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .projection-pair-difference { font-size: .8125rem; color: var(--muted); }
 .projection-pair-difference strong { color: var(--ink); }
+.projection-breakdown { display: grid; gap: 12px; min-width: 0; }
+.projection-breakdown h2 { margin: 0; }
+.projection-teacher-table th, .projection-teacher-table td { padding-inline: 8px; }
+.projection-teacher-heading th { background: var(--card); color: var(--ink); border-top: 1px solid var(--edge); font-size: .875rem; font-weight: 700; overflow-wrap: anywhere; }
+.projection-teacher-period th { padding-block: 6px 0; border-bottom: 0; }
+.projection-teacher-cost td { font-size: .875rem; font-weight: 700; font-variant-numeric: tabular-nums; vertical-align: top; overflow-wrap: anywhere; }
+.projection-teacher-cost .tag { display: block; }
 .projection-note { font-size: .875rem; }
 .projection :is(.projection-slot, .projection-date, .projection-add-day):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
@@ -113,10 +120,15 @@ button.projection-slot:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(
 }
 @media (max-width: 405px) {
   .projection-pair-cost td { font-size: 1rem; }
+  .projection-teacher-cost td { font-size: .8125rem; }
   .projection-month .projection-date { position: relative; }
   .projection-month .projection-date span { display: none; }
   .projection-month .projection-date[data-has-classes]::after {
     content: ""; position: absolute; bottom: 7px; left: calc(50% - 2px); width: 4px; height: 4px;
     border-radius: 50%; background-color: currentColor;
   }
+}
+@media (max-width: 350px) {
+  .projection-teacher-table th, .projection-teacher-table td { padding-inline: 4px; }
+  .projection-teacher-table thead th, .projection-teacher-cost td { font-size: .75rem; }
 }

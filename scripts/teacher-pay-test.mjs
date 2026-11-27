@@ -119,7 +119,7 @@ await req('POST', '/admin/finance/payroll', { ...scenarioFields, name: 'COBERTUR
 const updated = await req('POST', '/admin/finance/payroll', { ...scenarioFields, name: 'Cobertura y clase adicional', id: saved.id, version: saved.version });
 check('a scenario can be updated and a stale save cannot overwrite it',
   updated.version === saved.version + 1 && (await req('POST', '/admin/finance/payroll', { ...scenarioFields, id: saved.id, version: saved.version }, 409)).error === 'payroll_scenario_conflict');
-const compare = () => req('GET', `/admin/finance/payroll?projection=${month}&week=${inMonth}&compare=1`);
+const compare = (selectedMonth = month, week = inMonth) => req('GET', `/admin/finance/payroll?projection=${selectedMonth}&week=${week}&compare=1`);
 const compared = await compare();
 assert.deepEqual(compared.baseline, original.totals);
 assert.deepEqual(compared.scenarios.find((s) => s.id === updated.id).totals, edited.totals);
@@ -127,6 +127,22 @@ assert.deepEqual(compared.scenarios.find((s) => s.id === simple.id).totals, orig
 assert.deepEqual(await quote(month, inMonth), original);
 assert.deepEqual(await req('GET', `/admin/finance/payments?month=${today.slice(0, 7)}`), paymentsBefore);
 check('comparison reprices saved scenarios on the same agenda without changing payroll', true);
+
+const originalBreakdown = compared.scenarios.find((s) => s.id === simple.id).teachers;
+const editedBreakdown = compared.scenarios.find((s) => s.id === updated.id).teachers;
+const fixedBefore = originalBreakdown.find((teacher) => teacher.id === fixed.id);
+const fixedAfter = editedBreakdown.find((teacher) => teacher.id === fixed.id);
+const coverAfter = editedBreakdown.find((teacher) => teacher.id === t.id);
+check('comparisons group priced classes by teacher and keep weekly and monthly boundaries',
+  fixedBefore.weekCents === 56000 && fixedBefore.monthCents === 0 &&
+  fixedAfter.weekCents === 56000 && fixedAfter.monthCents === 56000 &&
+  !originalBreakdown.some((teacher) => teacher.id === t.id) && coverAfter.weekCents === 62000 && coverAfter.monthCents === 62000);
+const historical = await compare(today.slice(0, 7), today);
+const recordedCost = historical.scenarios.find((s) => s.id === simple.id).teachers.find((teacher) => teacher.id === t.id);
+check('teacher totals reconcile with the scenario and include recorded amounts and extras',
+  compared.scenarios.every((scenario) => ['weekCents', 'monthCents'].every((period) =>
+    scenario.teachers.reduce((sum, teacher) => sum + teacher[period], 0) === scenario.totals[period])) &&
+  recordedCost.weekCents === currentItems.filter((item) => item.teacherId === t.id).reduce((sum, item) => sum + item.cents, 0));
 
 await req('POST', '/staff/classes/extra', { date: inMonth, time: '00:43', teacherId: fixed.id });
 const conflicts = await compare();

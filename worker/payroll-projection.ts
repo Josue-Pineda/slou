@@ -10,6 +10,7 @@ type Recorded = { id: string; date: string; time: string | null; teacherId: stri
 type Extra = { id: string; date: string; teacherId: string; cents: number; name: string };
 type Plan = { id: string; date: string; time: string; name: string; teacherId: string | null; people: number };
 export type PayrollEdit = { id: string; teacherId: string | null; people: number; date?: string; time?: string };
+export type PayrollTeacherQuote = { id: string; name: string; weekCents: number; monthCents: number; inMonth: boolean };
 type Item = Omit<Plan, "time" | "people"> & { time: string | null; people: number | null; cents: number;
   state: "planned" | "recorded" | "cancelled" | "extra"; changed?: boolean };
 
@@ -96,6 +97,20 @@ function totals(items: Item[], month: string) {
   return sums;
 }
 
+function totalsByTeacher(items: Item[], month: string, teachers: Map<string, Teacher>): PayrollTeacherQuote[] {
+  const groups = new Map<string, Item[]>();
+  for (const item of items) {
+    if (!item.teacherId) continue;
+    const group = groups.get(item.teacherId);
+    if (group) group.push(item);
+    else groups.set(item.teacherId, [item]);
+  }
+  return Array.from(groups, ([id, group]) => {
+    const { weekCents, monthCents } = totals(group, month);
+    return { id, name: teachers.get(id)?.name ?? "Maestra", weekCents, monthCents, inMonth: group.some((item) => item.date.startsWith(month)) };
+  });
+}
+
 async function loadWeek(env: Env, start: string, end: string) {
   const db = env.DB;
   const [schedule, [teacherRows, classRows, attendanceRows, extraRows]] = await Promise.all([
@@ -166,7 +181,10 @@ export async function comparePayrollScenarios(env: Env, month: string, start: st
   const rows = [];
   for (const { edits, ...scenario } of scenarios) {
     const result = await quoteEdits(env.DB, input, edits, true);
-    if (result) rows.push({ ...scenario, totals: totals(result.items, month), skipped: result.skipped.length });
+    if (result) rows.push({
+      ...scenario, totals: totals(result.items, month), skipped: result.skipped.length,
+      teachers: totalsByTeacher(result.items, month, input.teachers),
+    });
   }
   return { start, baseline, scenarios: rows };
 }

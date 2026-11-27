@@ -2,15 +2,38 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, errorText, mxn } from "./api";
 import { plural } from "./time";
 import { Loading, Modal } from "./ui";
-import type { PayrollEdit } from "../worker/payroll-projection";
+import type { PayrollEdit, PayrollTeacherQuote } from "../worker/payroll-projection";
 
 const endpoint = "/admin/finance/payroll";
 export type ScenarioSummary = { id: string; name: string; date: string; view: "week" | "month"; version: number; updatedAt: string };
 export type PayrollScenario = ScenarioSummary & { edits: Record<string, PayrollEdit[]> };
 type ScenarioDraft = Pick<PayrollScenario, "date" | "view" | "edits">;
 type Cost = { weekCents: number; monthCents: number };
-type ComparisonItem = { id: string; name: string; version: number; totals: Cost; skipped: number };
-type QuotedWeek = { start: string; baseline: Cost; scenarios: ComparisonItem[] };
+type TeacherCost = Omit<PayrollTeacherQuote, "inMonth">;
+type ComparisonItem = { id: string; name: string; version: number; totals: Cost; skipped: number; teachers: TeacherCost[] };
+type ScenarioQuote = Omit<ComparisonItem, "teachers"> & { teachers: PayrollTeacherQuote[] };
+type QuotedWeek = { start: string; baseline: Cost; scenarios: ScenarioQuote[] };
+const costPeriods = [{ key: "weekCents", label: "Semana" }, { key: "monthCents", label: "Mes" }] as const;
+const zeroCost: Cost = { weekCents: 0, monthCents: 0 };
+
+function summarizeScenario(scenario: ScenarioQuote, start: string, weeks: QuotedWeek[]): ComparisonItem {
+  const teachers = new Map<string, TeacherCost>();
+  let monthCents = 0, skipped = 0;
+  for (const week of weeks) {
+    const quote = week.scenarios.find((row) => row.id === scenario.id);
+    if (!quote) continue;
+    monthCents += quote.totals.monthCents;
+    skipped += quote.skipped;
+    for (const teacher of quote.teachers) {
+      if (week.start !== start && !teacher.inMonth) continue;
+      const current = teachers.get(teacher.id) ?? { id: teacher.id, name: teacher.name, ...zeroCost };
+      if (week.start === start) current.weekCents = teacher.weekCents;
+      current.monthCents += teacher.monthCents;
+      teachers.set(teacher.id, current);
+    }
+  }
+  return { ...scenario, totals: { weekCents: scenario.totals.weekCents, monthCents }, skipped, teachers: [...teachers.values()] };
+}
 
 export function SavePayrollScenario({ scenario, draft, onSaved, onClose }: {
   scenario: ScenarioSummary | null; draft: ScenarioDraft; onSaved: (saved: ScenarioSummary) => void; onClose: () => void;
@@ -130,14 +153,7 @@ export function ComparePayrollScenarios({ month, start, weeks, weekLabel, monthL
 
   const week = data?.find((entry) => entry.start === start);
   const baseline = { weekCents: week?.baseline.weekCents ?? 0, monthCents: data?.reduce((sum, entry) => sum + entry.baseline.monthCents, 0) ?? 0 };
-  const scenarios = week?.scenarios.map((scenario) => {
-    const matching = data?.flatMap((entry) => entry.scenarios.filter((row) => row.id === scenario.id)) ?? [];
-    return {
-      ...scenario,
-      totals: { weekCents: scenario.totals.weekCents, monthCents: matching.reduce((sum, row) => sum + row.totals.monthCents, 0) },
-      skipped: matching.reduce((sum, row) => sum + row.skipped, 0),
-    };
-  }) ?? [];
+  const scenarios = data && week ? week.scenarios.map((scenario) => summarizeScenario(scenario, start, data)) : [];
   const base = scenarios.find((row) => row.id === selection.base) ?? scenarios[0];
   const other = scenarios.find((row) => row.id === selection.other && row.id !== base?.id) ?? scenarios.find((row) => row.id !== base?.id);
   return <Modal title="Comparar escenarios" onClose={onClose}>
@@ -170,6 +186,7 @@ export function ComparePayrollScenarios({ month, start, weeks, weekLabel, monthL
           <button type="button" className="secondary" onClick={() => setSelection({ base: other.id, other: base.id })}>Intercambiar escenarios</button>
         </div>
         <ScenarioPair base={base} other={other} />
+        <TeacherBreakdown base={base.teachers} other={other.teachers} />
       </> : <ul className="projection-scenario-list">
         <ComparisonRow name="Agenda actual" cost={baseline} />
         {scenarios.map((scenario) => <ComparisonRow key={scenario.id} name={scenario.name} cost={scenario.totals} baseline={baseline} skipped={scenario.skipped} />)}
@@ -187,11 +204,11 @@ function ScenarioPair({ base, other }: { base: ComparisonItem; other: Comparison
           {scenario.skipped ? <span className="tag">{plural(scenario.skipped, "cambio ya no aplica", "cambios ya no aplican")}</span> : null}
         </th>)}
       </tr></thead>
-      {(["weekCents", "monthCents"] as const).map((period) => {
-        const difference = other.totals[period] - base.totals[period];
-        return <tbody key={period}>
-          <tr className="projection-pair-period"><th scope="rowgroup" colSpan={2}>{period === "weekCents" ? "Semana" : "Mes"}</th></tr>
-          <tr className="projection-pair-cost"><td>{mxn(base.totals[period])}</td><td>{mxn(other.totals[period])}</td></tr>
+      {costPeriods.map(({ key, label }) => {
+        const difference = other.totals[key] - base.totals[key];
+        return <tbody key={key}>
+          <tr className="projection-pair-period"><th scope="rowgroup" colSpan={2}>{label}</th></tr>
+          <tr className="projection-pair-cost"><td>{mxn(base.totals[key])}</td><td>{mxn(other.totals[key])}</td></tr>
           <tr><td className="projection-pair-difference" colSpan={2}>
             {difference === 0 ? "Mismo costo" : <><strong>{mxn(Math.abs(difference))} {difference > 0 ? "más" : "menos"}</strong> con el escenario comparado</>}
           </td></tr>
@@ -199,6 +216,55 @@ function ScenarioPair({ base, other }: { base: ComparisonItem; other: Comparison
       })}
     </table>
   </div>;
+}
+
+function TeacherBreakdown({ base, other }: { base: TeacherCost[]; other: TeacherCost[] }) {
+  const people = new Map([...base, ...other].map(({ id, name }) => [id, name]));
+  const baseCosts = new Map(base.map((teacher) => [teacher.id, teacher]));
+  const otherCosts = new Map(other.map((teacher) => [teacher.id, teacher]));
+  const rows = Array.from(people, ([id, name]) => {
+    const base = baseCosts.get(id) ?? zeroCost, other = otherCosts.get(id) ?? zeroCost;
+    return { id, name, base, other, weekChange: Math.abs(other.weekCents - base.weekCents), monthChange: Math.abs(other.monthCents - base.monthCents) };
+  }).sort((a, b) => b.monthChange - a.monthChange || b.weekChange - a.weekChange || a.name.localeCompare(b.name, "es"));
+
+  return <section className="projection-breakdown" aria-labelledby="projection-breakdown-title">
+    <h2 id="projection-breakdown-title">Desglose por maestra</h2>
+    {rows.length ? <div className="projection-pair-result">
+      <table className="projection-pair-table projection-teacher-table" aria-labelledby="projection-breakdown-title">
+        <thead><tr>
+          <th id="projection-teacher-base" scope="col">Base</th>
+          <th id="projection-teacher-other" scope="col">Comparado</th>
+          <th id="projection-teacher-difference" scope="col">Diferencia</th>
+        </tr></thead>
+        {rows.map(({ id, name, base, other }) => {
+          const headingId = `projection-teacher-${id}`;
+          return <tbody key={id}>
+            <tr className="projection-teacher-heading"><th id={headingId} scope="rowgroup" colSpan={3}>{name}</th></tr>
+            {costPeriods.map(({ key, label }) => <TeacherPeriod key={key} headingId={headingId}
+              periodId={`${headingId}-${key}`} label={label} base={base[key]} other={other[key]} />)}
+          </tbody>;
+        })}
+      </table>
+    </div> : <p className="muted">No hay maestras en los periodos seleccionados.</p>}
+  </section>;
+}
+
+function TeacherPeriod({ headingId, periodId, label, base, other }: {
+  headingId: string; periodId: string; label: string; base: number; other: number;
+}) {
+  const headers = `${headingId} ${periodId}`;
+  const difference = other - base;
+  return <>
+    <tr className="projection-teacher-period"><th id={periodId} className="tag" colSpan={3}>{label}</th></tr>
+    <tr className="projection-teacher-cost">
+      <td headers={`${headers} projection-teacher-base`}>{mxn(base)}</td>
+      <td headers={`${headers} projection-teacher-other`}>{mxn(other)}</td>
+      <td headers={`${headers} projection-teacher-difference`}>{difference === 0 ? <span className="tag">Igual</span> : <>
+        <strong>{mxn(Math.abs(difference))}</strong>
+        <span className="tag">{difference > 0 ? "Más" : "Menos"}</span>
+      </>}</td>
+    </tr>
+  </>;
 }
 
 function ComparisonRow({ name, cost, baseline, skipped = 0 }: { name: string; cost: Cost; baseline?: Cost; skipped?: number }) {
