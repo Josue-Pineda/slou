@@ -521,6 +521,14 @@ const todayIso = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 10)
 const weekday = ((new Date(`${todayIso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
 const slotTime = "00:00"; // The earliest slot is past except during the first minute of the day.
 check("reception cannot edit the timetable", (await staff("POST", "/admin/finance/schedule", { teacherId: meli, weekdays: [weekday], time: slotTime })).status === 403);
+const displayHoursPath = "/admin/finance/schedule/display-hours";
+check("midday rows are optional by default", (await admin("GET", "/admin/finance/schedule")).body?.displayHours?.length === 0);
+check("reception cannot change the studio's visible hours", (await staff("PUT", displayHoursPath, { hours: ["12:30"] })).status === 403);
+await admin("PUT", displayHoursPath, { hours: ["16:30", "12:00", "16:30"] });
+check("the timetable returns the studio's selected midday rows", (await admin("GET", "/admin/finance/schedule")).body?.displayHours?.join(",") === "12:00,16:30");
+check("visible midday hours reject early times", (await admin("PUT", displayHoursPath, { hours: ["05:00"] })).body?.error === "invalid_time");
+check("rejecting a time preserves the selected rows", (await admin("GET", "/admin/finance/schedule")).body?.displayHours?.join(",") === "12:00,16:30");
+check("clearing the hours restores the defaults", (await admin("PUT", displayHoursPath, { hours: [] })).body?.displayHours?.length === 0);
 const sch = await admin("POST", "/admin/finance/schedule", { teacherId: meli, weekdays: [weekday, weekday === 7 ? 1 : weekday + 1], time: slotTime });
 check("timetable slot added for two days at once", sch.status === 200, sch.body);
 const dayView = await staff("GET", "/staff/classes/day");

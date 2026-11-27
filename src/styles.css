@@ -668,25 +668,33 @@ a.reward-cta { text-align: center; text-decoration: none; padding: 14px 20px; }
 .board-head h2 { margin: 0; }
 .board-from { display: flex; flex-direction: column; gap: 4px; }
 .board-from input { width: auto; padding: 8px 10px; }
-.board-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 2; background: var(--pass-mid); padding: 6px 0; }
-.board-teachers { display: flex; flex-wrap: wrap; gap: 8px; }
-.board-teacher { border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; min-height: 40px; font-weight: 600; color: var(--ink); cursor: grab; touch-action: manipulation; }
+.board-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 2; background: var(--card-2); border: 1px solid var(--edge); border-radius: var(--r-md); padding: 10px; margin-bottom: 12px; }
+.board-teachers, .board-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.board-actions { margin-inline-start: auto; }
+.board-teacher { border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--ink); cursor: grab; touch-action: manipulation; }
 .board-teacher.picked, .board-slot.picked { outline: 3px solid var(--ink); outline-offset: 1px; }
-.board-bin { border: 1px dashed var(--line); border-radius: 12px; padding: 8px 14px; min-height: 40px; background: transparent; color: var(--ink); }
+.board-bin { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: var(--r-md); padding: 8px 12px; min-height: 44px; background: transparent; color: var(--ink); }
 .board-bin.armed, .board-bin.over { border-color: #b0413e; background: #f6e1df; }
-.board-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.board { border-collapse: separate; border-spacing: 4px; width: 100%; min-width: 720px; table-layout: fixed; }
-.board th { font-size: 0.8125rem; font-weight: 600; color: var(--ink); text-align: center; }
-.board tbody th { width: 64px; text-align: right; padding-right: 6px; white-space: nowrap; }
-.board td { height: 52px; border: 1px dashed var(--line); border-radius: 10px; padding: 3px; vertical-align: top; }
+.board-wrap { overflow-x: auto; border: 1px solid var(--edge); border-radius: var(--r-md); -webkit-overflow-scrolling: touch; }
+.board { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 720px; table-layout: fixed; }
+.board th, .board td { border: 0; border-inline-end: 1px solid var(--edge); border-bottom: 1px solid var(--edge); }
+.board tr > :last-child { border-inline-end: 0; }
+.board tbody tr:last-child > * { border-bottom: 0; }
+.board th { background: var(--card-2); font-size: 0.8125rem; font-weight: 600; color: var(--ink); text-align: center; padding: 8px; }
+.board tr > th:first-child { position: sticky; left: 0; z-index: 1; width: 72px; text-align: right; white-space: nowrap; }
+.board td { height: 48px; padding: 4px; vertical-align: top; }
 .board td.armed { background: rgb(183 158 129 / 10%); cursor: pointer; }
-.board td.over { background: rgb(183 158 129 / 30%); border-style: solid; border-color: var(--brand-primary); }
+.board td.over { background: rgb(183 158 129 / 30%); box-shadow: inset 0 0 0 2px var(--brand-primary); }
 .board-slot { border-radius: 8px; padding: 5px 6px; display: flex; flex-direction: column; gap: 2px; font-size: 0.8125rem; line-height: 1.2; cursor: grab; color: var(--ink); min-height: 44px; touch-action: manipulation; }
+.board-slot.picked { outline-offset: -2px; }
 .board-slot .client-tag { align-self: flex-start; font-size: 0.6875rem; padding: 1px 6px; min-height: 0; }
 .board-slot .small { font-size: 0.6875rem; opacity: 0.8; }
 .board-picked { position: sticky; bottom: 8px; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 12px; margin: 0; }
 .board-picked .link { color: #fff; }
 .board-slot .client-tag { margin-left: 0; }
+.board-hours-options, .board-hours-add { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.board-hours-options label { padding: 6px 10px; border: 1px solid var(--edge); border-radius: var(--r-md); cursor: pointer; }
+.board-hours-add label { flex: 1 1 135px; }
 
 /* Client cards on a phone: the action (phone field, WhatsApp) wraps under the name instead of pushing the card wider. */
 .insight { min-width: 0; }

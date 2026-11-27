@@ -2,7 +2,7 @@ import { ClassAssignmentFields, type ClassCatalog } from "./ClassCatalogs";
 import { useEffect, useMemo, useState } from "react";
 import { Settings2, Trash2 } from "lucide-react";
 import { api, ApiError, errorText, studioBeds } from "./api";
-import { Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
+import { Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 import type { User } from "./api";
 import { clock } from "./time";
 import { FituneCalendarReview } from "./FituneCalendarReview";
@@ -15,10 +15,13 @@ import { FituneCalendarReview } from "./FituneCalendarReview";
 interface Slot { id: string; teacherId: string; teacher: string; weekday: number; time: string; sourceId: string | null; client: string | null; startsOn: string | null; endsOn: string | null; classTypeId: string; className?: string | null; platformCaps?: string | null }
 interface Client { id: string; name: string }
 interface TeacherLite { id: string; name: string }
+interface Timetable { slots: Slot[]; clients: Client[]; catalogs: ClassCatalog; displayHours: string[] }
 type Picked = { kind: "slot"; id: string } | { kind: "teacher"; id: string } | null;
 
 const DAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const COLORS = ["#e8d5c0", "#d6e4d2", "#d9dcef", "#f1d6d6", "#efe3bf", "#d4e6ea", "#e6d7ea", "#e2e2d6"];
+const REGULAR_HOURS = ["07:00", "08:00", "09:00", "10:00", "11:00", "17:00", "18:00", "19:00", "20:00", "21:00"];
+const MIDDAY_HOURS = ["12:00", "13:00", "14:00", "15:00", "16:00"];
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 const dayBefore = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
@@ -28,23 +31,21 @@ const liveOn = (s: Slot, d: string) => (!s.startsOn || s.startsOn <= d) && (!s.e
 
 export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
   const toast = useToast();
-  const [data, setData] = useState<{ slots: Slot[]; clients: Client[]; catalogs: ClassCatalog } | null>(null);
+  const [data, setData] = useState<Timetable | null>(null);
   const [from, setFrom] = useState(today());
   const [picked, setPicked] = useState<Picked>(null);
   const [over, setOver] = useState<string | null>(null);
   const [editing, setEditing] = useState<Slot | null>(null);
+  const [editingHours, setEditingHours] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const load = () => api<{ slots: Slot[]; clients: Client[]; catalogs: ClassCatalog }>("/admin/finance/schedule").then(setData).catch((e) => toast(errorText(e), "error"));
+  const load = () => api<Timetable>("/admin/finance/schedule").then(setData).catch((e) => toast(errorText(e), "error"));
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useRefreshOnReturn(load);
 
   const color = useMemo(() => new Map(teachers.map((t, i) => [t.id, COLORS[i % COLORS.length]])), [teachers]);
   const shown = (data?.slots ?? []).filter((s) => liveOn(s, from));
-  const hours = useMemo(() => {
-    const hs = new Set(Array.from({ length: 17 }, (_, i) => `${String(i + 5).padStart(2, "0")}:00`));
-    for (const s of shown) hs.add(s.time);
-    return [...hs].sort();
-  }, [shown]);
+  const hours = [...new Set([...REGULAR_HOURS, ...(data?.displayHours ?? []), ...shown.map((slot) => slot.time)])].sort();
   const at = (d: number, t: string) => shown.find((s) => s.weekday === d && s.time === t);
   const later = from > today();
   const when = later ? ` desde el ${short(from)}` : "";
@@ -123,14 +124,17 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
             </button>
           ))}
         </div>
-        <button type="button" className={`board-bin${over === "bin" ? " over" : ""}${picked?.kind === "slot" ? " armed" : ""}`} aria-label="Quitar clase"
-          onClick={() => picked?.kind === "slot" && drop(picked, "bin")} {...dropProps("bin", "bin")}><Trash2 className="btn-icon" aria-hidden />Quitar</button>
+        <div className="board-actions">
+          <button type="button" className="secondary" disabled={!data} onClick={() => setEditingHours(true)}>Personalizar horas</button>
+          <button type="button" className={`board-bin${over === "bin" ? " over" : ""}${picked?.kind === "slot" ? " armed" : ""}`} aria-label="Quitar clase"
+            onClick={() => picked?.kind === "slot" && drop(picked, "bin")} {...dropProps("bin", "bin")}><Trash2 className="btn-icon" aria-hidden />Quitar</button>
+        </div>
       </div>
 
       {!data ? <Loading /> : (
-        <div className="board-wrap">
-          <table className="board">
-            <thead><tr><th />{DAYS.map((d) => <th key={d}>{d}</th>)}</tr></thead>
+        <div className="board-wrap" tabIndex={0} role="region" aria-label="Cuadrícula del horario semanal">
+          <table className="board" aria-label="Clases por día y hora">
+            <thead><tr><th scope="col">Hora</th>{DAYS.map((d) => <th scope="col" key={d}>{d}</th>)}</tr></thead>
             <tbody>
               {hours.map((h) => (
                 <tr key={h}>
@@ -160,10 +164,60 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
           </table>
         </div>
       )}
+      {data && editingHours ? <DisplayHours hours={data.displayHours} onClose={() => setEditingHours(false)} onSave={(displayHours) => {
+        setData((current) => current && { ...current, displayHours });
+        setEditingHours(false);
+      }} /> : null}
       {editing ? <SlotSettings catalog={data!.catalogs} slot={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} /> : null}
       {picked ? <p className="board-picked">{picked.kind === "slot" ? "Clase seleccionada: toca otra hora para moverla o «Quitar» para borrarla." : `${nameOf(picked.id)} seleccionada: toca una clase para dársela o una hora vacía para agregarle clase.`} <button className="link" onClick={() => setPicked(null)}>Cancelar</button></p> : null}
     </section>
   );
+}
+
+function DisplayHours({ hours, onClose, onSave }: { hours: string[]; onClose: () => void; onSave: (hours: string[]) => void }) {
+  const toast = useToast();
+  const [selected, setSelected] = useState(hours);
+  const [time, setTime] = useState("");
+  const [busy, setBusy] = useState(false);
+  const options = [...new Set([...MIDDAY_HOURS, ...selected])].sort();
+  const valid = /^1[2-6]:[0-5]\d$/.test(time);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await api<{ displayHours: string[] }>("/admin/finance/schedule/display-hours", {
+        method: "PUT", body: { hours: valid ? [...new Set([...selected, time])] : selected },
+      });
+      toast("Horas visibles guardadas");
+      onSave(r.displayHours);
+    } catch (err) { toast(errorText(err), "error"); }
+    finally { setBusy(false); }
+  };
+
+  return <Modal title="Personalizar horas" onClose={onClose}>
+    <form className="product-form" onSubmit={save}>
+      <p className="muted hint">Activa las filas que quieras usar entre las 12 y las 4 p. m. Las clases programadas siempre se muestran.</p>
+      <div className="board-hours-options" role="group" aria-label="Horas visibles de mediodía">
+        {options.map((hour) => <label className="check" key={hour}>
+          <input type="checkbox" checked={selected.includes(hour)} onChange={(e) => {
+            const checked = e.target.checked;
+            setSelected((current) => checked ? [...current, hour] : current.filter((h) => h !== hour));
+          }} />
+          {ampm(hour)}
+        </label>)}
+      </div>
+      <div className="board-hours-add">
+        <label><span className="tag">Otra hora</span><input type="time" min="12:00" max="16:59" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+        <button type="button" className="secondary" disabled={!valid || busy} onClick={() => {
+          setSelected((current) => [...new Set([...current, time])]);
+          setTime("");
+        }}>Agregar hora</button>
+      </div>
+      <button type="submit" className="primary" disabled={busy}>{busy ? "Guardando…" : "Guardar horas"}</button>
+    </form>
+  </Modal>;
 }
 
 // Clases → Horario semanal: the board on its own page.

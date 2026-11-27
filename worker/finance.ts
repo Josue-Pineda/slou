@@ -20,6 +20,7 @@ import { payrollProjection } from "./payroll-projection";
 type Ctx = Context<AppEnv>;
 const SCHEMES = ["per_class_tiered", "per_class_flat", "weekly_fixed"] as const;
 const METHODS = ["cash", "transfer"] as const;
+const TIMETABLE_DISPLAY_HOURS = "timetable_display_hours";
 
 const isMonth = (v: unknown): v is string => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 const isCents = (v: unknown, min = 0): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= 100_000_000;
@@ -593,7 +594,23 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const clients = await c.env.DB.prepare(
       `SELECT s.id, s.name, COALESCE(${classGroupRateSQL("?1")}, 0) AS classRateCents FROM income_sources s WHERE s.active = 1 AND s.class_rate_cents IS NOT NULL ORDER BY s.name`,
     ).bind(localToday(c.env)).all();
-    return c.json({ slots: results, clients: clients.results, catalogs: await classCatalogs(c.env) });
+    const [display, catalogs] = await Promise.all([
+      c.env.DB.prepare("SELECT value FROM studio_settings WHERE key = ?").bind(TIMETABLE_DISPLAY_HOURS).first<{ value: string }>(),
+      classCatalogs(c.env),
+    ]);
+    return c.json({ slots: results, clients: clients.results, catalogs, displayHours: display ? JSON.parse(display.value) as string[] : [] });
+  });
+
+  app.put("/admin/finance/schedule/display-hours", admin, async (c) => {
+    const body = await c.req.json<{ hours?: unknown }>().catch(() => null);
+    const hours = body?.hours;
+    if (!Array.isArray(hours) || hours.length > 300 || hours.some((hour) => typeof hour !== "string" || !/^1[2-6]:[0-5]\d$/.test(hour))) {
+      return bad(c, "invalid_time");
+    }
+    const displayHours = [...new Set<string>(hours)].sort();
+    await c.env.DB.prepare("INSERT INTO studio_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(TIMETABLE_DISPLAY_HOURS, JSON.stringify(displayHours)).run();
+    return c.json({ displayHours });
   });
 
   app.post("/admin/finance/schedule", admin, async (c) => {

@@ -30,7 +30,7 @@
 
 // Buttons that only open a form (nothing is saved by clicking them): each one found
 // on a page is opened, its dialog audited, then closed.
-const FORM_BUTTONS = ["Revisar calendario de Fitune", "Registrar clase", "Agregar maestra", "Tarifa por asistencia", "Otro monto", "Monto adicional", "Registrar gasto", "Registrar pago", "Registrar ingreso",
+const FORM_BUTTONS = ["Revisar calendario de Fitune", "Personalizar horas", "Registrar clase", "Agregar maestra", "Tarifa por asistencia", "Otro monto", "Monto adicional", "Registrar gasto", "Registrar pago", "Registrar ingreso",
   "Agregar plataforma u origen", "Nueva clienta", "Nueva factura", "Tus datos fiscales", "+ Clase extra", "Agregar cliente", "Agregar convenio", "Agregar tipo de clase", "Agregar categoría", "Agregar cuenta",
   // Nómina → Últimos pagos: the day of a payment (nothing is saved until "Guardar fecha").
   "Cambiar fecha", "Editar pago", "Agregar clase",

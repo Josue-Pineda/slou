@@ -234,7 +234,6 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 .work .week-day.is-today { box-shadow: inset 0 0 0 2px var(--ink); padding: 8px; border: 0; }
 .work .week-class { border: 0; border-radius: var(--r-md); box-shadow: 0 1px 2px rgb(40 35 19 / 6%); }
 .work .week-class:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
-.work .board td { border-color: var(--edge); }
 .board-gear svg { width: 16px; height: 16px; }
 .slot-check svg { width: 18px; height: 18px; stroke-width: 2.4; }
 .checklist .check svg { width: 14px; height: 14px; stroke-width: 3; }
@@ -821,8 +820,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 .work .slot .slot-who select, .work .slot .count-pad button { background-color: var(--card-2); }
 .work .slot > .link { align-self: flex-start; }
 .work .slot .book-chip { background: var(--card-2); }
-.work .board-tools { background: var(--canvas); padding-block: 12px; gap: 12px; }
-.work .board-bin { border-style: solid; border-color: var(--edge); border-radius: var(--r-md); min-height: 44px; }
 .work .slot:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
 
 /* Keep page identity beside account actions when there are no section tabs. */
