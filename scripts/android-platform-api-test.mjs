@@ -38,5 +38,10 @@ check('turning off removes only that device', rows(`SELECT COUNT(*) AS n FROM fc
 check('proof does not bypass bot checks while Integrity is off', (await anon('POST', '/auth/code/send', { channel: 'email', to: `invalid-${stamp}@slou.test`, playIntegrity: { challengeId: 'fake', token: 'fake' } })).status === 400);
 const config = (await anon('GET', '/config')).data;
 check('Android signup configured separately from iOS', config.androidSignup === 'open' && config.appSignup === 'open');
-check('App Links are not advertised without Play fingerprint', (await fetch(base + '/.well-known/assetlinks.json')).status === 404);
+const assetLinks = await fetch(base + '/.well-known/assetlinks.json');
+const associations = await assetLinks.json();
+check('App Links advertise SLOU with a valid Play fingerprint', assetLinks.status === 200 && associations.some(({ relation, target }) =>
+  relation.includes('delegate_permission/common.handle_all_urls') && target.namespace === 'android_app' &&
+  target.package_name === 'mx.com.sloustudio.app' &&
+  target.sha256_cert_fingerprints.some((cert) => /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(cert))));
 console.log(`${passed} ANDROID API TESTS ALL PASSED`);
