@@ -279,7 +279,7 @@ export default function PayrollProjection({ user, onLogout }: { user: User; onLo
     {dialog === "library" ? <PayrollScenarioLibrary currentId={scenario?.id} onOpen={openScenario}
       onNew={reset} onCompare={() => setDialog("compare")} onClose={() => setDialog(null)} /> : null}
     {dialog === "compare" ? <ComparePayrollScenarios month={month} start={start} weeks={monthWeeks}
-      weekLabel={`${shortDay(start)} al ${shortDay(shift(start, 6))}`} monthLabel={monthLabel(month)} onClose={() => setDialog(null)} /> : null}
+      weekLabel={`${shortDay(start)} al ${shortDay(shift(start, 6))}`} monthLabel={monthLabel(month)} currentId={scenario?.id} onClose={() => setDialog(null)} /> : null}
   </main>;
 }
 

@@ -102,12 +102,14 @@ export function PayrollScenarioLibrary({ currentId, onOpen, onNew, onCompare, on
   </Modal>;
 }
 
-export function ComparePayrollScenarios({ month, start, weeks, weekLabel, monthLabel, onClose }: {
-  month: string; start: string; weeks: string[]; weekLabel: string; monthLabel: string; onClose: () => void;
+export function ComparePayrollScenarios({ month, start, weeks, weekLabel, monthLabel, currentId, onClose }: {
+  month: string; start: string; weeks: string[]; weekLabel: string; monthLabel: string; currentId?: string; onClose: () => void;
 }) {
   const [data, setData] = useState<QuotedWeek[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [showAll, setShowAll] = useState(false);
+  const [selection, setSelection] = useState({ base: currentId ?? "", other: "" });
   useEffect(() => {
     let current = true;
     setData(null);
@@ -128,21 +130,75 @@ export function ComparePayrollScenarios({ month, start, weeks, weekLabel, monthL
 
   const week = data?.find((entry) => entry.start === start);
   const baseline = { weekCents: week?.baseline.weekCents ?? 0, monthCents: data?.reduce((sum, entry) => sum + entry.baseline.monthCents, 0) ?? 0 };
+  const scenarios = week?.scenarios.map((scenario) => {
+    const matching = data?.flatMap((entry) => entry.scenarios.filter((row) => row.id === scenario.id)) ?? [];
+    return {
+      ...scenario,
+      totals: { weekCents: scenario.totals.weekCents, monthCents: matching.reduce((sum, row) => sum + row.totals.monthCents, 0) },
+      skipped: matching.reduce((sum, row) => sum + row.skipped, 0),
+    };
+  }) ?? [];
+  const base = scenarios.find((row) => row.id === selection.base) ?? scenarios[0];
+  const other = scenarios.find((row) => row.id === selection.other && row.id !== base?.id) ?? scenarios.find((row) => row.id !== base?.id);
   return <Modal title="Comparar escenarios" onClose={onClose}>
     <p className="muted">Semana del {weekLabel} · {monthLabel}. Los montos se calculan con la agenda y las tarifas vigentes.</p>
     {error ? <>
       <p className="error" role="alert">{error}</p>
       <button type="button" className="secondary" onClick={() => setReload((n) => n + 1)}>Reintentar</button>
-    </> : data === null ? <Loading /> : <ul className="projection-scenario-list">
-      <ComparisonRow name="Agenda actual" cost={baseline} />
-      {week?.scenarios.map((scenario) => {
-        const matching = data.flatMap((entry) => entry.scenarios.filter((row) => row.id === scenario.id));
-        const cost = { weekCents: scenario.totals.weekCents, monthCents: matching.reduce((sum, row) => sum + row.totals.monthCents, 0) };
-        return <ComparisonRow key={scenario.id} name={scenario.name} cost={cost} baseline={baseline}
-          skipped={matching.reduce((sum, row) => sum + row.skipped, 0)} />;
-      })}
-    </ul>}
+    </> : data === null ? <Loading /> : <>
+      {base && other ? <div className="projection-actions">
+        <button type="button" className="link" onClick={() => setShowAll(!showAll)}>
+          {showAll ? "Comparar dos escenarios" : "Ver todos los escenarios"}
+        </button>
+      </div> : <p className="muted">Guarda dos escenarios para compararlos entre sí.</p>}
+      {base && other && !showAll ? <>
+        <div className="projection-pair-selects">
+          <div>
+            <label className="tag" htmlFor="projection-compare-base">Escenario base</label>
+            <select id="projection-compare-base" value={base.id} onChange={(event) => setSelection({ base: event.target.value, other: other.id })}>
+              {scenarios.map((row) => <option key={row.id} value={row.id} disabled={row.id === other.id}>{row.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="tag" htmlFor="projection-compare-other">Escenario comparado</label>
+            <select id="projection-compare-other" value={other.id} onChange={(event) => setSelection({ base: base.id, other: event.target.value })}>
+              {scenarios.map((row) => <option key={row.id} value={row.id} disabled={row.id === base.id}>{row.name}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="projection-actions">
+          <button type="button" className="secondary" onClick={() => setSelection({ base: other.id, other: base.id })}>Intercambiar escenarios</button>
+        </div>
+        <ScenarioPair base={base} other={other} />
+      </> : <ul className="projection-scenario-list">
+        <ComparisonRow name="Agenda actual" cost={baseline} />
+        {scenarios.map((scenario) => <ComparisonRow key={scenario.id} name={scenario.name} cost={scenario.totals} baseline={baseline} skipped={scenario.skipped} />)}
+      </ul>}
+    </>}
   </Modal>;
+}
+
+function ScenarioPair({ base, other }: { base: ComparisonItem; other: ComparisonItem }) {
+  return <div className="projection-pair-result" aria-live="polite">
+    <table className="projection-pair-table" aria-label="Totales de los dos escenarios">
+      <thead><tr>
+        {[base, other].map((scenario) => <th key={scenario.id} scope="col">
+          {scenario.name}
+          {scenario.skipped ? <span className="tag">{plural(scenario.skipped, "cambio ya no aplica", "cambios ya no aplican")}</span> : null}
+        </th>)}
+      </tr></thead>
+      {(["weekCents", "monthCents"] as const).map((period) => {
+        const difference = other.totals[period] - base.totals[period];
+        return <tbody key={period}>
+          <tr className="projection-pair-period"><th scope="rowgroup" colSpan={2}>{period === "weekCents" ? "Semana" : "Mes"}</th></tr>
+          <tr className="projection-pair-cost"><td>{mxn(base.totals[period])}</td><td>{mxn(other.totals[period])}</td></tr>
+          <tr><td className="projection-pair-difference" colSpan={2}>
+            {difference === 0 ? "Mismo costo" : <><strong>{mxn(Math.abs(difference))} {difference > 0 ? "más" : "menos"}</strong> con el escenario comparado</>}
+          </td></tr>
+        </tbody>;
+      })}
+    </table>
+  </div>;
 }
 
 function ComparisonRow({ name, cost, baseline, skipped = 0 }: { name: string; cost: Cost; baseline?: Cost; skipped?: number }) {
