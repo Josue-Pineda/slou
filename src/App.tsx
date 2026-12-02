@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import "./theme.css";
 import { api, ApiError, setStudioBeds, type Card as CardData, type Config, type History, type User } from "./api";
 import KioskSetup from "./KioskSetup";
 import Kiosk from "./Kiosk";
