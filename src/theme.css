@@ -1030,3 +1030,115 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 @media (prefers-reduced-motion: reduce) {
   .work .platform-card, .work .platform-chevron { transition: none; }
 }
+
+/* ---------- Responsive data tables on mobile (< 768px) ---------- */
+/* Transforms every table.data (except .sheet-table which has its own stacked layout)
+   into scannable card rows with column labels so numbers never hide behind sideways scroll. */
+@media (max-width: 767px) {
+  :is(.work, .modal) :is(.statement-scroll, .table-wrap):has(table.data[data-mobile-cards="1"]) {
+    container-type: inline-size;
+    overflow-x: visible;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"],
+  :is(.work, .modal) .profile-section table.data[data-mobile-cards="1"],
+  :is(.work, .modal) table.statement-table[data-mobile-cards="1"] {
+    min-width: 0 !important;
+    width: 100%;
+    display: block;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody { display: block; }
+  /* Per Modern Web Guidance responsive-table: hide <thead> when labels are injected on cells. */
+  :is(.work, .modal) table.data[data-mobile-cards="1"] thead { display: none; }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr.group,
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr[data-single-cell="1"],
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr.group > *,
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr[data-single-cell="1"] > * {
+    display: block; width: auto;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr.group th {
+    padding: 9px 12px; background: var(--card-2); color: var(--ink); font-weight: 700;
+    border-bottom: 1px solid var(--edge); text-align: left;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr:not(.group):not([data-single-cell="1"]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--hair);
+    background: var(--card);
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr:not(.group):not([data-single-cell="1"]):last-child {
+    border-bottom: 0;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr.subtotal {
+    background: #ede3d6;
+    border-top: 2px solid #9d856c;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr:not(.group):not([data-single-cell="1"]) > :is(td, th) {
+    display: block; border: 0; padding: 2px 0; text-align: left; font-size: 0.875rem; line-height: 1.3;
+    min-width: 0; width: auto; overflow-wrap: break-word;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr:not(.group):not([data-single-cell="1"]) > :is(td, th):first-child,
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody td:has(button.link) {
+    grid-column: 1 / -1;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr:not(.group):not([data-single-cell="1"]) > :is(td, th):first-child {
+    padding: 0 0 4px;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.6875rem;
+    font-weight: 650;
+    color: var(--muted);
+    margin-bottom: 2px;
+    line-height: 1.2;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr.subtotal td[data-label]::before {
+    color: var(--ink-soft);
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody td.num {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: normal;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr.subtotal td.num {
+    font-weight: 800;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody td[data-empty="1"] {
+    display: none;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody td[data-actions="1"] {
+    grid-column: 1 / -1;
+    padding-top: 6px;
+  }
+  /* 2-column tables (e.g. Flujo de caja, Balance del mes): keep label left, figure right on one row. */
+  :is(.work, .modal) table.data[data-mobile-cards="1"][data-cols="2"] tbody tr:not(.group):not([data-single-cell="1"]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 4px 12px;
+    padding: 10px 12px;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"][data-cols="2"] tbody tr:not(.group):not([data-single-cell="1"]) > :is(td, th):first-child {
+    grid-column: auto;
+    padding: 0;
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"][data-cols="2"] tbody tr.subtotal > :is(td, th):first-child {
+    font-weight: 700;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"][data-cols="2"] tbody tr:not(.group):not([data-single-cell="1"]) > :is(td, th):nth-child(2) {
+    text-align: right;
+    white-space: nowrap;
+  }
+  @container (width < 14rem) {
+    :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr:not(.group):not([data-single-cell="1"]) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

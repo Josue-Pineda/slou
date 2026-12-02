@@ -12,8 +12,13 @@ const isSite = path === SITE_BASE || path.startsWith(`${SITE_BASE}/`);
 
 const Site = lazy(() => import("./site/Site"));
 const App = lazy(async () => {
-  const [{ installMasonry }, mod] = await Promise.all([import("./masonry"), import("./App")]);
+  const [{ installMasonry }, { installResponsiveTables }, mod] = await Promise.all([
+    import("./masonry"),
+    import("./responsiveTables"),
+    import("./App"),
+  ]);
   installMasonry();
+  installResponsiveTables();
   return mod;
 });
 

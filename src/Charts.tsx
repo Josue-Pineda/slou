@@ -49,17 +49,18 @@ export function BarChart(props: {
   const mag = 10 ** Math.max(0, Math.floor(Math.log10(max)) - 1);
   const niceMax = max <= 5 ? max : Math.ceil(max / (5 * mag)) * 5 * mag;
   const ticks = [...new Set([0, niceMax / 2, niceMax].map((v) => Math.round(v)))]; // max 1 would repeat a tick
-  // Fills its panel; past ~22 px a bar, it scrolls sideways instead of squeezing.
-  const W = Math.max(box || 320, data.length * 22, 240);
   const top = barLabel ? 24 : 14, bottom = 26;
   const left = Math.ceil(Math.max(...ticks.map((t) => textWidth(format(t))))) + 10;
+  // Fit inside the panel on mobile whenever each bar keeps >= 8 px of slot width
+  // (covers 12 months, 14 days, 24 hours, and 30-day charts without sideways scroll).
+  const W = Math.max(box || 280, left + data.length * 8 + 6, 240);
   const plotH = height - top - bottom;
   const step = (W - left) / data.length;
-  const barW = Math.max(4, Math.min(28, step * 0.62));
+  const barW = Math.max(4, Math.min(28, step * 0.65));
   const y = (v: number) => top + plotH - (v / niceMax) * plotH;
-  // Month labels never touch: skip every other one (or more) when they do not fit.
+  // Axis labels never touch: skip intermediate labels automatically on narrow screens.
   const widest = Math.max(0, ...data.map((d) => textWidth(d.label)));
-  const labelEvery = Math.max(every, Math.ceil((widest + 6) / step));
+  const labelEvery = Math.max(every, Math.ceil((widest + 8) / step));
   // A label over a bar only when it fits its slot; the bar's tooltip still has it.
   const fits = (s: string) => textWidth(s, 600) <= step - 2;
 
@@ -75,6 +76,7 @@ export function BarChart(props: {
         {data.map((d, i) => {
           let acc = 0;
           const x = left + i * step + (step - barW) / 2;
+          const lw = textWidth(d.label);
           return (
             <g key={d.label}>
               {series.map((s) => {
@@ -85,7 +87,7 @@ export function BarChart(props: {
                 return <rect key={s.key} x={x} y={y1} width={barW} height={Math.max(0, y0 - y1)} rx={2} fill={s.color}><title>{`${d.label}: ${format(v)} ${s.label.toLowerCase()}`}</title></rect>;
               })}
               {barLabel && totals[i] && fits(barLabel(i)) ? <text x={x + barW / 2} y={y(totals[i]) - 6} className="axis bar-label" textAnchor="middle">{barLabel(i)}</text> : null}
-              {i % labelEvery === 0 ? <text x={Math.min(Math.max(x + barW / 2, left + widest / 2), W - widest / 2)} y={height - 8} className="axis" textAnchor="middle">{d.label}</text> : null}
+              {i % labelEvery === 0 ? <text x={Math.min(Math.max(x + barW / 2, left + lw / 2), W - lw / 2 - 1)} y={height - 8} className="axis" textAnchor="middle">{d.label}</text> : null}
             </g>
           );
         })}

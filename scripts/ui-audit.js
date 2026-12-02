@@ -318,8 +318,9 @@ function auditDocument(win, root = null) {
   for (const el of (root ?? doc).querySelectorAll("table tr, table td, table th")) {
     const d = win.getComputedStyle(el).display;
     const isRow = el.tagName === "TR";
-    const stackedSheet = win.innerWidth <= 767 && el.closest(".sheet-table tbody");
-    const want = stackedSheet ? (isRow && !el.matches(".group") ? "grid" : "block") : (isRow ? "table-row" : "table-cell");
+    const stackedSheet = win.innerWidth <= 767 && el.closest(".sheet-table tbody, table[data-mobile-cards='1'] tbody");
+    const isFullRow = el.matches(".group, [data-single-cell='1']") || Boolean(el.closest("tr.group, tr[data-single-cell='1']"));
+    const want = stackedSheet ? (isRow && !isFullRow ? "grid" : "block") : (isRow ? "table-row" : "table-cell");
     if (d !== want && d !== "none") add("table", el, `display: ${d} en lugar de ${want} (¿clase que choca con otra?)`);
   }
 
@@ -332,7 +333,7 @@ function auditDocument(win, root = null) {
       add("hidden", el, `${el.scrollHeight - el.clientHeight}px escondidos en un scroll interno`);
     }
     // clipped vertically: a box that hides what does not fit (not a deliberate line clamp)
-    const hiddenSheetHeader = el.matches(".sheet-table thead") && s.clipPath === "inset(50%)";
+    const hiddenSheetHeader = el.matches(".sheet-table thead, table[data-mobile-cards='1'] thead") && s.clipPath === "inset(50%)";
     if (!hiddenSheetHeader && s.overflowY === "hidden" && s.webkitLineClamp === "none" && el.scrollHeight > el.clientHeight + 4 && text(el) && el.clientHeight > 0) {
       add("clipped", el, `${el.scrollHeight - el.clientHeight}px de alto cortados`);
     }

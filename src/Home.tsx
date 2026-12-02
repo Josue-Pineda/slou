@@ -199,13 +199,13 @@ function MonthPlatforms({ rows }: { rows: HomePlatform[] }) {
   return (
     <section className="panel">
       <div className="chart-head"><h2>Plataformas del mes</h2><a className="button small" href="/admin/finanzas">Ver la hoja</a></div>
-      <div className="statement-scroll" role="region" aria-label="Plataformas del mes" tabIndex={0}><table className="data">
+      <div className="statement-scroll" role="region" aria-label="Plataformas del mes" tabIndex={0}><table className="data compact">
         <thead><tr><th>Plataforma</th><th className="num">Check-ins</th><th className="num">Bruto</th><th className="num">Neto</th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.name}>
               <td>{r.name}{r.estimated ? <span className="muted"> · estimado</span> : null}</td>
-              <td className="num">{r.classes && !r.visits ? `${r.classes} clases` : r.visits}</td>
+              <td className="num">{r.classes && !r.visits ? `${r.classes} ${r.classes === 1 ? "clase" : "clases"}` : r.visits}</td>
               <td className="num">{mxn(r.grossCents)}</td>
               <td className="num">{mxn(r.netCents)}</td>
             </tr>
