@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { TeacherTools } from "./Finance";
-import { X, ChevronLeft, ChevronRight } from "lucide-react";
+import { X, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { Loading, Modal, SearchField, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
 import { clock } from "./time";
 
-// "Pagar maestras": the weekly board. Teachers are paid at the end of each week
-// (Mon–Sun). Every active teacher shows what each day generated, what is still
-// to come, and the week's total; one tap pays the week the way she was paid
-// last time, with "Deshacer". It also holds the teacher tools (record a class,
-// add a teacher, attendance rates); the month view is Nómina → Mes.
+// "Pagar maestras": the weekly board. Each teacher is paid on her own last class
+// day of the week (Mon–Sun). By default the board surfaces teachers who are due
+// immediately (overdue or finishing their week today), ordered by payment urgency
+// and each teacher's last class day, with one-tap payment right at the top of the card.
 
 type Method = "transfer" | "cash";
+type PayState = "overdue" | "due_today" | "today_last" | "in_progress" | "paid" | "idle";
 // kind "extra" is money owed that is not a class (a bonus, extra work); custom
 // is a class paid a specific amount instead of the tiers or the flat rate.
 interface Item { id: string | null; kind: "class" | "extra"; time: string | null; people: number | null; cancelled: boolean; payCents: number; custom: boolean; note: string | null; client: string | null; recorded: boolean }
@@ -20,6 +20,7 @@ interface Row {
   id: string; name: string; partner: boolean; scheme: string; perClassCents: number | null; days: DayCell[];
   weekCents: number; paidCents: number; pendingCents: number; earlierCents: number; creditCents: number; upcoming: number;
   registeredWeekCents: number;
+  lastClassDay?: string | null; payOn?: string; payState?: PayState; payRank?: number;
   lastMethod: Method; lastPaidFrom: string; owedCents?: number;
 }
 interface Recent { id: string; teacher: string; date: string; amountCents: number; method: Method; paidFrom: string; weekStart: string | null }
@@ -47,21 +48,88 @@ const why = (r: Row, k: Item) =>
   : r.scheme === "per_class_flat" ? `${k.people != null ? `${filled(k.people)} · ` : ""}tarifa fija`
   : k.people != null ? filled(k.people) : "";
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" });
+const weekdayShort = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric" });
 const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
 const reviewHref = (r: PaymentReview) => `/admin/finanzas/maestras?mes=${r.paidOn.slice(0, 7)}&pago=${encodeURIComponent(r.id)}`;
-// Ways to order the week's cards; the biggest pay comes first by default.
+
+const dueOf = (r: Row) => r.pendingCents + r.earlierCents;
 const classesOf = (r: Row) => r.days.reduce((n, x) => n + x.classes, 0);
+const isReadyNow = (r: Row) => !r.partner && dueOf(r) > 0 && (r.payState === "overdue" || r.payState === "due_today" || r.payState === "today_last");
+
+// Default order puts teachers to pay right now first (overdue, then finishing today),
+// followed by teachers still in progress sorted by their last class day of the week.
+const byPayOrder = (a: Row, b: Row) => {
+  const rankDiff = (a.payRank ?? 5) - (b.payRank ?? 5);
+  if (rankDiff !== 0) return rankDiff;
+  const rank = a.payRank ?? 5;
+  if (rank === 0 || rank === 3) {
+    const dayDiff = (a.lastClassDay ?? "9999-99-99").localeCompare(b.lastClassDay ?? "9999-99-99");
+    if (dayDiff !== 0) return dayDiff;
+  }
+  const dueDiff = dueOf(b) - dueOf(a);
+  if (dueDiff !== 0) return dueDiff;
+  return b.weekCents - a.weekCents;
+};
+
 const SORTS: { key: string; label: string; by: (a: Row, b: Row) => number }[] = [
+  { key: "pay_order", label: "Orden de pago", by: byPayOrder },
+  { key: "due", label: "Más por pagar", by: (a, b) => dueOf(b) - dueOf(a) },
   { key: "amount", label: "Mayor monto", by: (a, b) => b.weekCents - a.weekCents },
-  { key: "due", label: "Más por pagar", by: (a, b) => (b.pendingCents + b.earlierCents) - (a.pendingCents + a.earlierCents) },
   { key: "classes", label: "Más clases", by: (a, b) => classesOf(b) - classesOf(a) },
   { key: "name", label: "Nombre A–Z", by: (a, b) => a.name.localeCompare(b.name, "es") },
 ];
-const SHOW: { key: string; label: string }[] = [{ key: "all", label: "Todas" }, { key: "due", label: "Por pagar" }, { key: "paid", label: "Pagadas" }];
-// The chosen order is kept per browser; storage can be blocked, so it is optional.
-const remembered = () => { try { return localStorage.getItem("payroll-sort") ?? "amount"; } catch { return "amount"; } };
+// Versioned key so browsers automatically adopt the new payment-day default order.
+const remembered = () => {
+  try {
+    const saved = localStorage.getItem("payroll-sort-v2");
+    return SORTS.some((x) => x.key === saved) ? saved! : "pay_order";
+  } catch { return "pay_order"; }
+};
 const fold = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const shift = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+function payBadge(r: Row, today: string): { label: string; tone: "neg" | "urgent" | "warn" | "ok" | "idle"; note: string } {
+  if (r.partner) return { label: "Socia", tone: "idle", note: "Socia · no cobra" };
+  const schemeText = r.perClassCents ? `${mxn(r.perClassCents)} por clase` : r.scheme === "weekly_fixed" ? "Sueldo semanal" : "Por asistencia";
+  switch (r.payState) {
+    case "overdue":
+      if (r.earlierCents > 0 && (!r.lastClassDay || r.lastClassDay >= today)) {
+        return { label: "Pagar ya", tone: "neg", note: `Saldo anterior ${mxn(r.earlierCents)} · ${schemeText}` };
+      }
+      return { label: "Pagar ya", tone: "neg", note: `${r.lastClassDay ? `Último día fue ${weekdayShort(r.lastClassDay)} · ` : ""}${schemeText}` };
+    case "due_today":
+      return { label: "Pagar hoy", tone: "urgent", note: `Último día de clases de la semana · ${schemeText}` };
+    case "today_last":
+      return { label: "Último día hoy", tone: "warn", note: `Falta ${r.upcoming} ${r.upcoming === 1 ? "clase" : "clases"} hoy · ${schemeText}` };
+    case "in_progress":
+      return {
+        label: r.lastClassDay ? `Último día ${weekdayShort(r.lastClassDay)}` : "En curso",
+        tone: "idle",
+        note: `${r.upcoming ? `Faltan ${r.upcoming} ${r.upcoming === 1 ? "clase" : "clases"} · ` : ""}${schemeText}`,
+      };
+    case "paid":
+      return { label: "Pagada", tone: "ok", note: `${r.lastClassDay ? `Último día ${weekdayShort(r.lastClassDay)} · ` : ""}${schemeText}` };
+    default:
+      return { label: "Sin clases", tone: "idle", note: schemeText };
+  }
+}
+
+function breakdownLabel(r: Row): string {
+  const taught = classesOf(r);
+  const extras = r.days.reduce((n, d) => n + d.items.filter((k) => k.kind === "extra").length, 0);
+  const activeDays = r.days.filter((d) => d.items.length > 0);
+  const parts: string[] = [];
+  if (taught) parts.push(`${taught} ${taught === 1 ? "clase dada" : "clases dadas"}`);
+  if (r.upcoming) parts.push(`${r.upcoming} por dar`);
+  if (extras) parts.push(`${extras} ${extras === 1 ? "adicional" : "adicionales"}`);
+  if (!parts.length) parts.push(`${activeDays.length} ${activeDays.length === 1 ? "día" : "días"}`);
+  const span = activeDays.length === 1
+    ? weekdayShort(activeDays[0].date)
+    : activeDays.length > 1
+      ? `${weekdayShort(activeDays[0].date)} – ${weekdayShort(activeDays[activeDays.length - 1].date)}`
+      : "";
+  return `Ver detalle: ${parts.join(" · ")}${span ? ` (${span})` : ""}`;
+}
 
 export default function PayrollPage({ user, onLogout }: { user: User; onLogout: () => void }) {
   const toast = useToast();
@@ -73,16 +141,16 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
   const [other, setOther] = useState<Row | null>(null);
   const [extra, setExtra] = useState<Row | null>(null);
   const [edit, setEdit] = useState<{ row: Row; item: Item; date: string } | null>(null);
-  // The day the quick payments ("Pagar semana", "Pagar a todas") are dated when changed;
-  // otherwise the week's pay day from the server (its last day with classes, or today).
+  // Optional global override for payment date; when null, each teacher uses her own last class day (r.payOn).
   const [payDate, setPayDate] = useState<string | null>(null);
-  useEffect(() => setPayDate(null), [week]);
   const [redate, setRedate] = useState<Recent | null>(null);
-  const [all, setAll] = useState(false);
+  const [allMode, setAllMode] = useState<null | "ready" | "all">(null);
   const [sort, setSort] = useState(remembered);
-  const [show, setShow] = useState("all");
+  // "auto" opens on teachers ready to pay today (overdue / last class day today) when any exist.
+  const [show, setShow] = useState<"auto" | "ready" | "due" | "paid" | "all">("auto");
   const [q, setQ] = useState("");
-  const pickSort = (k: string) => { setSort(k); try { localStorage.setItem("payroll-sort", k); } catch { /* optional */ } };
+  useEffect(() => { setPayDate(null); setShow("auto"); }, [week]);
+  const pickSort = (k: string) => { setSort(k); try { localStorage.setItem("payroll-sort-v2", k); } catch { /* optional */ } };
 
   const load = useCallback(() => {
     api<Board>(`/admin/finance/payroll${week ? `?week=${week}` : ""}`).then((b) => { setD(b); setWeek(b.week.start); }).catch((e) => setError(errorText(e)));
@@ -91,21 +159,27 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
   useRefreshOnReturn(load);
 
   const methodOf = (r: Row) => method[r.id] ?? r.lastMethod;
+  const effectivePayDate = (r: Row) => payDate ?? r.payOn ?? d?.week.payOn;
   const undo = (ids: string[]) => () => api("/admin/finance/payments/void-batch", { method: "POST", body: { ids } }).then(load).catch((e) => toast(errorText(e), "error"));
   const voidExtra = (r: Row, k: Item) =>
     api(`/admin/finance/extras/${k.id}/void`, { method: "POST" })
       .then(() => { toast(`Monto adicional de ${r.name} anulado`, "ok", { label: "Deshacer", run: () => api(`/admin/finance/extras/${k.id}/restore`, { method: "POST" }).then(load) }); load(); })
       .catch((e) => toast(errorText(e), "error"));
-  const pay = async (rows: { row: Row; cents: number; method: Method; paidFrom: string; note?: string }[], date = payDate ?? d?.week.payOn) => {
+  const pay = async (rows: { row: Row; cents: number; method: Method; paidFrom: string; note?: string; date?: string }[], fallbackDate = payDate ?? d?.week.payOn) => {
     setBusy(rows.length === 1 ? rows[0].row.id : "all");
     try {
       const { ids } = await api<{ ids: string[] }>("/admin/finance/payments/batch", {
         method: "POST",
-        body: { date, weekStart: d!.week.start, payments: rows.map((r) => ({ teacherId: r.row.id, amountCents: r.cents, method: r.method, paidFrom: r.paidFrom, note: r.note })) },
+        body: {
+          date: fallbackDate,
+          weekStart: d!.week.start,
+          payments: rows.map((r) => ({ teacherId: r.row.id, amountCents: r.cents, method: r.method, paidFrom: r.paidFrom, note: r.note, date: r.date ?? fallbackDate })),
+        },
       });
       const total = rows.reduce((n, r) => n + r.cents, 0);
-      const when = date && date !== d!.today ? ` · ${day(date)}` : "";
-      toast(rows.length === 1 ? `Pagado a ${rows[0].row.name}: ${mxn(total)} · ${METHOD[rows[0].method]}${when}` : `${rows.length} pagos registrados: ${mxn(total)}${when}`, "ok", { label: "Deshacer", run: undo(ids) });
+      const singleDate = rows.length === 1 ? (rows[0].date ?? fallbackDate) : fallbackDate;
+      const when = rows.length === 1 && singleDate && singleDate !== d!.today ? ` · ${day(singleDate)}` : "";
+      toast(rows.length === 1 ? `Pagado a ${rows[0].row.name}: ${mxn(total)} · ${METHOD[rows[0].method]}${when}` : `${rows.length} pagos registrados: ${mxn(total)}`, "ok", { label: "Deshacer", run: undo(ids) });
       load();
     } catch (e) {
       toast(errorText(e), "error");
@@ -116,16 +190,35 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
 
   if (error) return <main className="work"><p className="error">{error}</p></main>;
   const teachers = d?.teachers ?? [];
-  // Payments cover the oldest classes first, so "pay" settles earlier weeks too.
-  const due = (t: Row) => t.pendingCents + t.earlierCents;
-  const payable = teachers.filter((t) => !t.partner && due(t) > 0);
-  const totals = teachers.reduce((a, t) => ({ week: a.week + t.weekCents, paid: a.paid + t.registeredWeekCents, pending: a.pending + (t.partner ? 0 : due(t)) }), { week: 0, paid: 0, pending: 0 });
+  const payable = teachers.filter((t) => !t.partner && dueOf(t) > 0);
+  const readyList = teachers.filter(isReadyNow);
+  const paidList = teachers.filter((t) => !t.partner && (t.weekCents > 0 || t.registeredWeekCents > 0) && dueOf(t) === 0);
+  const totals = teachers.reduce((a, t) => ({ week: a.week + t.weekCents, paid: a.paid + t.registeredWeekCents, pending: a.pending + (t.partner ? 0 : dueOf(t)) }), { week: 0, paid: 0, pending: 0 });
+  const readyTotal = readyList.reduce((n, t) => n + dueOf(t), 0);
+
+  const activeFilter: "ready" | "due" | "paid" | "all" = show === "auto"
+    ? (readyList.length > 0 ? "ready" : payable.length > 0 ? "due" : "all")
+    : show;
   const order = SORTS.find((x) => x.key === sort) ?? SORTS[0];
   const shown = teachers
     .filter((t) => !q.trim() || fold(t.name).includes(fold(q.trim())))
-    .filter((t) => show === "all" || (show === "due" ? !t.partner && due(t) > 0 : !t.partner && t.weekCents > 0 && due(t) === 0))
+    .filter((t) =>
+      activeFilter === "all" ? true
+      : activeFilter === "ready" ? isReadyNow(t)
+      : activeFilter === "due" ? !t.partner && dueOf(t) > 0
+      : !t.partner && (t.weekCents > 0 || t.registeredWeekCents > 0) && dueOf(t) === 0,
+    )
     .sort((a, b) => order.by(a, b) || a.name.localeCompare(b.name, "es"));
   const isCurrent = d ? d.week.start <= d.today && d.today <= d.week.end : false;
+  const batchRows = allMode === "ready" ? readyList : payable;
+  const batchTotal = batchRows.reduce((n, r) => n + dueOf(r), 0);
+
+  const filterChips: { key: "ready" | "due" | "paid" | "all"; label: string; count: number }[] = [
+    { key: "ready", label: "Para pagar hoy", count: readyList.length },
+    { key: "due", label: "Por pagar", count: payable.length },
+    { key: "paid", label: "Pagadas", count: paidList.length },
+    { key: "all", label: "Todas", count: teachers.length },
+  ];
 
   return (
     <main className="work">
@@ -133,18 +226,17 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
       <div className="page-head">
         <div>
           <h1>Nómina de la semana</h1>
-          {d ? <p className="muted">Se paga el último día con clases de cada semana (lunes a domingo){d.tiers.length ? <> · Tabla general: {tierText(d.tiers)} (puede variar por maestra)</> : null}</p> : null}
+          {d ? <p className="muted">Cada maestra se paga en su último día con clases de la semana (lunes a domingo).</p> : null}
         </div>
         {d ? (
           <div className="day-pick">
-            <button className="icon-btn" aria-label="Semana anterior" title="Semana anterior" onClick={() => setWeek(shift(d.week.start, -7))}><ChevronLeft aria-hidden /></button>
+            <button type="button" className="icon-btn" aria-label="Semana anterior" title="Semana anterior" onClick={() => setWeek(shift(d.week.start, -7))}><ChevronLeft aria-hidden /></button>
             <strong>{isCurrent ? "Esta semana · " : ""}{short(d.week.start)} – {short(d.week.end)}</strong>
-            <button className="icon-btn" aria-label="Semana siguiente" title="Semana siguiente" disabled={isCurrent} onClick={() => setWeek(shift(d.week.start, 7))}><ChevronRight aria-hidden /></button>
+            <button type="button" className="icon-btn" aria-label="Semana siguiente" title="Semana siguiente" disabled={isCurrent} onClick={() => setWeek(shift(d.week.start, 7))}><ChevronRight aria-hidden /></button>
           </div>
         ) : null}
       </div>
-      <a className="ghost" href="/admin/catalogos">Editar maestras y catálogos</a>
-      <TeacherTools onSaved={load} />
+
       {!d ? <Loading /> : (
         <>
           {d.unassigned?.length ? <section className="panel">
@@ -156,6 +248,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
               </li>)}
             </ul>
           </section> : null}
+
           {d.reviews?.length ? <section className="panel" id="pagos-reasignados">
             <h2>Pagos de clases reasignadas</h2>
             <p className="muted small">Coteja estos movimientos con el banco antes de registrar otro pago por las mismas clases.</p>
@@ -166,97 +259,185 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
               </li>)}
             </ul>
           </section> : null}
-          <div className="kpis">
-            <div className="kpi feature"><span className="tag">Generado en la semana</span><strong>{mxn(totals.week)}</strong><span className="muted">{teachers.reduce((n, t) => n + t.days.reduce((m, x) => m + x.classes, 0), 0)} clases</span></div>
-            <div className="kpi"><span className="tag">Pagos registrados para la semana</span><strong>{mxn(totals.paid)}</strong></div>
-            <div className={totals.pending ? "kpi due" : "kpi"}><span className="tag">Por pagar</span><strong>{mxn(totals.pending)}</strong>
-              {payable.length > 1 ? <button className="primary small" disabled={!!busy} onClick={() => setAll(true)}>Pagar a todas</button> : null}
+
+          <div className="kpis pay-kpis">
+            <div className={totals.pending ? "kpi feature pay-kpi-main" : "kpi pay-kpi-main"}>
+              <span className="tag">{readyList.length ? `Listas para pagar (${readyList.length})` : "Por pagar"}</span>
+              <strong>{mxn(readyList.length ? readyTotal : totals.pending)}</strong>
+              <span className="muted">
+                {readyList.length && readyList.length < payable.length
+                  ? `${mxn(totals.pending)} en total esta semana`
+                  : payable.length
+                    ? `${payable.length} ${payable.length === 1 ? "maestra pendiente" : "maestras pendientes"}`
+                    : "Semana al corriente"}
+              </span>
+              {readyList.length > 1 ? (
+                <button type="button" className="secondary small pay-kpi-btn" disabled={!!busy} onClick={() => setAllMode("ready")}>Pagar listas hoy ({readyList.length})</button>
+              ) : payable.length > 1 ? (
+                <button type="button" className="secondary small pay-kpi-btn" disabled={!!busy} onClick={() => setAllMode("all")}>Pagar a todas ({payable.length})</button>
+              ) : null}
+            </div>
+            <div className="kpi">
+              <span className="tag">Generado</span>
+              <strong>{mxn(totals.week)}</strong>
+              <span className="muted">{teachers.reduce((n, t) => n + classesOf(t), 0)} clases</span>
+            </div>
+            <div className="kpi">
+              <span className="tag">Pagado</span>
+              <strong>{mxn(totals.paid)}</strong>
+              <span className="muted">{paidList.length} {paidList.length === 1 ? "cubierta" : "cubiertas"}</span>
             </div>
           </div>
 
-          <div className="filters pay-filters">
-            <SearchField placeholder="Buscar maestra…" label="Buscar maestra" value={q} onChange={setQ} />
-            <div className="pay-filter-row">
-              <div className="chips" role="radiogroup" aria-label="Ordenar por">
+          <div className="pay-controls">
+            <div className="chips pay-filter-chips" role="radiogroup" aria-label="Mostrar maestras">
+              {filterChips.map((x) => (
+                <button key={x.key} type="button" role="radio" aria-checked={activeFilter === x.key} className={activeFilter === x.key ? "chip on" : "chip"} onClick={() => setShow(x.key)}>
+                  {x.label} ({x.count})
+                </button>
+              ))}
+            </div>
+            <div className="pay-controls-row">
+              <SearchField placeholder="Buscar maestra…" label="Buscar maestra" value={q} onChange={setQ} />
+              <label className="pay-select">
                 <span className="tag">Ordenar</span>
-                {SORTS.map((x) => <button key={x.key} role="radio" aria-checked={sort === x.key} className={sort === x.key ? "chip on" : "chip"} onClick={() => pickSort(x.key)}>{x.label}</button>)}
-              </div>
-              <div className="chips" role="radiogroup" aria-label="Mostrar">
-                <span className="tag">Mostrar</span>
-                {SHOW.map((x) => <button key={x.key} role="radio" aria-checked={show === x.key} className={show === x.key ? "chip on" : "chip"} onClick={() => setShow(x.key)}>{x.label}</button>)}
-              </div>
+                <select value={sort} onChange={(e) => pickSort(e.target.value)}>
+                  {SORTS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                </select>
+              </label>
               <label className="pay-date">
-                <span className="tag">Día del pago</span>
-                <input type="date" required max={d.today} value={payDate ?? d.week.payOn} onChange={(e) => setPayDate(e.target.value && e.target.value !== d.week.payOn ? e.target.value : null)} />
+                <span className="tag">Día del pago{payDate ? " (fijo)" : ""}</span>
+                <input type="date" required max={d.today} value={payDate ?? d.week.payOn} onChange={(e) => setPayDate(e.target.value || null)} />
               </label>
             </div>
+            {payDate ? (
+              <div className="pay-date-override">
+                <span className="muted small">Usando fecha fija {day(payDate)} para todos los pagos rápidos.</span>
+                <button type="button" className="link small" onClick={() => setPayDate(null)}>Usar el último día de cada maestra</button>
+              </div>
+            ) : null}
           </div>
-          {shown.length === 0 ? <p className="muted">{q.trim() ? `Ninguna maestra coincide con "${q.trim()}".` : "No hay maestras en este filtro."}</p> : null}
+
+          {shown.length === 0 ? (
+            <div className="panel pay-empty">
+              <p className="muted">{q.trim() ? `Ninguna maestra coincide con "${q.trim()}".` : activeFilter === "ready" ? "No hay maestras pendientes cuyo último día de clases sea hoy o anterior." : "No hay maestras en este filtro."}</p>
+              {activeFilter !== "all" && !q.trim() ? (
+                <button type="button" className="secondary small" onClick={() => setShow("all")}>Ver todas las maestras</button>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="pay-list week-board">
-            {shown.map((r) => (
-              <article key={r.id} className="panel pay-row">
-                <div className="pay-main">
-                  <div className="pay-who">
-                    <h2>{r.name}</h2>
-                    <span className="muted small-note">{r.partner ? "Socia · no cobra" : r.perClassCents ? `${mxn(r.perClassCents)} por clase, sin importar cuántas vayan` : r.scheme === "weekly_fixed" ? "Sueldo semanal" : "Por asistencia (tabulador)"}{r.upcoming ? ` · ${r.upcoming} por dar` : ""}</span>
-                  </div>
-                  <strong className="pay-amount">{mxn(r.weekCents)}</strong>
-                </div>
-                {r.days.some((x) => x.items.length) ? (
-                  <div className="pay-days">
-                    {r.days.filter((x) => x.items.length).map((x) => (
-                      <div key={x.date} className={x.date === d.today ? "pay-day today" : "pay-day"}>
-                        <div className="pay-day-head"><span>{x.date === d.today ? "Hoy · " : ""}{day(x.date)}</span><strong>{mxn(x.cents)}</strong></div>
-                        <ul className="pay-classes">
-                          {x.items.map((k, i) => k.kind === "extra" ? (
-                            <li key={i} className="extra">
-                              <span>Adicional</span>
-                              <span className="muted">{k.note}</span>
-                              <span className="pay-cell">{mxn(k.payCents)}<button className="icon-btn tiny" aria-label={`Anular monto adicional de ${r.name}`} onClick={() => voidExtra(r, k)}><X aria-hidden /></button></span>
-                            </li>
-                          ) : (
-                            <li key={i} className={k.recorded ? "" : "pending"}>
-                              <span>{hour(k.time)}{k.client ? <span className="client-tag on">{k.client}</span> : null}</span>
-                              <span className="muted">{k.recorded ? why(r, k) : x.date >= d.today ? "por dar" : "sin registrar"}</span>
-                              {k.recorded && !k.cancelled && k.id
-                                ? <span className="pay-cell"><button className="link amount-edit" aria-label={`Cambiar monto de la clase de ${hour(k.time)}`} onClick={() => setEdit({ row: r, item: k, date: x.date })}>{mxn(k.payCents)}</button></span>
-                                : <span>{k.recorded ? mxn(k.payCents) : "—"}</span>}
-                            </li>
-                          ))}
-                        </ul>
+            {shown.map((r) => {
+              const badge = payBadge(r, d.today);
+              const due = dueOf(r);
+              const targetDate = effectivePayDate(r);
+              const urgent = r.payState === "overdue" || r.payState === "due_today";
+              const hasDays = r.days.some((x) => x.items.length > 0);
+              return (
+                <article key={r.id} className={`panel pay-row${urgent ? " is-urgent" : ""}`}>
+                  <div className="pay-card-head">
+                    <div className="pay-who">
+                      <div className="pay-title-line">
+                        <h2>{r.name}</h2>
+                        <span className={`pay-badge ${badge.tone}`}>{badge.label}</span>
                       </div>
-                    ))}
-                  </div>
-                ) : <p className="muted small-note">Sin clases esta semana.</p>}
-                {r.partner ? null : (
-                  <div className="pay-foot">
-                    <p className="small-note">
-                      Semana {mxn(r.weekCents)}{r.weekCents || r.registeredWeekCents ? ` · pagos registrados ${mxn(r.registeredWeekCents)}` : ""} · <strong className={r.pendingCents ? "due-text" : "ok-text"}>{r.pendingCents ? `por pagar ${mxn(r.pendingCents)}` : r.weekCents ? "cubierta" : "sin clases"}</strong>
-                      {r.earlierCents ? <span className="due-text"> · debe {mxn(r.earlierCents)} de semanas anteriores</span> : null}
-                      {r.creditCents ? <span className="ok-text"> · {mxn(r.creditCents)} de saldo a favor acumulado</span> : null}
-                    </p>
-                    <div className="pay-actions">
-                      {d.reviews?.some((review) => review.currentTeacherId === r.id) ? <a className="link small" href="#pagos-reasignados">Revisar pagos previos</a> : null}
-                      <button className="link small" onClick={() => setExtra(r)}>Monto adicional</button>
-                      <button className="link small" onClick={() => setOther(r)}>Otro monto</button>
-                      {due(r) > 0 ? (
-                        <>
-                          <div className="seg compact" role="radiogroup" aria-label={`Forma de pago para ${r.name}`}>
-                            {(["transfer", "cash"] as const).map((m) => (
-                              <button key={m} role="radio" aria-checked={methodOf(r) === m} className={methodOf(r) === m ? "on" : ""} onClick={() => setMethod({ ...method, [r.id]: m })}>{METHOD[m]}</button>
-                            ))}
-                          </div>
-                          <button className="primary pay-btn" disabled={!!busy} onClick={() => pay([{ row: r, cents: due(r), method: methodOf(r), paidFrom: r.lastPaidFrom }])}>
-                            {busy === r.id ? "Registrando…" : `${r.earlierCents ? "Pagar todo" : "Pagar semana"} · ${mxn(due(r))}`}
-                          </button>
-                        </>
-                      ) : null}
+                      <span className="muted small-note">{badge.note}</span>
+                    </div>
+                    <div className="pay-card-total">
+                      <span className="tag">{r.partner ? "Semana" : due > 0 ? "Por pagar" : r.weekCents ? "Pagado" : "Semana"}</span>
+                      <strong className={`pay-amount${due > 0 && !r.partner ? " due-text" : ""}`}>{mxn(due > 0 && !r.partner ? due : r.weekCents)}</strong>
                     </div>
                   </div>
-                )}
-              </article>
-            ))}
+
+                  {!r.partner && due > 0 ? (
+                    <div className="pay-quick">
+                      <div className="pay-quick-controls">
+                        <div className="seg compact pay-method-seg" role="radiogroup" aria-label={`Forma de pago para ${r.name}`}>
+                          {(["transfer", "cash"] as const).map((m) => (
+                            <button key={m} type="button" role="radio" aria-checked={methodOf(r) === m} className={methodOf(r) === m ? "on" : ""} onClick={() => setMethod({ ...method, [r.id]: m })}>{METHOD[m]}</button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          className="primary pay-btn"
+                          disabled={!!busy}
+                          onClick={() => pay([{ row: r, cents: due, method: methodOf(r), paidFrom: r.lastPaidFrom, date: targetDate }], targetDate)}
+                        >
+                          {busy === r.id ? "Registrando…" : `${r.earlierCents ? "Pagar todo" : "Pagar"} · ${mxn(due)}`}
+                        </button>
+                      </div>
+                      <div className="pay-quick-meta">
+                        <span className="muted small-note">
+                          Fecha: {targetDate === d.today ? "hoy" : targetDate ? day(targetDate) : "hoy"}{r.lastPaidFrom ? ` · desde ${r.lastPaidFrom}` : ""}
+                          {r.earlierCents ? ` · incluye ${mxn(r.earlierCents)} anterior` : ""}
+                        </span>
+                        <div className="pay-card-links">
+                          {d.reviews?.some((review) => review.currentTeacherId === r.id) ? <a className="link small" href="#pagos-reasignados">Revisar pagos previos</a> : null}
+                          <button type="button" className="secondary small" onClick={() => setOther(r)}>Otro monto</button>
+                          <button type="button" className="secondary small" onClick={() => setExtra(r)}>Monto adicional</button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : !r.partner ? (
+                    <div className="pay-settled">
+                      <p className="small-note">
+                        Semana {mxn(r.weekCents)}{r.weekCents || r.registeredWeekCents ? ` · pagado ${mxn(r.registeredWeekCents)}` : ""}
+                        {r.creditCents ? <span className="ok-text"> · {mxn(r.creditCents)} a favor</span> : null}
+                      </p>
+                      <div className="pay-card-links">
+                        {d.reviews?.some((review) => review.currentTeacherId === r.id) ? <a className="link small" href="#pagos-reasignados">Revisar pagos previos</a> : null}
+                        <button type="button" className="secondary small" onClick={() => setOther(r)}>Otro monto</button>
+                        <button type="button" className="secondary small" onClick={() => setExtra(r)}>Monto adicional</button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {hasDays ? (
+                    <details className="pay-breakdown">
+                      <summary>
+                        <span>{breakdownLabel(r)}</span>
+                        <ChevronDown className="pay-breakdown-chevron" aria-hidden />
+                      </summary>
+                      <div className="pay-days">
+                        {r.days.filter((x) => x.items.length).map((x) => (
+                          <div key={x.date} className={x.date === d.today ? "pay-day today" : "pay-day"}>
+                            <div className="pay-day-head"><span>{x.date === d.today ? "Hoy · " : ""}{day(x.date)}</span><strong>{mxn(x.cents)}</strong></div>
+                            <ul className="pay-classes">
+                              {x.items.map((k, i) => k.kind === "extra" ? (
+                                <li key={i} className="extra">
+                                  <span>Adicional</span>
+                                  <span className="muted">{k.note}</span>
+                                  <span className="pay-cell">{mxn(k.payCents)}<button type="button" className="icon-btn tiny" aria-label={`Anular monto adicional de ${r.name}`} onClick={() => voidExtra(r, k)}><X aria-hidden /></button></span>
+                                </li>
+                              ) : (
+                                <li key={i} className={k.recorded ? "" : "pending"}>
+                                  <span>{hour(k.time)}{k.client ? <span className="client-tag on">{k.client}</span> : null}</span>
+                                  <span className="muted">{k.recorded ? why(r, k) : x.date >= d.today ? "por dar" : "sin registrar"}</span>
+                                  {k.recorded && !k.cancelled && k.id
+                                    ? <span className="pay-cell"><button type="button" className="link amount-edit" aria-label={`Cambiar monto de la clase de ${hour(k.time)}`} onClick={() => setEdit({ row: r, item: k, date: x.date })}>{mxn(k.payCents)}</button></span>
+                                    : <span>{k.recorded ? mxn(k.payCents) : "—"}</span>}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  ) : <p className="muted small-note">Sin clases esta semana.</p>}
+                </article>
+              );
+            })}
           </div>
+
+          <section className="panel pay-tools-panel">
+            <div className="panel-head-row">
+              <h2>Herramientas de maestras</h2>
+              <a className="button" href="/admin/catalogos">Editar maestras y catálogos</a>
+            </div>
+            {d.tiers.length ? <p className="muted small-note">Tabla general: {tierText(d.tiers)} (puede variar por maestra).</p> : null}
+            <TeacherTools onSaved={load} />
+          </section>
 
           {d.recent.length ? (
             <section className="panel">
@@ -265,8 +446,8 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
                 {d.recent.map((p) => (
                   <li key={p.id}>
                     <strong>{p.teacher}</strong> · {mxn(p.amountCents)} · {METHOD[p.method]} · {day(p.date)}{p.weekStart ? ` · semana del ${short(p.weekStart)}` : ""}{` · de ${p.paidFrom}`}{" "}
-                    <button className="link" onClick={() => setRedate(p)}>Cambiar fecha</button>{" "}
-                    <button className="link" onClick={() => api(`/admin/finance/payments/${p.id}/void`, { method: "POST" }).then(() => { toast(`Pago a ${p.teacher} anulado`, "ok", { label: "Deshacer", run: () => api(`/admin/finance/payments/${p.id}/restore`, { method: "POST" }).then(load) }); load(); }).catch((e) => toast(errorText(e), "error"))}>Anular</button>
+                    <button type="button" className="link" onClick={() => setRedate(p)}>Cambiar fecha</button>{" "}
+                    <button type="button" className="link" onClick={() => api(`/admin/finance/payments/${p.id}/void`, { method: "POST" }).then(() => { toast(`Pago a ${p.teacher} anulado`, "ok", { label: "Deshacer", run: () => api(`/admin/finance/payments/${p.id}/restore`, { method: "POST" }).then(load) }); load(); }).catch((e) => toast(errorText(e), "error"))}>Anular</button>
                   </li>
                 ))}
               </ul>
@@ -275,27 +456,58 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
         </>
       )}
 
-      {all && d ? (
-        <Modal title={`Pagar la semana a ${payable.length} maestras`} onClose={() => setAll(false)}>
-          <ul className="pay-confirm">
-            {payable.map((r) => <li key={r.id}><span>{r.name}</span><span className="muted">{METHOD[methodOf(r)]}</span><strong>{mxn(due(r))}</strong></li>)}
-            <li className="total"><span>Total</span><span /><strong>{mxn(totals.pending)}</strong></li>
+      {allMode && d ? (
+        <Modal title={allMode === "ready" ? `Pagar a ${batchRows.length} maestras listas hoy` : `Pagar la semana a ${batchRows.length} maestras`} onClose={() => setAllMode(null)}>
+          {readyList.length > 0 && readyList.length < payable.length ? (
+            <div className="seg compact pay-batch-seg" role="radiogroup" aria-label="A quién pagar">
+              <button type="button" role="radio" aria-checked={allMode === "ready"} className={allMode === "ready" ? "on" : ""} onClick={() => setAllMode("ready")}>Listas hoy ({readyList.length})</button>
+              <button type="button" role="radio" aria-checked={allMode === "all"} className={allMode === "all" ? "on" : ""} onClick={() => setAllMode("all")}>Todas por pagar ({payable.length})</button>
+            </div>
+          ) : null}
+          <ul className="pay-confirm pay-confirm-list">
+            {batchRows.map((r) => {
+              const dt = effectivePayDate(r);
+              return (
+                <li key={r.id}>
+                  <div className="pay-confirm-who">
+                    <span>{r.name}</span>
+                    <span className="muted small-note">{METHOD[methodOf(r)]}{dt ? ` · ${dt === d.today ? "hoy" : weekdayShort(dt)}` : ""}</span>
+                  </div>
+                  <strong>{mxn(dueOf(r))}</strong>
+                </li>
+              );
+            })}
+            <li className="total"><span>Total</span><strong>{mxn(batchTotal)}</strong></li>
           </ul>
-          <p className="muted hint">Semana del {short(d.week.start)} al {short(d.week.end)}, con fecha {(payDate ?? d.week.payOn) === d.today ? "de hoy" : `del ${day(payDate ?? d.week.payOn)}`}{payDate || d.week.payOn === d.today ? "" : ", el último día con clases de la semana"} (se cambia en «Día del pago»). La forma de pago de cada una se cambia en su tarjeta.</p>
-          <button className="primary big" disabled={!!busy} onClick={() => { setAll(false); pay(payable.map((r) => ({ row: r, cents: due(r), method: methodOf(r), paidFrom: r.lastPaidFrom }))); }}>Registrar {payable.length} pagos · {mxn(totals.pending)}</button>
+          <p className="muted hint">
+            Semana del {short(d.week.start)} al {short(d.week.end)}.{" "}
+            {payDate ? `Todos se registrarán con fecha fija del ${day(payDate)}.` : "Cada pago toma el último día con clases de esa maestra (se puede cambiar en «Día del pago»)."}
+          </p>
+          <button
+            type="button"
+            className="primary big"
+            disabled={!!busy || !batchRows.length}
+            onClick={() => {
+              const list = batchRows.map((r) => ({ row: r, cents: dueOf(r), method: methodOf(r), paidFrom: r.lastPaidFrom, date: effectivePayDate(r) }));
+              setAllMode(null);
+              pay(list, payDate ?? d.week.payOn);
+            }}
+          >
+            Registrar {batchRows.length} pagos · {mxn(batchTotal)}
+          </button>
         </Modal>
       ) : null}
 
       {other && d ? (
-        <OtherAmount row={other} due={due(other)} method={methodOf(other)} today={d.today} payOn={payDate ?? d.week.payOn} onClose={() => setOther(null)}
+        <OtherAmount row={other} due={dueOf(other)} method={methodOf(other)} today={d.today} payOn={effectivePayDate(other) ?? d.week.payOn} onClose={() => setOther(null)}
           onPay={async (cents, m, paidFrom, date, extraConcept, note) => {
             setOther(null);
             // The difference is part of her pay: record it first so the week adds up to what was paid.
             if (extraConcept) {
-              try { await api("/admin/finance/extras", { method: "POST", body: { teacherId: other.id, date, amountCents: cents - due(other), concept: extraConcept } }); }
+              try { await api("/admin/finance/extras", { method: "POST", body: { teacherId: other.id, date, amountCents: cents - dueOf(other), concept: extraConcept } }); }
               catch (e) { toast(errorText(e), "error"); return; }
             }
-            pay([{ row: other, cents, method: m, paidFrom, note }], date);
+            pay([{ row: other, cents, method: m, paidFrom, note, date }], date);
           }} />
       ) : null}
       {extra && d ? <ExtraAmount row={extra} today={d.today} weekEnd={d.week.end} onClose={() => setExtra(null)} onSaved={(msg) => { setExtra(null); toast(msg, "ok"); load(); }} /> : null}
@@ -399,25 +611,24 @@ function ExtraAmount({ row, today, weekEnd, onClose, onSaved }: { row: Row; toda
 
 // A specific amount for a class already recorded; "Volver a la tarifa" undoes it.
 function ClassAmount({ row, item, date, onClose, onSaved }: { row: Row; item: Item; date: string; onClose: () => void; onSaved: (msg: string) => void }) {
-  const [f, setF] = useState({ amount: String(item.payCents / 100), note: item.custom ? item.note ?? "" : "" });
+  const [amount, setAmount] = useState(String(item.payCents / 100));
+  const [note, setNote] = useState(item.note ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const cents = pesos(f.amount || "0");
-  const save = (payCents: number | null) => {
+  const cents = pesos(amount || "0");
+  const save = (body: { payCents?: number; reset?: boolean; note?: string }, msg: string) => {
     setBusy(true);
-    api<{ payCents: number }>(`/admin/finance/classes/${item.id}/pay`, { method: "POST", body: { payCents, note: f.note.trim() || undefined } })
-      .then((r) => onSaved(`Clase de ${row.name} · ${mxn(r.payCents)}`))
-      .catch((x) => { setError(errorText(x)); setBusy(false); });
+    api(`/admin/finance/classes/${item.id}/pay`, { method: "PATCH", body }).then(() => onSaved(msg)).catch((x) => { setError(errorText(x)); setBusy(false); });
   };
   return (
-    <Modal title={`Monto de la clase · ${row.name}`} onClose={onClose}>
-      <form className="product-form pay-form" onSubmit={(e) => { e.preventDefault(); if (f.amount.trim() !== "") save(cents); }}>
-        <p className="muted">{day(date)} · {hour(item.time)}{item.people != null ? ` · ${filled(item.people)}` : ""}</p>
-        <label><span className="tag">Le paga</span><input className="amount-input" required autoFocus inputMode="decimal" placeholder="$0" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
-        <label><span className="tag">Motivo <span className="muted">· opcional</span></span><input maxLength={200} placeholder="Clase privada, cubrió a otra maestra…" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+    <Modal title={`Clase de ${row.name} · ${day(date)}`} onClose={onClose}>
+      <form className="product-form pay-form" onSubmit={(e) => { e.preventDefault(); if (cents >= 0) save({ payCents: cents, note: note.trim() }, `Clase de ${hour(item.time)}: ${mxn(cents)}`); }}>
+        <p className="muted">{hour(item.time)}{item.people != null ? ` · ${filled(item.people)}` : ""}</p>
+        <label><span className="tag">Monto por esta clase</span><input className="amount-input" required autoFocus inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
+        <label><span className="tag">Motivo</span><input maxLength={120} placeholder="Clase especial, evento, ajuste…" value={note} onChange={(e) => setNote(e.target.value)} /></label>
         {error ? <p className="error">{error}</p> : null}
-        <button type="submit" className="primary big" disabled={busy || f.amount.trim() === ""}>Guardar {mxn(cents)}</button>
-        {item.custom && row.scheme !== "weekly_fixed" ? <button type="button" className="ghost" disabled={busy} onClick={() => save(null)}>Volver a la tarifa</button> : null}
+        <button type="submit" className="primary big" disabled={busy}>Guardar {mxn(cents)}</button>
+        {item.custom ? <button type="button" className="secondary" disabled={busy} onClick={() => save({ reset: true }, "Volvió a su tarifa")}>Volver a su tarifa</button> : null}
       </form>
     </Modal>
   );

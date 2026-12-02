@@ -853,6 +853,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     const activeIds = new Set((teachers.results as T[]).map((t) => t.id));
     const unassigned = pending.filter((p) => !activeIds.has(p.teacherId)).map(({ id, date, time, name }) => ({ id, date, time, name }));
     const studioAccount = await db.prepare("SELECT name FROM money_accounts WHERE id = 'acc-slou'").first<{ name: string }>();
+    const weekPayOn = await payDayOf(db, mon, sun, today);
     const rows = (teachers.results as T[]).map((t) => {
       const perDay = days.map((day) => {
         const mine = recorded.filter((k) => k.teacherId === t.id && k.date === day);
@@ -863,7 +864,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
           classes: mine.filter((k) => !k.cancelled).length,
           cancelled: mine.filter((k) => k.cancelled).length,
           people: mine.reduce((n, k) => n + (k.people ?? 0), 0),
-          cents: mine.reduce((n, k) => n + k.payCents, 0) + bonus.reduce((n, x) => n + x.amountCents, 0),
+          cents: mine.reduce((n, k) => n + k.payCents, 0) + bonus.reduce((n, x) => x.amountCents + n, 0),
           upcoming: day >= today ? open.length : 0,
           unrecorded: day < today ? open.length : 0,
           // Each class with why it pays what it pays; then the ones not recorded yet;
@@ -884,18 +885,56 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       const pendingCents = Math.min(countedCents, owedUpToWeek);
       // Paid beyond everything she has earned so far: an advance, shown instead of lost.
       const creditCents = Math.max(0, -t.owedCents);
+      const earlierCents = owedUpToWeek - pendingCents;
+      const dueCents = pendingCents + earlierCents;
+      // Each teacher is paid on her own last class day of the week (never a future date).
+      const classDays = perDay.filter((d) => d.classes > 0 || d.upcoming > 0 || d.unrecorded > 0);
+      const taughtDays = perDay.filter((d) => d.classes > 0 || d.cents > 0);
+      const lastClassDay = classDays.at(-1)?.date ?? taughtDays.at(-1)?.date ?? null;
+      const lastTaughtDay = taughtDays.at(-1)?.date ?? null;
+      const futureUpcoming = perDay.filter((d) => d.date > today).reduce((n, d) => n + d.upcoming, 0);
+      const todayUpcoming = perDay.find((d) => d.date === today)?.upcoming ?? 0;
+      const payOn = lastTaughtDay && lastTaughtDay <= today
+        ? lastTaughtDay
+        : lastClassDay && lastClassDay <= today
+          ? lastClassDay
+          : weekPayOn;
+      type PayState = "overdue" | "due_today" | "today_last" | "in_progress" | "paid" | "idle";
+      let payState: PayState = "idle";
+      let payRank = 5;
+      if (!t.partner) {
+        if (dueCents > 0) {
+          if (earlierCents > 0 || (lastClassDay !== null && lastClassDay < today && futureUpcoming === 0)) {
+            payState = "overdue";
+            payRank = 0;
+          } else if (lastClassDay === today && futureUpcoming === 0 && todayUpcoming === 0) {
+            payState = "due_today";
+            payRank = 1;
+          } else if (lastClassDay === today && futureUpcoming === 0) {
+            payState = "today_last";
+            payRank = 2;
+          } else {
+            payState = "in_progress";
+            payRank = 3;
+          }
+        } else if (weekCents > 0 || t.registeredWeekCents > 0) {
+          payState = "paid";
+          payRank = 4;
+        }
+      }
       return {
         id: t.id, name: t.name, partner: !!t.partner, scheme: t.scheme, perClassCents: t.scheme === "per_class_flat" ? t.rateCents : null,
         days: perDay, weekCents, paidCents: weekCents - pendingCents + creditCents, pendingCents, creditCents,
         registeredWeekCents: t.registeredWeekCents,
         // What she is still owed from weeks before this one.
-        earlierCents: owedUpToWeek - pendingCents,
+        earlierCents,
         upcoming: perDay.reduce((n, d) => n + d.upcoming, 0),
+        lastClassDay, payOn, payState, payRank,
         lastMethod: t.lastMethod ?? "transfer", lastPaidFrom: t.lastPaidFrom ?? studioAccount?.name ?? "",
       };
     });
     const tiers = await db.prepare("SELECT min_people AS minPeople, rate_cents AS rateCents FROM pay_tiers ORDER BY min_people").all();
-    return c.json({ today, week: { start: mon, end: sun, days, payOn: await payDayOf(db, mon, sun, today) }, teachers: rows, recent: recent.results, reviews: reviews.results, unassigned, tiers: tiers.results });
+    return c.json({ today, week: { start: mon, end: sun, days, payOn: weekPayOn }, teachers: rows, recent: recent.results, reviews: reviews.results, unassigned, tiers: tiers.results });
   });
 
   // A scenario writes only to its own table. Payments still go through the payment routes.
@@ -903,7 +942,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
 
   // Several payments in one go ("Pagar a todas"), one statement; returns their ids for "Deshacer".
   app.post("/admin/finance/payments/batch", admin, async (c) => {
-    const b = await c.req.json<{ date?: string; weekStart?: string; payments?: { teacherId?: string; amountCents?: number; method?: string; paidFrom?: string; note?: string }[] }>();
+    const b = await c.req.json<{ date?: string; weekStart?: string; payments?: { teacherId?: string; amountCents?: number; method?: string; paidFrom?: string; note?: string; date?: string }[] }>();
     const today = localToday(c.env);
     // A payment already made: any past day, never a future one.
     if (b.date !== undefined && (!isDate(b.date) || b.date > today)) return bad(c, "invalid_date");
@@ -916,8 +955,9 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     for (const p of b.payments) {
       const method = METHODS.find((m) => m === p.method);
       const paidFrom = text(p.paidFrom, 40);
+      if (p.date !== undefined && (!isDate(p.date) || p.date > today)) return bad(c, "invalid_date");
       if (typeof p.teacherId !== "string" || !isCents(p.amountCents, 1) || !method || !paidFrom) return bad(c, "invalid_amount");
-      rows.push({ id: crypto.randomUUID(), teacherId: p.teacherId, amountCents: p.amountCents, method, paidFrom, note: optText(p.note, 160) });
+      rows.push({ id: crypto.randomUUID(), teacherId: p.teacherId, date: p.date ?? date, amountCents: p.amountCents, method, paidFrom, note: optText(p.note, 160) });
     }
     // All or nothing: check every teacher before writing a single payment.
     const ids = [...new Set(rows.map((r) => r.teacherId))];
@@ -925,9 +965,9 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (found?.n !== ids.length) return bad(c, "teacher_not_found", 404);
     await c.env.DB.prepare(
       `INSERT INTO teacher_payments (id, teacher_id, paid_on, amount_cents, method, paid_from, note, week_start, created_by, created_at)
-       SELECT j.value ->> 'id', j.value ->> 'teacherId', ?, j.value ->> 'amountCents', j.value ->> 'method', ${ACCOUNT_NAME_SQL("(j.value ->> 'paidFrom')")}, j.value ->> 'note', ?, ?, ?
+       SELECT j.value ->> 'id', j.value ->> 'teacherId', j.value ->> 'date', j.value ->> 'amountCents', j.value ->> 'method', ${ACCOUNT_NAME_SQL("(j.value ->> 'paidFrom')")}, j.value ->> 'note', ?, ?, ?
        FROM json_each(?) j`,
-    ).bind(date, weekStart, c.get("user").id, now(), JSON.stringify(rows)).run();
+    ).bind(weekStart, c.get("user").id, now(), JSON.stringify(rows)).run();
     return c.json({ ids: rows.map((r) => r.id) });
   });
 

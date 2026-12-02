@@ -860,10 +860,57 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 .work .chip.state-ok { background: #e6efe7; border-color: #c9dccc; color: var(--ok); }
 .work .chip.state-added { background: #f1e9df; border-color: #dccbb7; color: var(--ink); }
 
-/* Payroll (9-nov): each teacher is a repeated item, not a page section, so it keeps
-   its card on the canvas (the 4-nov rule made every .panel transparent). Each day's
-   classes sit in a well with one row per class, ink text and hairline separators. */
-.work .pay-row { background: var(--card); border-bottom: 0; border-radius: var(--r-xl); padding: 22px 24px; }
+/* Payroll (9-nov, refined 1-dic for mobile-first payment flow): each teacher is a
+   repeated card ordered by payment urgency (overdue -> last class day today -> rest
+   by last class day), with one-tap payment on top and collapsible daily breakdown. */
+.work .pay-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px; }
+.work .pay-row { background: var(--card); border: 1px solid var(--edge); border-radius: var(--r-xl); padding: 20px 22px; gap: 14px; }
+.work .pay-row.is-urgent { border-color: rgba(40, 35, 19, 0.34); box-shadow: 0 6px 20px rgb(40 35 19 / 6%); }
+.work .pay-kpi-btn { align-self: flex-start; margin-top: 6px; }
+.work .kpi.feature .pay-kpi-btn { background: var(--card); color: var(--ink); border-color: rgba(255, 253, 249, 0.45); }
+.work .kpi.feature .pay-kpi-btn:hover { background: var(--card-2); border-color: var(--card); }
+
+.work .pay-controls { display: flex; flex-direction: column; gap: 12px; }
+.work .pay-filter-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.work .pay-controls-row { display: grid; grid-template-columns: minmax(180px, 1.3fr) minmax(170px, 1fr) minmax(150px, 0.9fr); gap: 10px; align-items: end; }
+.work .pay-controls-row .search-field { width: 100%; max-width: none; }
+.work .pay-select, .work .pay-date { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.work .pay-select select, .work .pay-date input { width: 100%; min-width: 0; }
+.work .pay-date-override { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.work .pay-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+
+.work .pay-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.work .pay-title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.work .pay-title-line h2 { margin: 0; font-size: 1.25rem; line-height: 1.2; }
+.work .pay-badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
+.work .pay-badge.neg { background: #fbe9e5; color: #8c2a17; }
+.work .pay-badge.urgent { background: var(--ink); color: var(--card); }
+.work .pay-badge.warn { background: #f7e7d3; color: #6b4320; }
+.work .pay-badge.ok { background: #e3f0e7; color: #245136; }
+.work .pay-badge.idle { background: var(--card-2); color: var(--ink-soft); }
+.work .pay-card-total { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; text-align: right; }
+.work .pay-card-total .pay-amount { font-size: 1.5rem; font-weight: 700; line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.work .pay-quick { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: var(--r-lg); background: var(--card-2); }
+.work .pay-quick-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.work .pay-quick-controls .pay-method-seg { flex: 1 1 170px; display: grid; grid-template-columns: 1fr 1fr; }
+.work .pay-quick-controls .pay-method-seg > button { min-height: 44px; justify-content: center; }
+.work .pay-quick-controls .pay-btn { flex: 1 1 180px; min-height: 44px; padding: 0 18px; font-size: 0.9375rem; margin-left: 0; }
+.work .pay-quick-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.work .pay-card-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.work .pay-settled { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; border-top: 1px solid var(--edge); }
+
+.work .pay-breakdown { display: flex; flex-direction: column; gap: 10px; }
+.work .pay-breakdown > summary {
+  list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 14px; border-radius: var(--r-md); background: var(--card-2); cursor: pointer;
+  font-size: 0.875rem; font-weight: 600; color: var(--ink); min-height: 42px;
+}
+.work .pay-breakdown > summary::-webkit-details-marker { display: none; }
+.work .pay-breakdown-chevron { width: 18px; height: 18px; flex: none; color: var(--muted); transition: transform 0.18s ease; }
+.work .pay-breakdown[open] .pay-breakdown-chevron { transform: rotate(180deg); color: var(--ink); }
+.work .pay-days { padding-top: 4px; }
+
 .work .pay-classes { background: var(--card-2); padding: 2px 14px; gap: 0; font-size: 0.9375rem; }
 .work .pay-classes li { color: var(--ink); padding: 9px 0; min-height: 44px; }
 .work .pay-classes li + li { border-top: 1px solid var(--edge); }
@@ -872,7 +919,22 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 .work .pay-day-head { color: var(--ink); font-size: 0.875rem; margin-bottom: 6px; }
 .work .pay-day-head strong { font-variant-numeric: tabular-nums; }
 .work .pay-foot { border-top-color: var(--edge); }
-@media (max-width: 560px) { .work .pay-row { border-radius: var(--r-lg); padding: 18px; } .work .pay-classes { padding-inline: 12px; } }
+.work .pay-tools-panel { display: flex; flex-direction: column; gap: 14px; }
+.modal .pay-batch-seg { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
+.modal .pay-confirm-list li { grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: 12px; }
+.modal .pay-confirm-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+@media (max-width: 640px) {
+  .work .kpis.pay-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .work .kpis.pay-kpis .pay-kpi-main { grid-column: 1 / -1; }
+  .work .kpis.pay-kpis .kpi { padding: 14px 16px; border-radius: var(--r-lg); min-width: 0; }
+  .work .pay-controls-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .work .pay-controls-row .search-field { grid-column: 1 / -1; }
+  .work .pay-row { border-radius: var(--r-lg); padding: 16px; gap: 12px; }
+  .work .pay-quick { padding: 12px; border-radius: var(--r-md); }
+  .work .pay-quick-controls { flex-direction: column; align-items: stretch; }
+  .work .pay-quick-controls .pay-method-seg, .work .pay-quick-controls .pay-btn { flex: none; width: 100%; }
+  .work .pay-classes { padding-inline: 12px; }
+}
 
 /* Sales by period: filters that recalculate the whole report (and live in the URL).
    Labels on top, fields wrap to two per row on a phone. */
