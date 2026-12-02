@@ -401,6 +401,161 @@ const PAYMENT_REVIEW_SQL = `
           AND x.extra_date >= former.balance_from AND x.voided_at IS NULL), 0)
   GROUP BY p.id, m.new_teacher ORDER BY classDate DESC, p.paid_on DESC`;
 
+// The day a week's pay is dated unless told otherwise: teachers are paid on the
+// last day the studio gave classes that week (usually Sunday); while the week is
+// still running, today.
+const payDayOf = async (db: D1Database, mon: string, sun: string, today: string) => {
+  if (sun >= today) return today;
+  const last = await db.prepare("SELECT MAX(class_date) AS d FROM teacher_classes WHERE voided_at IS NULL AND cancelled = 0 AND class_date BETWEEN ? AND ?")
+    .bind(mon, sun).first<{ d: string | null }>();
+  return last?.d ?? sun;
+};
+
+export type TeacherPayState = "overdue" | "due_today" | "today_last" | "in_progress" | "paid" | "idle";
+
+// Shared weekly payroll board for both Nómina (/admin/finance/payroll) and Inicio (/staff/home),
+// so the home alert and the "Para pagar hoy" list always follow the exact same rule:
+// each teacher becomes ready to pay once today reaches her last planned class day of the week
+// (or immediately if she still has unpaid balance from earlier weeks).
+export async function payrollWeekBoard(db: D1Database, today: string, selectedWeek?: string | null) {
+  const [mon, sun] = weekOf(isDate(selectedWeek) ? selectedWeek : today);
+  const days = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(`${mon}T12:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
+  const [teachers, classes, later, slots, overrides, extras, recent, added, reviews] = await db.batch([
+    db.prepare(
+      `SELECT t.id, t.name, t.pay_scheme AS scheme, t.rate_cents AS rateCents, (${UNPAID}) AS partner, ${OWED_SQL} AS owedCents, t.balance_from AS balanceFrom,
+         (SELECT p.method FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastMethod,
+         (SELECT p.paid_from FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastPaidFrom,
+         COALESCE((SELECT SUM(p.amount_cents) FROM teacher_payments p WHERE p.teacher_id = t.id AND ${PAYMENT_WEEK_SQL("p")} = ? AND p.voided_at IS NULL), 0) AS registeredWeekCents
+       FROM teachers t WHERE t.active = 1 ORDER BY partner, t.name`,
+    ).bind(mon),
+    db.prepare(
+      `SELECT k.id, k.teacher_id AS teacherId, k.class_date AS date, k.class_time AS time, k.cancelled, k.people, k.pay_cents AS payCents,
+              k.pay_custom AS custom, k.note, k.schedule_id AS scheduleId, k.day_plan_id AS planId, src.name AS client
+       FROM teacher_classes k LEFT JOIN income_sources src ON src.id = k.source_id
+       WHERE k.voided_at IS NULL AND k.class_date BETWEEN ? AND ? ORDER BY k.class_time`,
+    ).bind(mon, sun),
+    // Earned after this week: payments cover the oldest classes first, so what is
+    // owed beyond this amount belongs to this week or earlier ones.
+    db.prepare(
+      `SELECT teacher_id AS teacherId, SUM(cents) AS cents FROM (
+         SELECT teacher_id, pay_cents AS cents FROM teacher_classes WHERE voided_at IS NULL AND class_date > ?1
+         UNION ALL SELECT teacher_id, amount_cents FROM teacher_extras WHERE voided_at IS NULL AND extra_date > ?1
+       ) GROUP BY teacher_id`,
+    ).bind(sun),
+    db.prepare("SELECT s.id, s.weekday, s.teacher_id AS teacherId, s.class_time AS time, s.class_name AS name, s.starts_on AS startsOn, s.ends_on AS endsOn, src.name AS client FROM class_schedule s LEFT JOIN income_sources src ON src.id = s.source_id WHERE s.active = 1"),
+    db.prepare("SELECT schedule_id AS scheduleId, class_date AS date, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'override' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
+    db.prepare("SELECT id, class_date AS date, class_time AS time, class_name AS name, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'extra' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
+    db.prepare(
+      `SELECT p.id, p.teacher_id AS teacherId, t.name AS teacher, p.paid_on AS date, p.amount_cents AS amountCents, p.method, p.paid_from AS paidFrom, p.week_start AS weekStart
+       FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id WHERE p.voided_at IS NULL ORDER BY p.created_at DESC LIMIT 12`,
+    ),
+    // Money owed that is not a class: bonuses, extra work, a difference paid on purpose.
+    db.prepare("SELECT id, teacher_id AS teacherId, extra_date AS date, amount_cents AS amountCents, concept FROM teacher_extras WHERE voided_at IS NULL AND extra_date BETWEEN ? AND ? ORDER BY created_at").bind(mon, sun),
+    db.prepare(PAYMENT_REVIEW_SQL).bind(sun),
+  ]);
+  type K = { id: string; teacherId: string; date: string; time: string | null; cancelled: number; people: number | null; payCents: number; custom: number; note: string | null; scheduleId: string | null; planId: string | null; client: string | null };
+  type X = { id: string; teacherId: string; date: string; amountCents: number; concept: string };
+  const recorded = classes.results as K[];
+  const done = new Set(recorded.flatMap((k) => [k.scheduleId ? `${k.scheduleId}|${k.date}` : "", k.planId ?? ""]).filter(Boolean));
+  const override = new Map((overrides.results as { scheduleId: string; date: string; teacherId: string }[]).map((o) => [`${o.scheduleId}|${o.date}`, o.teacherId]));
+  const laterBy = new Map((later.results as { teacherId: string; cents: number }[]).map((p) => [p.teacherId, p.cents]));
+  // Keep all uncovered slots, even when no active teacher owns them on the board.
+  const pending = days.flatMap((day) => {
+    const wd = ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+    const fromTimetable = (slots.results as { id: string; weekday: number; teacherId: string; time: string; name: string | null; client: string | null; startsOn: string | null; endsOn: string | null }[])
+      .filter((s) => s.weekday === wd && (!s.startsOn || s.startsOn <= day) && (!s.endsOn || s.endsOn >= day) && !done.has(`${s.id}|${day}`))
+      .map(({ id, time, name, client, teacherId }) => ({ id, date: day, time, name, client, teacherId: override.get(`${id}|${day}`) ?? teacherId }));
+    const fromExtras = (extras.results as { id: string; date: string; time: string; name: string | null; teacherId: string }[])
+      .filter((x) => x.date === day && !done.has(x.id)).map((x) => ({ ...x, client: null }));
+    return [...fromTimetable, ...fromExtras].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
+  });
+  type T = { id: string; name: string; scheme: string; rateCents: number | null; partner: number; owedCents: number; balanceFrom: string; lastMethod: string | null; lastPaidFrom: string | null; registeredWeekCents: number };
+  const activeIds = new Set((teachers.results as T[]).map((t) => t.id));
+  const unassigned = pending.filter((p) => !activeIds.has(p.teacherId)).map(({ id, date, time, name }) => ({ id, date, time, name }));
+  const studioAccount = await db.prepare("SELECT name FROM money_accounts WHERE id = 'acc-slou'").first<{ name: string }>();
+  const weekPayOn = await payDayOf(db, mon, sun, today);
+  const rows = (teachers.results as T[]).map((t) => {
+    const perDay = days.map((day) => {
+      const mine = recorded.filter((k) => k.teacherId === t.id && k.date === day);
+      const bonus = (added.results as X[]).filter((x) => x.teacherId === t.id && x.date === day);
+      const open = pending.filter((p) => p.date === day && p.teacherId === t.id);
+      return {
+        date: day,
+        classes: mine.filter((k) => !k.cancelled).length,
+        cancelled: mine.filter((k) => k.cancelled).length,
+        people: mine.reduce((n, k) => n + (k.people ?? 0), 0),
+        cents: mine.reduce((n, k) => n + k.payCents, 0) + bonus.reduce((n, x) => x.amountCents + n, 0),
+        upcoming: day >= today ? open.length : 0,
+        unrecorded: day < today ? open.length : 0,
+        // Each class with why it pays what it pays; then the ones not recorded yet;
+        // then what she is owed that day that is not a class.
+        items: [
+          ...[
+            ...mine.map((k) => ({ id: k.id, kind: "class", time: k.time, people: k.people, cancelled: !!k.cancelled, payCents: k.payCents, custom: !!k.custom, note: k.note, client: k.client, recorded: true })),
+            ...open.map((o) => ({ id: null, kind: "class", time: o.time, people: null, cancelled: false, payCents: 0, custom: false, note: null, client: o.client, recorded: false })),
+          ].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? "")),
+          ...bonus.map((x) => ({ id: x.id, kind: "extra", time: null, people: null, cancelled: false, payCents: x.amountCents, custom: true, note: x.concept, client: null, recorded: true })),
+        ],
+      };
+    });
+    const weekCents = perDay.reduce((n, d) => n + d.cents, 0);
+    // Days before her balance_from were settled outside the app.
+    const countedCents = perDay.filter((d) => d.date >= t.balanceFrom).reduce((n, d) => n + d.cents, 0);
+    const owedUpToWeek = Math.max(0, t.owedCents - (laterBy.get(t.id) ?? 0));
+    const pendingCents = Math.min(countedCents, owedUpToWeek);
+    // Paid beyond everything she has earned so far: an advance, shown instead of lost.
+    const creditCents = Math.max(0, -t.owedCents);
+    const earlierCents = owedUpToWeek - pendingCents;
+    const dueCents = pendingCents + earlierCents;
+    // Each teacher is paid on her own last class day of the week (never a future date).
+    const classDays = perDay.filter((d) => d.classes > 0 || d.upcoming > 0 || d.unrecorded > 0);
+    const taughtDays = perDay.filter((d) => d.classes > 0 || d.cents > 0);
+    const lastClassDay = classDays.at(-1)?.date ?? taughtDays.at(-1)?.date ?? null;
+    const lastTaughtDay = taughtDays.at(-1)?.date ?? null;
+    const futureUpcoming = perDay.filter((d) => d.date > today).reduce((n, d) => n + d.upcoming, 0);
+    const todayUpcoming = perDay.find((d) => d.date === today)?.upcoming ?? 0;
+    const payOn = lastTaughtDay && lastTaughtDay <= today
+      ? lastTaughtDay
+      : lastClassDay && lastClassDay <= today
+        ? lastClassDay
+        : weekPayOn;
+    let payState: TeacherPayState = "idle";
+    let payRank = 5;
+    if (!t.partner) {
+      if (dueCents > 0) {
+        if (earlierCents > 0 || (lastClassDay !== null && lastClassDay < today && futureUpcoming === 0)) {
+          payState = "overdue";
+          payRank = 0;
+        } else if (lastClassDay === today && futureUpcoming === 0 && todayUpcoming === 0) {
+          payState = "due_today";
+          payRank = 1;
+        } else if (lastClassDay === today && futureUpcoming === 0) {
+          payState = "today_last";
+          payRank = 2;
+        } else {
+          payState = "in_progress";
+          payRank = 3;
+        }
+      } else if (weekCents > 0 || t.registeredWeekCents > 0) {
+        payState = "paid";
+        payRank = 4;
+      }
+    }
+    return {
+      id: t.id, name: t.name, partner: !!t.partner, scheme: t.scheme, perClassCents: t.scheme === "per_class_flat" ? t.rateCents : null,
+      days: perDay, weekCents, paidCents: weekCents - pendingCents + creditCents, pendingCents, creditCents,
+      registeredWeekCents: t.registeredWeekCents,
+      // What she is still owed from weeks before this one.
+      earlierCents,
+      upcoming: perDay.reduce((n, d) => n + d.upcoming, 0),
+      lastClassDay, payOn, payState, payRank,
+      lastMethod: t.lastMethod ?? "transfer", lastPaidFrom: t.lastPaidFrom ?? studioAccount?.name ?? "",
+    };
+  });
+  const tiers = await db.prepare("SELECT min_people AS minPeople, rate_cents AS rateCents FROM pay_tiers ORDER BY min_people").all();
+  return { today, week: { start: mon, end: sun, days, payOn: weekPayOn }, teachers: rows, recent: recent.results, reviews: reviews.results, unassigned, tiers: tiers.results };
+}
+
 export { isMonth, shiftMonth, weekOf };
 
 export function registerFinanceRoutes(app: Hono<AppEnv>) {
@@ -766,15 +921,6 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   });
 
   // ---------- payroll: the "Pagar maestras" weekly board ----------
-  // The day a week's pay is dated unless told otherwise: teachers are paid on the
-  // last day the studio gave classes that week (usually Sunday); while the week is
-  // still running, today.
-  const payDayOf = async (db: D1Database, mon: string, sun: string, today: string) => {
-    if (sun >= today) return today;
-    const last = await db.prepare("SELECT MAX(class_date) AS d FROM teacher_classes WHERE voided_at IS NULL AND cancelled = 0 AND class_date BETWEEN ? AND ?")
-      .bind(mon, sun).first<{ d: string | null }>();
-    return last?.d ?? sun;
-  };
   // Teachers are paid at the end of each week (Mon–Sun). For the chosen week:
   // every active teacher, what each day generated (recorded classes) and what is
   // still to come (timetable + saved changes + extras), the week's total, what was
@@ -798,143 +944,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       const result = await payrollProjection(c.env, projection, mon, sun, c.req.query("edits"), c.req.query("allowStale") === "1");
       return result ? c.json(result) : bad(c, "invalid_payroll_scenario");
     }
-    const [mon, sun] = weekOf(isDate(selectedWeek) ? selectedWeek : today);
-    const days = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(`${mon}T12:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
-    const [teachers, classes, later, slots, overrides, extras, recent, added, reviews] = await db.batch([
-      db.prepare(
-        `SELECT t.id, t.name, t.pay_scheme AS scheme, t.rate_cents AS rateCents, (${UNPAID}) AS partner, ${OWED_SQL} AS owedCents, t.balance_from AS balanceFrom,
-           (SELECT p.method FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastMethod,
-           (SELECT p.paid_from FROM teacher_payments p WHERE p.teacher_id = t.id AND p.voided_at IS NULL ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 1) AS lastPaidFrom,
-           COALESCE((SELECT SUM(p.amount_cents) FROM teacher_payments p WHERE p.teacher_id = t.id AND ${PAYMENT_WEEK_SQL("p")} = ? AND p.voided_at IS NULL), 0) AS registeredWeekCents
-         FROM teachers t WHERE t.active = 1 ORDER BY partner, t.name`,
-      ).bind(mon),
-      db.prepare(
-        `SELECT k.id, k.teacher_id AS teacherId, k.class_date AS date, k.class_time AS time, k.cancelled, k.people, k.pay_cents AS payCents,
-                k.pay_custom AS custom, k.note, k.schedule_id AS scheduleId, k.day_plan_id AS planId, src.name AS client
-         FROM teacher_classes k LEFT JOIN income_sources src ON src.id = k.source_id
-         WHERE k.voided_at IS NULL AND k.class_date BETWEEN ? AND ? ORDER BY k.class_time`,
-      ).bind(mon, sun),
-      // Earned after this week: payments cover the oldest classes first, so what is
-      // owed beyond this amount belongs to this week or earlier ones.
-      db.prepare(
-        `SELECT teacher_id AS teacherId, SUM(cents) AS cents FROM (
-           SELECT teacher_id, pay_cents AS cents FROM teacher_classes WHERE voided_at IS NULL AND class_date > ?1
-           UNION ALL SELECT teacher_id, amount_cents FROM teacher_extras WHERE voided_at IS NULL AND extra_date > ?1
-         ) GROUP BY teacher_id`,
-      ).bind(sun),
-      db.prepare("SELECT s.id, s.weekday, s.teacher_id AS teacherId, s.class_time AS time, s.class_name AS name, s.starts_on AS startsOn, s.ends_on AS endsOn, src.name AS client FROM class_schedule s LEFT JOIN income_sources src ON src.id = s.source_id WHERE s.active = 1"),
-      db.prepare("SELECT schedule_id AS scheduleId, class_date AS date, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'override' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
-      db.prepare("SELECT id, class_date AS date, class_time AS time, class_name AS name, teacher_id AS teacherId FROM class_day_plan WHERE kind = 'extra' AND voided_at IS NULL AND class_date BETWEEN ? AND ?").bind(mon, sun),
-      db.prepare(
-        `SELECT p.id, p.teacher_id AS teacherId, t.name AS teacher, p.paid_on AS date, p.amount_cents AS amountCents, p.method, p.paid_from AS paidFrom, p.week_start AS weekStart
-         FROM teacher_payments p JOIN teachers t ON t.id = p.teacher_id WHERE p.voided_at IS NULL ORDER BY p.created_at DESC LIMIT 12`,
-      ),
-      // Money owed that is not a class: bonuses, extra work, a difference paid on purpose.
-      db.prepare("SELECT id, teacher_id AS teacherId, extra_date AS date, amount_cents AS amountCents, concept FROM teacher_extras WHERE voided_at IS NULL AND extra_date BETWEEN ? AND ? ORDER BY created_at").bind(mon, sun),
-      db.prepare(PAYMENT_REVIEW_SQL).bind(sun),
-    ]);
-    type K = { id: string; teacherId: string; date: string; time: string | null; cancelled: number; people: number | null; payCents: number; custom: number; note: string | null; scheduleId: string | null; planId: string | null; client: string | null };
-    type X = { id: string; teacherId: string; date: string; amountCents: number; concept: string };
-    const recorded = classes.results as K[];
-    const done = new Set(recorded.flatMap((k) => [k.scheduleId ? `${k.scheduleId}|${k.date}` : "", k.planId ?? ""]).filter(Boolean));
-    const override = new Map((overrides.results as { scheduleId: string; date: string; teacherId: string }[]).map((o) => [`${o.scheduleId}|${o.date}`, o.teacherId]));
-    const laterBy = new Map((later.results as { teacherId: string; cents: number }[]).map((p) => [p.teacherId, p.cents]));
-    // Keep all uncovered slots, even when no active teacher owns them on the board.
-    const pending = days.flatMap((day) => {
-      const wd = ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
-      const fromTimetable = (slots.results as { id: string; weekday: number; teacherId: string; time: string; name: string | null; client: string | null; startsOn: string | null; endsOn: string | null }[])
-        .filter((s) => s.weekday === wd && (!s.startsOn || s.startsOn <= day) && (!s.endsOn || s.endsOn >= day) && !done.has(`${s.id}|${day}`))
-        .map(({ id, time, name, client, teacherId }) => ({ id, date: day, time, name, client, teacherId: override.get(`${id}|${day}`) ?? teacherId }));
-      const fromExtras = (extras.results as { id: string; date: string; time: string; name: string | null; teacherId: string }[])
-        .filter((x) => x.date === day && !done.has(x.id)).map((x) => ({ ...x, client: null }));
-      return [...fromTimetable, ...fromExtras].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
-    });
-    type T = { id: string; name: string; scheme: string; rateCents: number | null; partner: number; owedCents: number; balanceFrom: string; lastMethod: string | null; lastPaidFrom: string | null; registeredWeekCents: number };
-    const activeIds = new Set((teachers.results as T[]).map((t) => t.id));
-    const unassigned = pending.filter((p) => !activeIds.has(p.teacherId)).map(({ id, date, time, name }) => ({ id, date, time, name }));
-    const studioAccount = await db.prepare("SELECT name FROM money_accounts WHERE id = 'acc-slou'").first<{ name: string }>();
-    const weekPayOn = await payDayOf(db, mon, sun, today);
-    const rows = (teachers.results as T[]).map((t) => {
-      const perDay = days.map((day) => {
-        const mine = recorded.filter((k) => k.teacherId === t.id && k.date === day);
-        const bonus = (added.results as X[]).filter((x) => x.teacherId === t.id && x.date === day);
-        const open = pending.filter((p) => p.date === day && p.teacherId === t.id);
-        return {
-          date: day,
-          classes: mine.filter((k) => !k.cancelled).length,
-          cancelled: mine.filter((k) => k.cancelled).length,
-          people: mine.reduce((n, k) => n + (k.people ?? 0), 0),
-          cents: mine.reduce((n, k) => n + k.payCents, 0) + bonus.reduce((n, x) => x.amountCents + n, 0),
-          upcoming: day >= today ? open.length : 0,
-          unrecorded: day < today ? open.length : 0,
-          // Each class with why it pays what it pays; then the ones not recorded yet;
-          // then what she is owed that day that is not a class.
-          items: [
-            ...[
-              ...mine.map((k) => ({ id: k.id, kind: "class", time: k.time, people: k.people, cancelled: !!k.cancelled, payCents: k.payCents, custom: !!k.custom, note: k.note, client: k.client, recorded: true })),
-              ...open.map((o) => ({ id: null, kind: "class", time: o.time, people: null, cancelled: false, payCents: 0, custom: false, note: null, client: o.client, recorded: false })),
-            ].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? "")),
-            ...bonus.map((x) => ({ id: x.id, kind: "extra", time: null, people: null, cancelled: false, payCents: x.amountCents, custom: true, note: x.concept, client: null, recorded: true })),
-          ],
-        };
-      });
-      const weekCents = perDay.reduce((n, d) => n + d.cents, 0);
-      // Days before her balance_from were settled outside the app.
-      const countedCents = perDay.filter((d) => d.date >= t.balanceFrom).reduce((n, d) => n + d.cents, 0);
-      const owedUpToWeek = Math.max(0, t.owedCents - (laterBy.get(t.id) ?? 0));
-      const pendingCents = Math.min(countedCents, owedUpToWeek);
-      // Paid beyond everything she has earned so far: an advance, shown instead of lost.
-      const creditCents = Math.max(0, -t.owedCents);
-      const earlierCents = owedUpToWeek - pendingCents;
-      const dueCents = pendingCents + earlierCents;
-      // Each teacher is paid on her own last class day of the week (never a future date).
-      const classDays = perDay.filter((d) => d.classes > 0 || d.upcoming > 0 || d.unrecorded > 0);
-      const taughtDays = perDay.filter((d) => d.classes > 0 || d.cents > 0);
-      const lastClassDay = classDays.at(-1)?.date ?? taughtDays.at(-1)?.date ?? null;
-      const lastTaughtDay = taughtDays.at(-1)?.date ?? null;
-      const futureUpcoming = perDay.filter((d) => d.date > today).reduce((n, d) => n + d.upcoming, 0);
-      const todayUpcoming = perDay.find((d) => d.date === today)?.upcoming ?? 0;
-      const payOn = lastTaughtDay && lastTaughtDay <= today
-        ? lastTaughtDay
-        : lastClassDay && lastClassDay <= today
-          ? lastClassDay
-          : weekPayOn;
-      type PayState = "overdue" | "due_today" | "today_last" | "in_progress" | "paid" | "idle";
-      let payState: PayState = "idle";
-      let payRank = 5;
-      if (!t.partner) {
-        if (dueCents > 0) {
-          if (earlierCents > 0 || (lastClassDay !== null && lastClassDay < today && futureUpcoming === 0)) {
-            payState = "overdue";
-            payRank = 0;
-          } else if (lastClassDay === today && futureUpcoming === 0 && todayUpcoming === 0) {
-            payState = "due_today";
-            payRank = 1;
-          } else if (lastClassDay === today && futureUpcoming === 0) {
-            payState = "today_last";
-            payRank = 2;
-          } else {
-            payState = "in_progress";
-            payRank = 3;
-          }
-        } else if (weekCents > 0 || t.registeredWeekCents > 0) {
-          payState = "paid";
-          payRank = 4;
-        }
-      }
-      return {
-        id: t.id, name: t.name, partner: !!t.partner, scheme: t.scheme, perClassCents: t.scheme === "per_class_flat" ? t.rateCents : null,
-        days: perDay, weekCents, paidCents: weekCents - pendingCents + creditCents, pendingCents, creditCents,
-        registeredWeekCents: t.registeredWeekCents,
-        // What she is still owed from weeks before this one.
-        earlierCents,
-        upcoming: perDay.reduce((n, d) => n + d.upcoming, 0),
-        lastClassDay, payOn, payState, payRank,
-        lastMethod: t.lastMethod ?? "transfer", lastPaidFrom: t.lastPaidFrom ?? studioAccount?.name ?? "",
-      };
-    });
-    const tiers = await db.prepare("SELECT min_people AS minPeople, rate_cents AS rateCents FROM pay_tiers ORDER BY min_people").all();
-    return c.json({ today, week: { start: mon, end: sun, days, payOn: weekPayOn }, teachers: rows, recent: recent.results, reviews: reviews.results, unassigned, tiers: tiers.results });
+    return c.json(await payrollWeekBoard(db, today, selectedWeek));
   });
 
   // A scenario writes only to its own table. Payments still go through the payment routes.

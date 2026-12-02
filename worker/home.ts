@@ -3,7 +3,7 @@ import type { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { isDate, localToday, tz } from "./util";
-import { autoExpenses, dueIn, monthTotals, OWED_SQL, settledIn, unconfirmedIn, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
+import { autoExpenses, dueIn, monthTotals, OWED_SQL, payrollWeekBoard, settledIn, unconfirmedIn, recordClass, restoreClass, shiftMonth, voidClass } from "./finance";
 import { STUDIO_BEDS } from "./rules";
 import { now } from "./db";
 import { followUps } from "./messages";
@@ -231,7 +231,28 @@ export function registerHomeRoutes(app: Hono<AppEnv>) {
       if (fixed.length && day >= 5) alerts.push({ tone: "warn", text: `Gastos fijos sin registrar este mes: ${fixed.map((f) => f.name).join(", ")}`, href: `/admin/finanzas/gastos?mes=${month}`, action: "Ir a gastos" });
       if (missing.length && day >= 5) alerts.push({ tone: "warn", text: `Sin registrar lo que pagó en el mes pasado: ${missing.map((m) => m.name).join(", ")}`, href: `/admin/finanzas/ingresos?mes=${prev}`, action: "Registrar" });
       const mxn = (cents: number) => (cents / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
-      if (owed.length) alerts.push({ tone: "info", text: `Por pagar a maestras: ${list(owed.map((o) => `${o.name} ${mxn(o.owed)}`), 3)}`, href: "/admin/pagos", action: "Pagar" });
+      // Same server rule as Nómina -> "Para pagar hoy": only announce teachers who have
+      // reached their last planned class day of the week (or still owe from earlier weeks).
+      const board = await payrollWeekBoard(db, today);
+      const readyToPay = board.teachers
+        .filter((r) => !r.partner && (r.payState === "overdue" || r.payState === "due_today" || r.payState === "today_last") && (r.pendingCents + r.earlierCents) > 0)
+        .sort((a, b) => {
+          if (a.payRank !== b.payRank) return a.payRank - b.payRank;
+          if (a.payRank === 0 && a.lastClassDay !== b.lastClassDay) {
+            if (!a.lastClassDay) return 1;
+            if (!b.lastClassDay) return -1;
+            return a.lastClassDay.localeCompare(b.lastClassDay);
+          }
+          return (b.pendingCents + b.earlierCents) - (a.pendingCents + a.earlierCents) || a.name.localeCompare(b.name, "es");
+        });
+      if (readyToPay.length) {
+        alerts.push({
+          tone: "info",
+          text: `Por pagar a maestras: ${list(readyToPay.map((o) => `${o.name} ${mxn(o.pendingCents + o.earlierCents)}`), 3)}`,
+          href: "/admin/pagos",
+          action: "Pagar",
+        });
+      }
       // The same totals as Finanzas (Resumen, Ingresos, Gastos), never a second formula.
       const t = await monthTotals(c.env.DB, month, off);
       const order = ["fitpass", "totalpass", "wellhub", "fitune", "koltin"];

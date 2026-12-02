@@ -1967,5 +1967,31 @@ check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
     empty?.payOn === plus(6) && worked?.payOn === plus(5) && now?.week?.payOn === now?.today && rec?.date === plus(5) && rec.weekStart === mon, { empty: empty?.payOn, worked: worked?.payOn, now: now?.week?.payOn, rec });
 }
 
+// ---------- Home payroll alert waits until a teacher reaches her last planned class day of the week ----------
+{
+  const alertTeacherName = `AlertaUltimoDia ${run}`;
+  const tRes = await admin("POST", "/admin/finance/teachers", { name: alertTeacherName, scheme: "per_class_flat", rateCents: 25000 });
+  const alertTeacherId = tRes.body?.id;
+  const homePayAlert = async () => (await admin("GET", "/staff/home")).body?.alerts?.find((a) => a.href === "/admin/pagos")?.text ?? null;
+  const baselineAlert = await homePayAlert();
+  const cls = await admin("POST", "/staff/classes", { teacherId: alertTeacherId, date: todayIso, time: "13:00", people: 2 });
+  let suppressedWhileFuture = true;
+  if (weekday < 7) {
+    await admin("POST", "/admin/finance/schedule", { teacherId: alertTeacherId, weekdays: [weekday + 1], time: "14:00" });
+    const rowInProgress = (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === alertTeacherId);
+    const alertWhileFuture = await homePayAlert();
+    suppressedWhileFuture = rowInProgress?.payState === "in_progress" && alertWhileFuture === baselineAlert && !(alertWhileFuture ?? "").includes(alertTeacherName);
+    const slotId = (await admin("GET", "/admin/finance/schedule")).body?.slots?.find((s) => s.teacherId === alertTeacherId && s.weekday === weekday + 1 && s.time === "14:00")?.id;
+    if (slotId) await admin("POST", `/admin/finance/schedule/${slotId}/remove`, {});
+  }
+  const rowOnLastDay = (await admin("GET", "/admin/finance/payroll")).body?.teachers?.find((x) => x.id === alertTeacherId);
+  const alertOnLastDay = await homePayAlert();
+  check("home payroll alert: hidden while teacher still has planned classes later in the week, shown on her last planned day",
+    suppressedWhileFuture && rowOnLastDay?.payState === "due_today" && alertOnLastDay !== null && alertOnLastDay !== baselineAlert,
+    { suppressedWhileFuture, payState: rowOnLastDay?.payState, baselineAlert, alertOnLastDay });
+  if (cls.body?.id) await admin("POST", `/staff/classes/${cls.body.id}/void`);
+  if (alertTeacherId) await admin("PATCH", `/admin/finance/teachers/${alertTeacherId}`, { active: false });
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
 process.exit(failures ? 1 : 0);
