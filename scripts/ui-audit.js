@@ -35,7 +35,9 @@ const FORM_BUTTONS = ["Revisar calendario de Fitune", "Personalizar horas", "Reg
   // Nómina → Últimos pagos: the day of a payment (nothing is saved until "Guardar fecha").
   "Cambiar fecha", "Editar pago", "Agregar clase", "Guardar escenario",
   // Editors that open in a dialog from the menu itself (nothing is saved until "Guardar orden").
-  "Ordenar"];
+  "Ordenar",
+  // Finanzas → Plataformas: manual check-in paste modal (nothing is saved until "Cargar").
+  "Cargar check-ins"];
 
 // Openers found by selector, when text varies or a label is reused by an inline form.
 // A platform card in Ingresos opens its income form, whose "Cambiar tarifa" opens the rates form.
@@ -459,6 +461,24 @@ function auditDocument(win, root = null) {
     // Exempt: the public site and pass (their own type), and figures fitted to their card (cqi).
     if (!FONT_SIZES.includes(px) && !el.closest(".site, .pass, .card-pass, .brand, .logo") && !el.matches(".kpi strong")) add("font", el, `${px}px fuera de la escala (${FONT_SIZES.join(", ")})`);
   }
+  // button: action buttons in the work area must read as buttons (visible border,
+  // distinct fill against their parent backdrop, or elevation), never flat text.
+  const NON_PILL_BTN = ".link, .icon-btn, .line-open, .side-toggle, .side-caret, .nav-sort-btn, .avatar-btn, .bottom-link, .pop-item, .amount-edit, .tile, .panel, .week-class, .board-slot, .board-gear, .projection-slot, .projection-date, .projection-add-day";
+  for (const el of all) {
+    if (el.tagName !== "BUTTON" || !el.closest(".work, .modal") || el.matches(NON_PILL_BTN) || el.closest(".seg, .stepper")) continue;
+    const s = win.getComputedStyle(el);
+    const parentBg = el.parentElement ? backdrop(el.parentElement) : null;
+    const selfFill = rgba(s.backgroundColor);
+    const paintedFill = selfFill && parentBg ? over(selfFill, parentBg) : selfFill;
+    const diff = paintedFill && parentBg ? Math.max(...[0, 1, 2].map((i) => Math.abs(paintedFill[i] - parentBg[i]))) : 999;
+    const bc = rgba(s.borderTopColor);
+    const hasBorder = parseFloat(s.borderTopWidth) >= 1 && s.borderTopStyle !== "none" && !!bc && bc[3] >= 0.1;
+    const hasShadow = s.boxShadow !== "none";
+    if (!hasBorder && !hasShadow && diff < 20) {
+      add("button", el, `no se distingue como botón (fondo ${s.backgroundColor} casi igual al fondo detrás y sin borde)`);
+    }
+  }
+
   return found;
 }
 

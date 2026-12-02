@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AlertCircle, ArrowUpRight, CheckCircle2, ChevronDown, Clock, Upload, X } from "lucide-react";
 import { api, mxn, pesos } from "./api";
 import { dayLabel, defaultDay, monthName, useAction, useLoad, useVoid } from "./Finance";
 import { invoiceMath, invoicePayment, pct, ratesFor, splitWithVat, subtotalFrom, type InvoiceKind } from "../worker/tax";
@@ -12,7 +13,14 @@ import { Loading, Modal, useToast } from "./ui";
 
 type PaymentMethod = "PUE" | "PPD";
 interface Invoice { id: string; issuedOn: string; period: string; customerId: string | null; incomeEntryId: string | null; customer: string; rfc: string | null; kind: InvoiceKind; vatCents: number | null; vatPpm: number; isrRetPpm: number; vatRetPpm: number; paymentMethod: PaymentMethod; paymentUuid: string | null; sourceId: string | null; source: string | null; concept: string | null; subtotalCents: number; uuid: string | null; paidOn: string | null; receivedCents: number | null; withholdingsConfirmed: number; voidedAt: string | null }
-interface Platform { key: string; name: string; sourceId: string | null; visits: number; noShows: number; clients: number; incomeCents: number; reportedVisits: number | null; visitRateCents: number | null; expectedCents: number | null; perVisitCents: number | null; people: { id: string; name: string; visits: number }[]; checkins?: number | null; unconfirmed?: number; unmatched?: { date: string; name: string | null }[] }
+interface Platform {
+  key: string; name: string; sourceId: string | null;
+  perClass?: boolean; classes?: number; classRateCents?: number | null;
+  visits: number; paidVisits?: number; noShows: number; clients: number;
+  incomeCents: number; collectedCents?: number; openInvoiceCents?: number; reportedVisits: number | null;
+  visitRateCents: number | null; visitNetCents?: number | null; expectedCents: number | null; perVisitCents: number | null;
+  people: { id: string; name: string; visits: number }[]; checkins?: number | null; unconfirmed?: number; unmatched?: { date: string; name: string | null }[];
+}
 
 const KIND: Record<InvoiceKind, string> = { moral: "Empresa (retiene)", general: "Persona o público" };
 const FROM = { subtotal: "Subtotal (sin IVA)", deposit: "Total del CFDI (después de retenciones)", with_vat: "Precio con IVA incluido" } as const;
@@ -272,8 +280,8 @@ export function Invoices({ month }: { month: string }) {
           ))}
         </ul>
         <div className="head-actions">
-          <button onClick={() => setModal({ kind: "customer" })}>Agregar cliente</button>
-          <button onClick={() => setModal({ kind: "issuer" })}>Tus datos fiscales</button>
+          <button type="button" className="secondary" onClick={() => setModal({ kind: "customer" })}>Agregar cliente</button>
+          <button type="button" className="secondary" onClick={() => setModal({ kind: "issuer" })}>Tus datos fiscales</button>
         </div>
       </details>
 
@@ -427,7 +435,7 @@ function InvoiceDetail({ inv, data, onClose, onSaved, onVoid, onEditCustomer }: 
             <span className="tag">{inv.uuid ? "Folio fiscal" : "2. Pega el folio fiscal (UUID) que te dio el SAT"}</span>
             <div className="form-row">
               <input value={uuid} placeholder="XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX" onChange={(e) => setUuid(e.target.value)} />
-              <button type="button" disabled={uuid.trim().toUpperCase() === (inv.uuid ?? "")} onClick={() => patch({ uuid: uuid || null }, uuid ? "Folio guardado: factura timbrada" : "Folio quitado")}>Guardar folio</button>
+              <button type="button" className="secondary" disabled={uuid.trim().toUpperCase() === (inv.uuid ?? "")} onClick={() => patch({ uuid: uuid || null }, uuid ? "Folio guardado: factura timbrada" : "Folio quitado")}>Guardar folio</button>
             </div>
 
             {inv.paidOn ? (<>
@@ -444,7 +452,7 @@ function InvoiceDetail({ inv, data, onClose, onSaved, onVoid, onEditCustomer }: 
               </> : null}
               {ppd && recorded === null ? <div className="form-row">
                 <label><span className="tag">Importe real del depósito</span><input inputMode="decimal" placeholder={money2(m.total)} value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></label>
-                <button type="button" disabled={!Number.isSafeInteger(pesos(pay.amount)) || pesos(pay.amount) < m.total} onClick={() => patch({ paidOn: inv.paidOn, receivedCents: pesos(pay.amount) }, "Depósito guardado")}>Guardar importe</button>
+                <button type="button" className="secondary" disabled={!Number.isSafeInteger(pesos(pay.amount)) || pesos(pay.amount) < m.total} onClick={() => patch({ paidOn: inv.paidOn, receivedCents: pesos(pay.amount) }, "Depósito guardado")}>Guardar importe</button>
               </div> : null}
               {ppd ? (<>
                 <details className="more" open={!inv.paymentUuid}>
@@ -465,7 +473,7 @@ function InvoiceDetail({ inv, data, onClose, onSaved, onVoid, onEditCustomer }: 
                 </details>
                 <div className="form-row">
                   <input value={payUuid} placeholder="Folio fiscal del CFDI de pago" onChange={(e) => setPayUuid(e.target.value)} />
-                  <button type="button" disabled={payUuid.trim().toUpperCase() === (inv.paymentUuid ?? "")} onClick={() => patch({ paymentUuid: payUuid || null }, payUuid ? "Complemento de pago guardado" : "Folio quitado")}>Guardar folio</button>
+                  <button type="button" className="secondary" disabled={payUuid.trim().toUpperCase() === (inv.paymentUuid ?? "")} onClick={() => patch({ paymentUuid: payUuid || null }, payUuid ? "Complemento de pago guardado" : "Folio quitado")}>Guardar folio</button>
                 </div>
               </>) : null}
             </>) : (
@@ -509,7 +517,7 @@ function InvoiceDetail({ inv, data, onClose, onSaved, onVoid, onEditCustomer }: 
                     <select value={inv.paymentMethod} onChange={(e) => patch({ paymentMethod: e.target.value }, `Ahora es ${e.target.value}`)}>{(Object.keys(METHOD) as PaymentMethod[]).map((k) => <option key={k} value={k}>{METHOD[k].method}</option>)}</select>
                   </label>
                   {inv.kind === "moral" && !tp ? <VatToggle value={inv.vatRetPpm > 0} onChange={(v) => patch({ retainsVat: v }, v ? "Ahora retiene IVA" : "Ya no retiene IVA")} /> : null}
-                  <button type="button" onClick={saveEdit}>Guardar cambios</button>
+                  <button type="button" className="primary" onClick={saveEdit}>Guardar cambios</button>
                 </div>
               </details>
             ) : null}
@@ -594,50 +602,173 @@ function IssuerForm({ issuer, onClose, onSaved }: { issuer: Issuer | null; onClo
 
 // ---------------------------------------------------------------- Platforms
 
+function platformStatus(p: Platform): { label: string; tone: "ok" | "warn" | "neg" | "idle" } {
+  const collected = p.collectedCents ?? p.incomeCents;
+  const openInv = p.openInvoiceCents ?? 0;
+  const expected = p.expectedCents ?? 0;
+  const activity = p.perClass ? (p.classes ?? 0) : p.visits;
+  if (!activity && !collected && !openInv) return { label: "Sin actividad", tone: "idle" };
+  if (p.reportedVisits != null && p.reportedVisits !== p.visits) return { label: "Revisar visitas", tone: "neg" };
+  if (expected > 0 && collected > 0 && collected < expected - 100) return { label: "Cobro menor", tone: "neg" };
+  if (collected > 0) return { label: "Cobrado", tone: "ok" };
+  if (openInv > 0) return { label: "Facturado", tone: "warn" };
+  if (expected > 0 || activity > 0) return { label: "Por cobrar", tone: "warn" };
+  return { label: "Sin actividad", tone: "idle" };
+}
+
 export function Platforms({ month }: { month: string }) {
   const { data, error, reload } = useLoad<{ platforms: Platform[]; withoutPayment: number; sync?: Record<string, SyncStatus> }>(`/admin/finance/platforms?month=${month}`);
   const [open, setOpen] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   if (error) return <p className="error">{error}</p>;
   if (!data) return <Loading />;
+
+  const totalExpected = data.platforms.reduce((n, p) => n + (p.expectedCents ?? 0), 0);
+  const totalCollected = data.platforms.reduce((n, p) => n + (p.collectedCents ?? p.incomeCents), 0);
+  const totalInvoiced = data.platforms.reduce((n, p) => n + (p.openInvoiceCents ?? 0), 0);
+  const totalPending = Math.max(0, totalExpected - totalCollected);
+  const totalVisits = data.platforms.reduce((n, p) => n + (p.perClass ? 0 : p.visits), 0);
+  const totalClasses = data.platforms.reduce((n, p) => n + (p.perClass ? (p.classes ?? 0) : 0), 0);
+  const totalNoShows = data.platforms.reduce((n, p) => n + p.noShows, 0);
+  const activePlatforms = data.platforms.filter((p) => (p.perClass ? (p.classes ?? 0) : p.visits) > 0 || (p.collectedCents ?? p.incomeCents) > 0 || (p.openInvoiceCents ?? 0) > 0).length;
+  const selected = open ? data.platforms.find((x) => x.key === open) ?? null : null;
+
   return (
     <>
-      <p className="muted">Clases tomadas con cada plataforma (de las asistencias de Fitune y de las reservas en SLOU) contra lo que la plataforma pagó del mes. Si el pago por visita baja, revisa el corte de la plataforma.</p>
-      {data.withoutPayment ? <p className="notice">{data.withoutPayment} asistencias de Fitune de este mes no traen la forma de pago. Vuelve a importar "Últimas asistencias" en Seguimiento → Importar de Fitune para saber de qué plataforma son.</p> : null}
-      <div className="source-grid">
-        {data.platforms.map((p) => (
-          <button key={p.key} className={p.visits ? "panel source is-set" : "panel source"} onClick={() => setOpen(open === p.key ? null : p.key)} aria-expanded={open === p.key}>
-            <span className="tag">{p.name}</span>
-            <strong>{p.visits} {p.visits === 1 ? "visita" : "visitas"}</strong>
-            <span className="muted">
-              <span className="block">{p.clients} {p.clients === 1 ? "clienta" : "clientas"}{p.noShows ? ` · ${p.noShows} no llegaron` : ""}</span>
-              <span className="block">Pagó {p.incomeCents ? mxn(p.incomeCents) : "— sin registrar"}{p.perVisitCents ? ` · ${mxn(p.perVisitCents)} por visita` : ""}</span>
-              {p.expectedCents != null ? <span className={p.incomeCents < p.expectedCents ? "block neg" : "block"}>Esperado {mxn(p.expectedCents)} ({mxn(p.visitRateCents!)} × {p.visits})</span> : null}
-              {p.reportedVisits != null && p.reportedVisits !== p.visits ? <span className="block neg">La plataforma reportó {p.reportedVisits} visitas</span> : null}
-            </span>
-          </button>
-        ))}
+      <div className="platform-actions">
+        <button type="button" className="primary platform-upload-btn" onClick={() => setLoading(true)}><Upload className="btn-icon" aria-hidden />Cargar check-ins</button>
+        <a className="button" href={`/admin/finanzas/ingresos?mes=${month}`}>Ver en Ingresos<ArrowUpRight className="btn-icon" aria-hidden /></a>
       </div>
-      <SyncLine sync={data.sync ?? {}} />
-      <p><button type="button" onClick={() => setLoading(true)}>Cargar check-ins de una plataforma</button></p>
-      {open ? (() => {
-        const p = data.platforms.find((x) => x.key === open)!;
+
+      <div className="kpis">
+        <div className="kpi feature">
+          <span className="tag">Total esperado</span>
+          <strong>{mxn(totalExpected)}</strong>
+          <span className="muted">
+            {[totalVisits ? `${totalVisits} ${totalVisits === 1 ? "visita" : "visitas"}` : null, totalClasses ? `${totalClasses} ${totalClasses === 1 ? "clase" : "clases"}` : null].filter(Boolean).join(" · ") || "Sin actividad en el mes"}
+          </span>
+        </div>
+        <div className="kpi">
+          <span className="tag">Cobrado del mes</span>
+          <strong>{mxn(totalCollected)}</strong>
+          <span className="muted">
+            {totalPending > 0 ? (totalInvoiced > 0 ? `Faltan ${mxn(totalPending)} (${mxn(totalInvoiced)} facturado)` : `Faltan ${mxn(totalPending)} por cobrar`) : totalExpected > 0 ? "Al corriente" : "Sin cobros registrados"}
+          </span>
+        </div>
+        <div className="kpi">
+          <span className="tag">Actividad</span>
+          <strong>{activePlatforms} {activePlatforms === 1 ? "plataforma" : "plataformas"}</strong>
+          <span className="muted">{totalNoShows ? `${totalNoShows} no llegaron en el mes` : "Asistencias y convenios del mes"}</span>
+        </div>
+      </div>
+
+      {data.withoutPayment ? <p className="notice">{data.withoutPayment} asistencias de Fitune de este mes no traen la forma de pago. Vuelve a importar «Últimas asistencias» en Seguimiento → Importar de Fitune para saber de qué plataforma son.</p> : null}
+
+      <div className="platform-grid">
+        {data.platforms.map((p) => {
+          const st = platformStatus(p);
+          const collected = p.collectedCents ?? p.incomeCents;
+          const openInv = p.openInvoiceCents ?? 0;
+          const isOpen = open === p.key;
+          const rateNote = p.perClass
+            ? (p.classRateCents ? `${mxn(p.classRateCents)} por clase` : null)
+            : p.visitNetCents ? `Tarifa neta ${mxn(p.visitNetCents)}`
+              : p.visitRateCents ? `${mxn(p.visitRateCents)} por visita` : null;
+          const hasCapDiff = !p.perClass && p.paidVisits != null && p.paidVisits !== p.visits;
+          return (
+            <button key={p.key} type="button" className={`panel platform-card${isOpen ? " is-open" : ""}`} onClick={() => setOpen(isOpen ? null : p.key)} aria-expanded={isOpen}>
+              <div className="platform-head">
+                <span className="platform-name">{p.name}</span>
+                <span className={`platform-badge ${st.tone}`}>{st.label}</span>
+              </div>
+              <div className="platform-metric">
+                <strong>
+                  {p.perClass ? `${p.classes ?? 0} ${(p.classes ?? 0) === 1 ? "clase" : "clases"}` : `${p.visits} ${p.visits === 1 ? "visita" : "visitas"}`}
+                </strong>
+                <span className="muted small">
+                  {p.perClass
+                    ? "Convenio por clase impartida"
+                    : `${p.clients} ${p.clients === 1 ? "clienta" : "clientas"}${p.noShows ? ` · ${p.noShows} no llegaron` : ""}${hasCapDiff ? ` · ${p.paidVisits} pagables` : ""}`}
+                </span>
+              </div>
+              <div className="platform-money">
+                <div>
+                  <span className="tag">Esperado</span>
+                  <strong>{p.expectedCents != null ? mxn(p.expectedCents) : "Sin tarifa"}</strong>
+                  {rateNote ? <span className="muted small">{rateNote}</span> : null}
+                </div>
+                <div>
+                  <span className="tag">{collected > 0 ? "Cobrado" : openInv > 0 ? "Facturado" : "Cobrado"}</span>
+                  <strong className={p.expectedCents != null && collected > 0 && collected < p.expectedCents - 100 ? "neg" : ""}>
+                    {collected > 0 ? mxn(collected) : openInv > 0 ? mxn(openInv) : "Sin registrar"}
+                  </strong>
+                  {p.perVisitCents ? <span className="muted small">{mxn(p.perVisitCents)} {p.perClass ? "por clase" : "por visita"}</span> : null}
+                </div>
+              </div>
+              {p.reportedVisits != null && p.reportedVisits !== p.visits ? <p className="platform-alert">La plataforma reportó {p.reportedVisits} visitas</p> : null}
+              {p.unconfirmed ? <p className="platform-alert">{p.unconfirmed} {p.unconfirmed === 1 ? "asistencia sin validar" : "asistencias sin validar"} en su reporte</p> : null}
+              <div className="platform-foot">
+                <span>{isOpen ? "Ocultar detalle" : p.perClass ? "Ver detalle" : "Ver clientas y detalle"}</span>
+                <ChevronDown className="platform-chevron" aria-hidden />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {selected ? (() => {
+        const maxVisits = Math.max(1, ...selected.people.map((x) => x.visits));
         return (
-          <section className="panel">
-            <h2>Clientas de {p.name} en {monthName(month, { month: "long" })}</h2>
-            {p.checkins != null ? <p className="muted">{p.name} validó {p.checkins} check-ins este mes{p.unmatched?.length ? `; ${p.unmatched.length} sin reserva en SLOU (cuentan como visita pagada)` : "; todos ligados a una clienta"}.{p.unconfirmed ? ` ${p.unconfirmed} asistencias en SLOU con ${p.name} no aparecen en su reporte esos días: revisa si es la misma persona con otro nombre.` : ""}</p> : <p className="muted">Sin check-ins cargados de {p.name}: las visitas salen de las asistencias de Fitune y de SLOU.</p>}
-            {p.people.length === 0 ? <p className="muted">Nadie tomó clase con {p.name} este mes.</p> : (
-              <ul className="changes">{p.people.map((x) => <li key={x.id}><strong>{x.name}</strong> · {x.visits} {x.visits === 1 ? "clase" : "clases"}</li>)}</ul>
+          <section className="panel platform-detail">
+            <div className="platform-detail-head">
+              <div>
+                <h2>Clientas de {selected.name} en {monthName(month, { month: "long" })}</h2>
+                {selected.checkins != null ? (
+                  <p className="muted small">
+                    {selected.name} validó {selected.checkins} check-ins este mes
+                    {selected.unmatched?.length ? `; ${selected.unmatched.length} sin reserva en SLOU (cuentan como visita pagada)` : "; todos ligados a una clienta"}.
+                    {selected.unconfirmed ? ` ${selected.unconfirmed} asistencias en SLOU con ${selected.name} no aparecen en su reporte esos días: revisa si es la misma persona con otro nombre.` : ""}
+                  </p>
+                ) : (
+                  <p className="muted small">
+                    {selected.perClass ? "Convenio por clase impartida: el total esperado sale de las clases registradas en el mes." : `Sin check-ins cargados de ${selected.name}: las visitas salen de las asistencias de Fitune y de SLOU.`}
+                  </p>
+                )}
+              </div>
+              <button type="button" className="icon-btn" aria-label="Cerrar detalle" onClick={() => setOpen(null)}><X aria-hidden /></button>
+            </div>
+            {selected.people.length === 0 ? <p className="muted">Nadie tomó clase con {selected.name} este mes.</p> : (
+              <ul className="platform-people">
+                {selected.people.map((x) => (
+                  <li key={x.id}>
+                    <span className="platform-person-name">{x.name}</span>
+                    <span className="platform-person-bar" aria-hidden><span style={{ width: `${Math.round((x.visits / maxVisits) * 100)}%` }} /></span>
+                    <strong className="num">{x.visits} {x.visits === 1 ? "clase" : "clases"}</strong>
+                  </li>
+                ))}
+              </ul>
             )}
-            {p.unmatched?.length ? (
-              <>
+            {selected.unmatched?.length ? (
+              <div className="platform-unmatched">
                 <h3>Check-ins sin reserva en SLOU</h3>
-                <ul className="changes">{p.unmatched.map((x, i) => <li key={i}><strong>{x.name ?? "Sin nombre"}</strong> · {dayLabel(x.date)}</li>)}</ul>
-              </>
+                <ul className="changes">{selected.unmatched.map((x, i) => <li key={i}><strong>{x.name ?? "Sin nombre"}</strong> · {dayLabel(x.date)}</li>)}</ul>
+              </div>
             ) : null}
           </section>
         );
       })() : null}
+
+      <section className="panel platform-sync">
+        <div className="platform-sync-head">
+          <div>
+            <h2>Sincronización con portales</h2>
+            <p className="muted small">La extensión trae los check-ins validados cada noche. Si falta un rango, puedes pegarlos manualmente aquí.</p>
+          </div>
+          <button type="button" className="secondary" onClick={() => setLoading(true)}><Upload className="btn-icon" aria-hidden />Cargar check-ins de una plataforma</button>
+        </div>
+        <SyncLine sync={data.sync ?? {}} />
+      </section>
+
       {loading ? <CheckinsForm month={month} onClose={() => setLoading(false)} onSaved={reload} /> : null}
     </>
   );
@@ -655,15 +786,27 @@ const stamp = (iso: string) => new Date(iso).toLocaleString("es-MX", { timeZone:
 
 function SyncLine({ sync }: { sync: Record<string, SyncStatus> }) {
   return (
-    <ul className="changes">
+    <ul className="sync-list">
       {CHECKIN_PLATFORMS.map(([key, name]) => {
         const s = sync[key];
-        if (!s) return <li key={key}><strong>{name}</strong> · sin actualización automática todavía</li>;
+        const tone = !s ? "idle" : s.error ? "neg" : s.okAt ? "ok" : "warn";
+        const Icon = tone === "ok" ? CheckCircle2 : tone === "neg" ? AlertCircle : Clock;
         return (
-          <li key={key}>
-            <strong>{name}</strong> · {s.okAt ? `actualizado ${stamp(s.okAt)}` : "nunca actualizado"}
-            {!s.error && s.rows != null ? ` (${s.rows} check-ins del ${dayLabel(s.from!)} al ${dayLabel(s.to!)})` : ""}
-            {s.error ? <span className="block neg">Falló {stamp(s.at)}: {SYNC_ERRORS[s.error] ?? s.error}</span> : null}
+          <li key={key} className="sync-row">
+            <span className={`sync-icon ${tone}`} aria-hidden><Icon /></span>
+            <div className="sync-body">
+              <strong>{name}</strong>
+              {!s ? <span className="muted small">Sin actualización automática todavía</span> : (
+                <>
+                  <span className="muted small">
+                    {s.okAt ? `Actualizado ${stamp(s.okAt)}` : "Nunca actualizado"}
+                    {!s.error && s.rows != null ? ` · ${s.rows} check-ins (${dayLabel(s.from!)} al ${dayLabel(s.to!)})` : ""}
+                  </span>
+                  {s.error ? <span className="small neg">Falló {stamp(s.at)}: {SYNC_ERRORS[s.error] ?? s.error}</span> : null}
+                </>
+              )}
+            </div>
+            <span className={`platform-badge ${tone}`}>{tone === "ok" ? "Al día" : tone === "neg" ? "Con error" : "Pendiente"}</span>
           </li>
         );
       })}
@@ -697,18 +840,18 @@ function CheckinsForm({ month, onClose, onSaved }: { month: string; onClose: () 
   };
   return (
     <Modal title="Cargar check-ins de una plataforma" onClose={onClose}>
-      <form onSubmit={submit}>
+      <form className="product-form" onSubmit={submit}>
         <p className="muted">Copia del portal de la plataforma los check-ins validados del periodo, uno por línea: fecha, hora y nombre (por ejemplo «08/11/2026 08:53 Diana Ruiz»). De Wellhub, que no da nombres, basta la fecha y cuántos llegaron («2026-11-08 2»). Lo que cargues reemplaza lo cargado antes para esa plataforma y esas fechas.</p>
-        <label>Plataforma
+        <label><span className="tag">Plataforma</span>
           <select value={f.platform} onChange={(e) => setF({ ...f, platform: e.target.value })}>
             {CHECKIN_PLATFORMS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
           </select>
         </label>
-        <div className="row">
-          <label>Desde<input type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} required /></label>
-          <label>Hasta<input type="date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} required /></label>
+        <div className="form-row">
+          <label><span className="tag">Desde</span><input type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} required /></label>
+          <label><span className="tag">Hasta</span><input type="date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} required /></label>
         </div>
-        <label>Check-ins<textarea rows={8} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} required /></label>
+        <label><span className="tag">Check-ins</span><textarea rows={8} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} required /></label>
         {result ? (
           <div className="notice">
             <p><strong>{result.checkins} check-ins cargados.</strong> {result.matched} ligados a una clienta ({result.changed} se corrigieron a «asistió» con la plataforma); {result.unmatched.length} sin reserva en SLOU.</p>

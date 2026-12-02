@@ -143,10 +143,10 @@ export default function ProductDetail({ id, user, onLogout }: { id: string; user
               <h1>{p.name}</h1>
             </div>
             <div className="head-actions">
-              <button onClick={() => setEdit(edit ? null : { category: p.category, name: p.name, group: p.category === "smoothie" ? "" : p.group, price: String(p.priceCents / 100), cost: p.costCents != null ? String(p.costCents / 100) : "", credits: p.package?.credits != null ? String(p.package.credits) : "", days: p.package ? String(p.package.days) : "" })}>Editar</button>
-              {p.trackStock ? <button onClick={() => setStock({ kind: "restock", qty: "", note: "" })}>Registrar entrada</button> : null}
-              {p.trackStock ? <button onClick={() => setStock({ kind: "adjust", qty: "", note: "" })}>Ajustar conteo</button> : null}
-              <button className="link" onClick={toggle}>{p.active ? "Ocultar de ventas" : "Mostrar en ventas"}</button>
+              <button type="button" className="secondary" onClick={() => setEdit(edit ? null : { category: p.category, name: p.name, group: p.category === "smoothie" ? "" : p.group, price: String(p.priceCents / 100), cost: p.costCents != null ? String(p.costCents / 100) : "", credits: p.package?.credits != null ? String(p.package.credits) : "", days: p.package ? String(p.package.days) : "" })}>Editar</button>
+              {p.trackStock ? <button type="button" className="secondary" onClick={() => setStock({ kind: "restock", qty: "", note: "" })}>Registrar entrada</button> : null}
+              {p.trackStock ? <button type="button" className="secondary" onClick={() => setStock({ kind: "adjust", qty: "", note: "" })}>Ajustar conteo</button> : null}
+              <button type="button" className="link" onClick={toggle}>{p.active ? "Ocultar de ventas" : "Mostrar en ventas"}</button>
             </div>
           </div>
 

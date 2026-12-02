@@ -23,7 +23,7 @@ export default function AdminManagement({ user, onLogout }: { user: User; onLogo
     <SearchField placeholder="Buscar maestras, categorías, cuentas, paquetes…" label="Buscar en los catálogos" value={query} onChange={setQuery} />
     <section className="panel">
       <div className="page-head"><h2>Maestras</h2><button className="primary" disabled={!teachers.data} onClick={() => setTeacher("new")}><Plus className="btn-icon" aria-hidden />Agregar maestra</button></div>
-      {teachers.error ? <p role="alert">{teachers.error} <button onClick={teachers.reload}>Reintentar</button></p> : !teachers.data ? <Loading /> : <>
+      {teachers.error ? <p role="alert">{teachers.error} <button type="button" className="secondary small" onClick={teachers.reload}>Reintentar</button></p> : !teachers.data ? <Loading /> : <>
         <ul className="list">{teachers.data.teachers.filter((t) => t.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((t) => <li key={t.id} className="list-row"><span><strong>{t.name}</strong><br /><span className="muted">{t.active ? "Activa" : "Inactiva"} · {t.scheme === "per_class_tiered" ? `${t.tiers ? "Tabla propia" : "Tabla general"}${t.tiersFrom ? ` · desde ${t.tiersFrom}` : ""}` : `${mxn(t.rateCents ?? 0)} ${t.scheme === "weekly_fixed" ? "por semana" : "por clase"}`}</span></span><button className="icon-btn" onClick={() => setTeacher(t)} title={`Editar a ${t.name}`} aria-label={`Editar a ${t.name}`}><Pencil aria-hidden /></button></li>)}</ul>
         {!teachers.data.teachers.length && <Empty title="Sin maestras">Agrega una maestra con su forma de pago.</Empty>}
       </>}

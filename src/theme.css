@@ -249,13 +249,16 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 
 /* ---------- controls ---------- */
 .work button { font-weight: 600; }
-/* Secondary actions (ghost, secondary, and the plain small buttons in rows and
-   cards) look like buttons: white, a visible outline, ink text. The default
-   button fill (--pass-top) is almost the canvas color, so they read as text. */
+/* Secondary actions (including any plain unstyled <button> inside .work) look
+   like real buttons: white fill, visible outline, ink text, subtle elevation.
+   The default base fill (--pass-top) is nearly identical to the canvas, so
+   unstyled buttons used to read as floating text. */
+.work button:not(.primary, .link, .chip, .pop-item, .icon-btn, .panel, .tile, .line-open, .side-toggle, .side-caret, .nav-sort-btn, .avatar-btn, .bottom-link, .amount-edit, .week-class, .board-slot, .board-gear, .projection-slot, .projection-date, .projection-add-day, .day, .class-row, .calendar-day, .close, .tab, .row-btn),
 .work :is(button.secondary, button.ghost, button.small:not(.primary, .link, .chip, .pop-item, .icon-btn)),
 .work .head-actions > button:not(.primary, .link), .work a.button:not(.primary) {
   background-color: var(--card); border: 1px solid var(--edge-strong); color: var(--ink); box-shadow: 0 1px 2px rgb(40 35 19 / 6%);
 }
+.work button:not(.primary, .link, .chip, .pop-item, .icon-btn, .panel, .tile, .line-open, .side-toggle, .side-caret, .nav-sort-btn, .avatar-btn, .bottom-link, .amount-edit, .week-class, .board-slot, .board-gear, .projection-slot, .projection-date, .projection-add-day, .day, .class-row, .calendar-day, .close, .tab, .row-btn):hover:not(:disabled),
 .work :is(button.secondary, button.ghost, button.small:not(.primary, .link, .chip, .pop-item, .icon-btn)):hover:not(:disabled),
 .work .head-actions > button:not(.primary, .link):hover:not(:disabled), .work a.button:not(.primary):hover { background-color: var(--card-2); border-color: var(--ink); }
 .work button.small.danger { color: var(--danger); }
@@ -895,8 +898,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 .work > :not(.topbar, .sidebar, .bottom-nav) { margin-block: 0 !important; }
 
 /* Type scale: 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 30, 32 px (scripts/ui-audit.js
-   checks it). An h3 without its own size took the browser's 1.17em (18.7 px). */
+   checks it). An h3 without its own size took the browser's 1.17em (18.7 px), and a
+   plain textarea took the browser's 13.33px monospace default. */
 :where(.work, .modal) h3 { font-size: 1.125rem; }
+:where(.work, .modal) textarea { font-size: 0.9375rem; }
 
 .fitune-calendar-review { margin-block: 14px; }
 .fitune-calendar-review > div:not([hidden]) { margin-top: 12px; }
@@ -905,3 +910,61 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 .fitune-calendar-rows h3, .fitune-calendar-rows p { margin: 0 0 4px; overflow-wrap: anywhere; }
 .fitune-calendar-rows h3 { font-size: 16px; }
 .fitune-calendar-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; margin-top: 8px; }
+
+/* ---------- Finanzas -> Plataformas ---------- */
+.work .platform-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.work .platform-actions > :is(button, a.button) { width: auto; white-space: nowrap; }
+.work .platform-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px; }
+.work .platform-card {
+  display: flex; flex-direction: column; gap: 14px; text-align: left; font: inherit; color: var(--ink);
+  background: var(--card); border: 1px solid var(--edge); border-radius: var(--r-xl); padding: 22px 24px;
+  cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.work .platform-card:hover { border-color: var(--ink); box-shadow: 0 8px 24px rgb(40 35 19 / 8%); }
+.work .platform-card.is-open { box-shadow: inset 0 0 0 2px var(--ink); border-color: var(--ink); }
+.work .platform-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
+.work .platform-name { font-size: 1.125rem; font-weight: 700; color: var(--ink); }
+.work .platform-badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
+.work .platform-badge.ok { background: #e3f0e7; color: #245136; }
+.work .platform-badge.warn { background: #f7e7d3; color: #6b4320; }
+.work .platform-badge.neg { background: #fbe9e5; color: #9c321d; }
+.work .platform-badge.idle { background: var(--card-2); color: var(--muted); }
+.work .platform-metric { display: flex; flex-direction: column; gap: 4px; }
+.work .platform-metric strong { font-size: 1.75rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--ink); }
+.work .platform-money { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; padding: 14px 16px; border-radius: var(--r-md); background: var(--card-2); }
+.work .platform-money > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.work .platform-money strong { font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); }
+.work .platform-money strong.neg { color: var(--danger); }
+.work .platform-alert { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--danger); }
+.work .platform-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--hair); font-size: 0.875rem; font-weight: 600; color: var(--ink); }
+.work .platform-chevron { width: 18px; height: 18px; color: var(--muted); transition: transform 0.18s ease; }
+.work .platform-card.is-open .platform-chevron { transform: rotate(180deg); color: var(--ink); }
+
+.work .platform-detail-head, .work .platform-sync-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 16px; }
+.work .platform-detail-head > div, .work .platform-sync-head > div { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.work .platform-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.work .platform-people li { display: grid; grid-template-columns: minmax(110px, 1.2fr) minmax(60px, 1fr) max-content; align-items: center; gap: 12px; font-size: 0.875rem; }
+.work .platform-person-name { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.work .platform-person-bar { display: block; height: 8px; border-radius: 999px; background: var(--card-2); overflow: hidden; }
+.work .platform-person-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--ink); }
+.work .platform-unmatched { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
+
+.work .sync-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.work .sync-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--card-2); }
+.work .sync-icon { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; flex: none; }
+.work .sync-icon svg { width: 18px; height: 18px; }
+.work .sync-icon.ok { background: #e3f0e7; color: #245136; }
+.work .sync-icon.warn { background: #f7e7d3; color: #6b4320; }
+.work .sync-icon.neg { background: #fbe9e5; color: #9c321d; }
+.work .sync-icon.idle { background: var(--card); color: var(--muted); }
+.work .sync-row .platform-badge.idle { background: var(--card); border: 1px solid var(--edge); }
+.work .sync-body { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+@media (max-width: 560px) {
+  .work .platform-card { border-radius: var(--r-lg); padding: 18px; }
+  .work .platform-money { grid-template-columns: 1fr; gap: 10px; }
+  .work .platform-people li { grid-template-columns: minmax(0, 1fr) max-content; }
+  .work .platform-person-bar { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .work .platform-card, .work .platform-chevron { transition: none; }
+}

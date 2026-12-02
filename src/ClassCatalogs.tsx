@@ -12,7 +12,7 @@ export function ClassCatalogSections({ query }: { query: string }) {
   return <>
     {(["groups", "types"] as const).map((kind) => <section className="panel" key={kind}>
       <div className="page-head"><h2>{kind === "groups" ? "Grupos y convenios" : "Tipos de clase"}</h2><button className="primary" disabled={!data.data} onClick={() => setEditing({ kind })}><Plus className="btn-icon" aria-hidden />Agregar {kind === "groups" ? "convenio" : "tipo de clase"}</button></div>
-      {data.error ? <p role="alert">{data.error} <button onClick={data.reload}>Reintentar</button></p> : !data.data ? <Loading /> : <ul className="list">{data.data[kind].filter((r) => r.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((row) => <li className="list-row" key={row.id}>
+      {data.error ? <p role="alert">{data.error} <button type="button" className="secondary small" onClick={data.reload}>Reintentar</button></p> : !data.data ? <Loading /> : <ul className="list">{data.data[kind].filter((r) => r.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map((row) => <li className="list-row" key={row.id}>
         <span><strong>{row.name}</strong><br /><span className="muted">{row.active ? "Activo" : "Inactivo"}{kind === "groups" && row.id !== "studio" ? ` · ${mxn(data.data!.rates.find((r) => r.sourceId === row.id && r.startsOn <= data.data!.today)?.rateCents ?? 0)} por clase` : ""}</span></span>
         <button className="icon-btn" title={`Editar ${row.name}`} aria-label={`Editar ${row.name}`} onClick={() => setEditing({ kind, row })}><Pencil aria-hidden /></button>
       </li>)}</ul>}

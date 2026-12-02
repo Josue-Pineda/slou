@@ -2,9 +2,9 @@ import type { Context, Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { now } from "./db";
-import { isMonth, shiftMonth } from "./finance";
+import { isMonth, platformIncome, shiftMonth } from "./finance";
 import { classGroupRateSQL } from "./class-catalogs";
-import { invoiceMath, monthTaxes, ratesFor, vatWithinRounding, type InvoiceKind } from "./tax";
+import { invoiceMath, monthTaxes, ratesFor, splitWithVat, vatWithinRounding, type InvoiceKind } from "./tax";
 import { isDate, localToday, tz } from "./util";
 import { syncStatus } from "./platform-checkins";
 
@@ -302,70 +302,99 @@ export function registerInvoiceRoutes(app: Hono<AppEnv>) {
   app.get("/admin/finance/platforms", admin, async (c) => {
     const month = monthOf(c);
     const db = c.env.DB;
-    const [visits, people, income, unknown, counted, checks] = await db.batch([
-      db.prepare(
-        `SELECT platform, SUM(status = 'attended') AS visits, SUM(status = 'no_show') AS noShows, COUNT(DISTINCT CASE WHEN status = 'attended' THEN user_id END) AS clients
-         FROM client_visits WHERE platform IS NOT NULL AND substr(class_date, 1, 7) = ? GROUP BY platform`,
-      ).bind(month),
-      db.prepare(
-        `SELECT v.platform, v.user_id AS id, TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name, COUNT(*) AS visits
-         FROM client_visits v JOIN users u ON u.id = v.user_id
-         WHERE v.platform IS NOT NULL AND v.status = 'attended' AND substr(v.class_date, 1, 7) = ?
-         GROUP BY v.platform, v.user_id ORDER BY visits DESC, name`,
-      ).bind(month),
-      db.prepare(
-        `SELECT s.id, s.name, s.visit_rate_cents AS visitRateCents, COALESCE(SUM(e.amount_cents), 0) AS incomeCents, SUM(e.visits) AS reportedVisits
-         FROM income_sources s LEFT JOIN income_entries e ON e.source_id = s.id AND e.period = ? AND e.voided_at IS NULL
-         WHERE s.kind = 'platform' GROUP BY s.id`,
-      ).bind(month),
-      // Fitune visits imported before the payment option was kept: re-import to fill them.
-      db.prepare(`SELECT COUNT(*) AS n FROM client_visits WHERE source = 'fitune' AND payment IS NULL AND status = 'attended' AND substr(class_date, 1, 7) = ?`).bind(month),
-      // Check-ins loaded from each platform's portal (0048); the ones nobody in SLOU
-      // matched are visits the platform still pays.
-      // Visits per platform: on a day with the platform's check-ins loaded, those are
-      // the count (SLOU attended visits it did not validate are flagged, not added);
-      // on any other day, SLOU's attended visits.
-      db.prepare(
-        `WITH k AS (SELECT platform, check_date AS d, COUNT(*) AS n FROM platform_checkins WHERE substr(check_date, 1, 7) = ?1 GROUP BY platform, check_date),
-              v AS (SELECT platform, class_date AS d, SUM(status = 'attended') AS att, SUM(status = 'attended' AND platform_checkin_at IS NULL) AS unconf
-                    FROM client_visits WHERE platform IS NOT NULL AND substr(class_date, 1, 7) = ?1 GROUP BY platform, class_date)
-         SELECT platform, SUM(visits) AS visits, SUM(unconf) AS unconfirmed FROM (
-           SELECT v.platform, COALESCE(k.n, v.att) AS visits, CASE WHEN k.n IS NULL THEN 0 ELSE v.unconf END AS unconf
-           FROM v LEFT JOIN k ON k.platform = v.platform AND k.d = v.d
-           UNION ALL
-           SELECT k.platform, k.n, 0 FROM k WHERE NOT EXISTS (SELECT 1 FROM v WHERE v.platform = k.platform AND v.d = k.d))
-         GROUP BY platform`,
-      ).bind(month),
-      db.prepare(
-        `SELECT k.platform, COUNT(*) AS checkins, SUM(k.visit_id IS NULL) AS unmatched,
-                json_group_array(CASE WHEN k.visit_id IS NULL THEN json_object('date', k.check_date, 'name', k.name) END) AS loose
-         FROM platform_checkins k WHERE substr(k.check_date, 1, 7) = ? GROUP BY k.platform`,
-      ).bind(month),
+    const today = localToday(c.env);
+    const [[visits, people, income, unknown, counted, checks], pi] = await Promise.all([
+      db.batch([
+        db.prepare(
+          `SELECT platform, SUM(status = 'attended') AS visits, SUM(status = 'no_show') AS noShows, COUNT(DISTINCT CASE WHEN status = 'attended' THEN user_id END) AS clients
+           FROM client_visits WHERE platform IS NOT NULL AND substr(class_date, 1, 7) = ? GROUP BY platform`,
+        ).bind(month),
+        db.prepare(
+          `SELECT v.platform, v.user_id AS id, TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name, COUNT(*) AS visits
+           FROM client_visits v JOIN users u ON u.id = v.user_id
+           WHERE v.platform IS NOT NULL AND v.status = 'attended' AND substr(v.class_date, 1, 7) = ?
+           GROUP BY v.platform, v.user_id ORDER BY visits DESC, name`,
+        ).bind(month),
+        db.prepare(
+          `SELECT s.id, s.name, s.visit_rate_cents AS visitRateCents, s.visit_net_cents AS visitNetCents,
+                  CASE WHEN s.class_rate_cents IS NOT NULL THEN COALESCE(${classGroupRateSQL("?2")}, s.class_rate_cents) END AS classRateCents,
+                  COALESCE(SUM(e.amount_cents), 0) AS incomeCents, SUM(e.visits) AS reportedVisits,
+                  tc.kind AS taxKind, tc.retains_vat AS retainsVat
+           FROM income_sources s
+           LEFT JOIN income_entries e ON e.source_id = s.id AND e.period = ?1 AND e.voided_at IS NULL
+           LEFT JOIN tax_customers tc ON tc.source_id = s.id AND tc.active = 1
+           WHERE s.kind = 'platform' GROUP BY s.id`,
+        ).bind(month, today),
+        // Fitune visits imported before the payment option was kept: re-import to fill them.
+        db.prepare(`SELECT COUNT(*) AS n FROM client_visits WHERE source = 'fitune' AND payment IS NULL AND status = 'attended' AND substr(class_date, 1, 7) = ?`).bind(month),
+        // Check-ins loaded from each platform's portal (0048); the ones nobody in SLOU
+        // matched are visits the platform still pays.
+        // Visits per platform: on a day with the platform's check-ins loaded, those are
+        // the count (SLOU attended visits it did not validate are flagged, not added);
+        // on any other day, SLOU's attended visits.
+        db.prepare(
+          `WITH k AS (SELECT platform, check_date AS d, COUNT(*) AS n FROM platform_checkins WHERE substr(check_date, 1, 7) = ?1 GROUP BY platform, check_date),
+                v AS (SELECT platform, class_date AS d, SUM(status = 'attended') AS att, SUM(status = 'attended' AND platform_checkin_at IS NULL) AS unconf
+                      FROM client_visits WHERE platform IS NOT NULL AND substr(class_date, 1, 7) = ?1 GROUP BY platform, class_date)
+           SELECT platform, SUM(visits) AS visits, SUM(unconf) AS unconfirmed FROM (
+             SELECT v.platform, COALESCE(k.n, v.att) AS visits, CASE WHEN k.n IS NULL THEN 0 ELSE v.unconf END AS unconf
+             FROM v LEFT JOIN k ON k.platform = v.platform AND k.d = v.d
+             UNION ALL
+             SELECT k.platform, k.n, 0 FROM k WHERE NOT EXISTS (SELECT 1 FROM v WHERE v.platform = k.platform AND v.d = k.d))
+           GROUP BY platform`,
+        ).bind(month),
+        db.prepare(
+          `SELECT k.platform, COUNT(*) AS checkins, SUM(k.visit_id IS NULL) AS unmatched,
+                  json_group_array(CASE WHEN k.visit_id IS NULL THEN json_object('date', k.check_date, 'name', k.name) END) AS loose
+           FROM platform_checkins k WHERE substr(k.check_date, 1, 7) = ? GROUP BY k.platform`,
+        ).bind(month),
+      ]),
+      platformIncome(db, month, month),
     ]);
     type V = { platform: string; visits: number; noShows: number; clients: number };
     type P = { platform: string; id: string; name: string; visits: number };
-    type I = { id: string; name: string; visitRateCents: number | null; incomeCents: number; reportedVisits: number | null };
+    type I = { id: string; name: string; visitRateCents: number | null; visitNetCents: number | null; classRateCents: number | null; incomeCents: number; reportedVisits: number | null; taxKind: InvoiceKind | null; retainsVat: number | null };
     type K = { platform: string; checkins: number; unmatched: number; loose: string };
     const byName = new Map((income.results as I[]).map((s) => [s.name.toLowerCase().replace(/\s+/g, ""), s]));
+    const piBySource = new Map(pi.rows.filter((r) => r.month === month).map((r) => [r.sourceId, r]));
     const keys = new Set([...Object.keys(PLATFORM_NAMES).filter((k) => byName.has(k)), ...(visits.results as V[]).map((v) => v.platform), ...(checks.results as K[]).map((k) => k.platform)]);
     const platforms = [...keys].filter((k) => k !== "courtesy").map((key) => {
       const v = (visits.results as V[]).find((x) => x.platform === key);
       const src = byName.get(key);
+      const piRow = src ? piBySource.get(src.id) : undefined;
       const k = (checks.results as K[]).find((x) => x.platform === key);
       const loose = k ? (JSON.parse(k.loose) as ({ date: string; name: string | null } | null)[]).filter((x) => x != null) : [];
       const n = (counted.results as { platform: string; visits: number; unconfirmed: number }[]).find((x) => x.platform === key);
       const count = n?.visits ?? 0;
+      const paidVisitsCount = piRow?.visits ?? count;
+      const classesCount = piRow?.classes ?? 0;
+      const perClass = src?.classRateCents != null;
+      const rates = ratesFor(src?.taxKind ?? "general", !!src?.retainsVat);
+      const collectedCents = piRow?.collectedCents ?? src?.incomeCents ?? 0;
+      const openInvoiceCents = piRow?.openInvoiceCents ?? 0;
+      let expectedCents: number | null = null;
+      if (perClass && src?.classRateCents) {
+        expectedCents = classesCount > 0 ? invoiceMath(classesCount * src.classRateCents, rates).total : 0;
+      } else if (src?.visitNetCents) {
+        expectedCents = src.visitNetCents * paidVisitsCount;
+      } else if (src?.visitRateCents) {
+        expectedCents = paidVisitsCount > 0 ? invoiceMath(splitWithVat(src.visitRateCents * paidVisitsCount, rates.vat).subtotal, rates).total : 0;
+      } else if (openInvoiceCents > 0) {
+        expectedCents = openInvoiceCents;
+      }
+      const unitCount = perClass ? classesCount : count;
       return {
         checkins: k?.checkins ?? null, unmatched: loose, unconfirmed: n?.unconfirmed ?? 0,
         key, name: PLATFORM_NAMES[key] ?? key, sourceId: src?.id ?? null,
-        visits: count, noShows: v?.noShows ?? 0, clients: v?.clients ?? 0,
-        incomeCents: src?.incomeCents ?? 0, reportedVisits: src?.reportedVisits ?? null,
-        visitRateCents: src?.visitRateCents ?? null,
-        expectedCents: src?.visitRateCents ? src.visitRateCents * count : null,
-        perVisitCents: count && src?.incomeCents ? Math.round(src.incomeCents / count) : null,
+        perClass, classes: classesCount, classRateCents: src?.classRateCents ?? null,
+        visits: count, paidVisits: paidVisitsCount, noShows: v?.noShows ?? 0, clients: v?.clients ?? 0,
+        incomeCents: src?.incomeCents ?? 0, collectedCents, openInvoiceCents, reportedVisits: src?.reportedVisits ?? null,
+        visitRateCents: src?.visitRateCents ?? null, visitNetCents: src?.visitNetCents ?? null,
+        expectedCents,
+        perVisitCents: unitCount && collectedCents ? Math.round(collectedCents / unitCount) : null,
         people: (people.results as P[]).filter((p) => p.platform === key).map(({ id, name, visits: n }) => ({ id, name: name || "Clienta", visits: n })),
       };
-    }).sort((a, b) => b.visits - a.visits);
+    }).sort((a, b) => (b.expectedCents ?? 0) - (a.expectedCents ?? 0) || (b.visits + b.classes) - (a.visits + a.classes));
     return c.json({ month, platforms, withoutPayment: (unknown.results[0] as { n: number }).n, sync: await syncStatus(db) });
   });
 }
