@@ -1,8 +1,8 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronRight } from "lucide-react";
 import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
-import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
+import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, VoidButton, WorkBar } from "./ui";
 import { Invoices, Platforms } from "./Invoices";
 import { FituneFees, type MonthFees } from "./CardFees";
 import { CashFlow } from "./CashFlow";
@@ -55,14 +55,21 @@ function useMonth(): [string, (m: string) => void] {
 export function useLoad<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const seq = useRef(0);
   const load = useCallback(() => {
     if (!path) return;
+    const id = ++seq.current;
     setError(null);
-    api<T>(path).then(setData).catch((e) => setError(errorText(e)));
+    setLoading(true);
+    api<T>(path)
+      .then((next) => { if (seq.current === id) setData(next); })
+      .catch((e) => { if (seq.current === id) setError(errorText(e)); })
+      .finally(() => { if (seq.current === id) setLoading(false); });
   }, [path]);
   useEffect(load, [load]);
   useRefreshOnReturn(load);
-  return { data, error, reload: load };
+  return { data, error, loading, reload: load };
 }
 
 // Voids a row right away and offers "Deshacer" instead of asking first:
@@ -625,7 +632,7 @@ function Teachers({ month, onMonthChange }: { month: string; onMonthChange: (mon
                   <tr key={r.id} className={r.voidedAt ? "voided" : ""}>
                     <td>{dayLabel(r.date)}</td><td>{r.time ?? "—"}</td><td>{r.teacher}</td>
                     <td className="num">{r.cancelled ? <span className="muted">Cancelada</span> : r.people ?? "—"}</td><td className="num">{money(r.payCents)}</td>
-                    <td>{r.voidedAt ? <span className="muted">Anulada</span> : <button className="link" onClick={() => voidRow(`/admin/finance/classes/${r.id}`, "Clase anulada", reload)}>Anular</button>}</td>
+                    <td>{r.voidedAt ? <span className="muted">Anulada</span> : <VoidButton onConfirm={() => voidRow(`/admin/finance/classes/${r.id}`, "Clase anulada", reload)} />}</td>
                   </tr>
                 ))}
               </tbody>
@@ -665,7 +672,7 @@ function TeacherPayments({ rows, onEdit, onVoid }: { rows: PaymentRow[]; onEdit:
           <strong className="num">{money(r.amountCents)}</strong>
           {r.voidedAt ? null : <div className="teacher-payment-actions">
             <button type="button" className="ghost small" aria-label={`Editar pago a ${r.teacher} del ${dayLabel(r.date)}`} onClick={() => onEdit(r)}>Editar pago</button>
-            <button type="button" className="link small" aria-label={`Anular pago a ${r.teacher} del ${dayLabel(r.date)}`} onClick={() => onVoid(r)}>Anular</button>
+            <VoidButton ariaLabel={`Anular pago a ${r.teacher} del ${dayLabel(r.date)}`} onConfirm={() => onVoid(r)} />
           </div>}
         </li>
       ))}
@@ -1131,7 +1138,7 @@ function Income({ month }: { month: string }) {
                   <tr key={r.id} className={r.voidedAt ? "voided" : ""}>
                     <td>{r.source}{r.note ? <span className="muted block">{r.note}</span> : null}</td>
                     <td>{dayLabel(r.receivedOn)}</td><td className="num">{r.visits ?? "—"}</td><td className="num">{money(r.amountCents)}</td>
-                    <td>{r.voidedAt ? <span className="muted">Anulado</span> : <button className="link" onClick={() => voidRow(`/admin/finance/income/${r.id}`, "Ingreso anulado", reload)}>Anular</button>}</td>
+                    <td>{r.voidedAt ? <span className="muted">Anulado</span> : <VoidButton onConfirm={() => voidRow(`/admin/finance/income/${r.id}`, "Ingreso anulado", reload)} />}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1380,7 +1387,7 @@ function Expenses({ month }: { month: string }) {
                     <td>
                       <div className="expense-actions">
                         <button type="button" className="ghost small expense-edit-btn" aria-label={`Editar gasto ${r.concept}`} onClick={() => setModal({ kind: "edit", row: r })}>Editar</button>
-                        <button type="button" className="link small" aria-label={`Anular gasto ${r.concept}`} onClick={() => voidRow(`/admin/finance/expenses/${r.id}`, "Gasto anulado", reload)}>Anular</button>
+                        <VoidButton ariaLabel={`Anular gasto ${r.concept}`} onConfirm={() => voidRow(`/admin/finance/expenses/${r.id}`, "Gasto anulado", reload)} />
                       </div>
                     </td>
                   </tr>

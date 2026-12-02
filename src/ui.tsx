@@ -410,7 +410,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
   useEffect(() => {
     const on = tabs.current?.querySelector<HTMLElement>("a.on");
     if (on && tabs.current) tabs.current.scrollLeft = on.offsetLeft - (tabs.current.clientWidth - on.offsetWidth) / 2;
-  }, []);
+  }, [current?.href]);
   const sectionLink = (s: (typeof sections)[number], cls: string, tip?: boolean) => (
     <a key={s.name} href={s.pages[0].href} className={`${cls}${here === s.name ? " on" : ""}`}
       aria-current={here === s.name ? "true" : undefined} onClick={() => go(s.pages[0].href)}
@@ -661,5 +661,30 @@ export function SearchField({ value, onChange, placeholder, label, className, au
       <Search aria-hidden />
       <input type="search" autoFocus={autoFocus} placeholder={placeholder} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
     </label>
+  );
+}
+
+// Two-step inline confirmation for destructive "Anular" actions: prevents
+// accidental thumb taps while scrolling on a phone without needing a modal,
+// and still preserves the undo toast after confirming.
+export function VoidButton({ onConfirm, label = "Anular", ariaLabel }: { onConfirm: () => unknown; label?: string; ariaLabel?: string }) {
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = window.setTimeout(() => setArmed(false), 5000);
+    return () => window.clearTimeout(t);
+  }, [armed]);
+  if (!armed) {
+    return <button type="button" className="link neg small" aria-label={ariaLabel} onClick={() => setArmed(true)}>{label}</button>;
+  }
+  return (
+    <span className="void-confirm" role="group" aria-label="Confirmar anulación">
+      <button type="button" className="secondary small danger-btn" disabled={busy} onClick={async () => {
+        setBusy(true);
+        try { await onConfirm(); } finally { setBusy(false); setArmed(false); }
+      }}>{busy ? "Anulando…" : "Sí, anular"}</button>
+      <button type="button" className="link small" disabled={busy} onClick={() => setArmed(false)}>Cancelar</button>
+    </span>
   );
 }

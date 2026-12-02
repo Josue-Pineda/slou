@@ -250,7 +250,7 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
             <Shortcuts />
 
             <h2 className="tag section-title">Hoy</h2>
-            <div className="kpis">
+            <div className="kpis home-kpis-today">
               <a className="kpi link-card" href="/staff/hoy"><span className="tag">Ventas de hoy</span><strong>{mxn(d.sales.cents)}</strong><span className="muted">{d.sales.sales} {d.sales.sales === 1 ? "ticket" : "tickets"}</span></a>
               <a className={d.classes.overdue ? "kpi link-card due" : "kpi link-card"} href="/staff/clases">
                 <span className="tag">Clases de hoy</span>
@@ -262,13 +262,13 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
             {d.finance ? (
               <>
                 <h2 className="tag section-title">Este mes · {monthLabel}</h2>
-                <div className="kpis">
+                <div className="kpis home-kpis-month">
                   <a className={d.finance.result >= 0 ? "kpi feature link-card" : "kpi feature negative link-card"} href="/admin/finanzas">
                     <span className="tag">Balance</span><strong>{mxn(d.finance.result)}</strong><span className="muted">Ingresos menos sueldos y gastos (neto)</span>
                   </a>
                   <a className="kpi link-card" href="/admin/finanzas/ingresos"><span className="tag">Ingresos</span><strong>{mxn(d.finance.income)}</strong><span className="muted">Plataformas, Front Desk y otros</span></a>
                   <a className="kpi link-card" href="/admin/finanzas/gastos"><span className="tag">Gastos</span><strong>{mxn(d.finance.expenses)}</strong><span className="muted">{d.finance.fixedPending.length ? `${d.finance.fixedPending.length} fijos por pagar` : "Fijos al día"}</span></a>
-                  <a className={d.finance.owed ? "kpi link-card due" : "kpi link-card"} href="/admin/pagos"><span className="tag">Por pagar a maestras</span><strong>{mxn(d.finance.owed)}</strong><span className="muted">{d.finance.owed ? "Pendiente" : "Al corriente"}</span></a>
+                  <a className={d.finance.owed ? "kpi link-card due kpi-wide-mobile" : "kpi link-card kpi-wide-mobile"} href="/admin/pagos"><span className="tag">Por pagar a maestras</span><strong>{mxn(d.finance.owed)}</strong><span className="muted">{d.finance.owed ? "Pendiente" : "Al corriente"}</span></a>
                 </div>
               </>
             ) : null}

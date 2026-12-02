@@ -177,11 +177,17 @@ function auditDocument(win, root = null) {
     found.push({ kind: "wide", element: "page", text: "", detail: `${doc.documentElement.scrollWidth}px en ${win.innerWidth}px` });
   }
 
-  // Phone tabs must all be visible without horizontal scrolling.
+  // Phone tabs stay on a single compact scrollable row with the active tab fully in view.
   if (!root && win.innerWidth <= 767) {
     const tabs = doc.querySelector(".page-tabs");
-    if (tabs && tabs.scrollWidth > tabs.clientWidth + 1) {
-      add("clipped", tabs, `${tabs.scrollWidth}px de pestañas en ${tabs.clientWidth}px`);
+    if (tabs) {
+      const box = tabs.getBoundingClientRect();
+      if (box.height > 60) add("clipped", tabs, `barra de pestañas demasiado alta (${Math.round(box.height)}px en móvil)`);
+      const active = tabs.querySelector("a.on");
+      if (active) {
+        const ar = active.getBoundingClientRect();
+        if (ar.left < box.left - 2 || ar.right > box.right + 2) add("clipped", active, `pestaña activa fuera de vista en móvil`);
+      }
     }
   }
 

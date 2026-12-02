@@ -85,9 +85,23 @@ export function CashFlow({ month }: { month: string }) {
         <section className="panel">
           <h2>Sin fecha</h2>
           <p className="muted">Estos registros no dicen qué día llegó o salió el dinero, así que no cuentan en el flujo. Agrégales la fecha desde «Corregir» en el Resumen.</p>
-          <ul className="steps">
-            {d.undated.income.map((r) => <li key={r.id}>{r.name} · paga {monthShort(r.period)} · {mxn(r.cents)}</li>)}
-            {d.undated.expenses.map((r) => <li key={r.id}>{r.concept} · {monthShort(r.period)} · {mxn(r.cents)}</li>)}
+          <ul className="recent-list">
+            {d.undated.income.map((r) => (
+              <li key={r.id} className="recent-row">
+                <div className="recent-row-top">
+                  <div className="recent-row-who"><strong>{r.name}</strong><span className="muted small-note">Ingreso · paga {monthShort(r.period)}</span></div>
+                  <strong className="num recent-amount">{mxn(r.cents)}</strong>
+                </div>
+              </li>
+            ))}
+            {d.undated.expenses.map((r) => (
+              <li key={r.id} className="recent-row">
+                <div className="recent-row-top">
+                  <div className="recent-row-who"><strong>{r.concept}</strong><span className="muted small-note">Gasto · {monthShort(r.period)}</span></div>
+                  <strong className="num recent-amount">{mxn(r.cents)}</strong>
+                </div>
+              </li>
+            ))}
           </ul>
         </section>
       ) : null}

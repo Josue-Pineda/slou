@@ -38,6 +38,8 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
   const [editing, setEditing] = useState<Slot | null>(null);
   const [editingHours, setEditingHours] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [mobileDay, setMobileDay] = useState(() => ((new Date(`${today()}T12:00:00`).getDay() + 6) % 7) + 1);
+  const [showFreeHours, setShowFreeHours] = useState(false);
 
   const load = () => api<Timetable>("/admin/finance/schedule").then(setData).catch((e) => toast(errorText(e), "error"));
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -132,37 +134,100 @@ export function ScheduleBoard({ teachers }: { teachers: TeacherLite[] }) {
       </div>
 
       {!data ? <Loading /> : (
-        <div className="board-wrap" tabIndex={0} role="region" aria-label="Cuadrícula del horario semanal">
-          <table className="board" aria-label="Clases por día y hora">
-            <thead><tr><th scope="col">Hora</th>{DAYS.map((d) => <th scope="col" key={d}>{d}</th>)}</tr></thead>
-            <tbody>
-              {hours.map((h) => (
-                <tr key={h}>
-                  <th scope="row">{ampm(h)}</th>
-                  {DAYS.map((_, i) => {
-                    const day = i + 1, key = `${day}|${h}`, s = at(day, h);
-                    const target = { day, time: h };
-                    return (
-                      <td key={key} className={`${over === key ? "over" : ""}${picked && !s ? " armed" : ""}`} onClick={() => (picked && !(s && picked.kind === "slot" && picked.id === s.id) ? drop(picked, target) : undefined)} {...dropProps(key, target)}>
-                        {s ? (
-                          <div className={`board-slot${picked?.kind === "slot" && picked.id === s.id ? " picked" : ""}`} style={{ background: color.get(s.teacherId) ?? "#eee" }}
-                            onClick={(e) => { if (picked?.kind === "teacher") return; e.stopPropagation(); tapPick({ kind: "slot", id: s.id }); }} {...dragProps({ kind: "slot", id: s.id })}>
-                            <span className="board-slot-top"><strong>{s.teacher}</strong>
-                              <button type="button" className="board-gear" aria-label={`Nombre y lugares de la clase de ${s.teacher}`} onClick={(e) => { e.stopPropagation(); setEditing(s); }}><Settings2 aria-hidden /></button></span>
-                            {s.className ? <span className="small">{s.className}</span> : null}
-                            <span className="client-tag">{s.client ?? data.catalogs.groups.find((g) => g.id === "studio")?.name}</span>
-                            {s.startsOn && s.startsOn > today() ? <span className="small">desde {short(s.startsOn)}</span> : null}
-                            {s.endsOn ? <span className="small">hasta {short(s.endsOn)}</span> : null}
-                          </div>
-                        ) : null}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {/* Mobile day-by-day view (< 768px): avoids two-axis scrolling on a phone while keeping full tap-to-assign/move. */}
+          <div className="board-mobile" aria-label="Horario por día">
+            <div className="board-day-pills" role="tablist" aria-label="Día de la semana">
+              {DAYS.map((label, i) => {
+                const dayNum = i + 1;
+                const count = shown.filter((s) => s.weekday === dayNum).length;
+                const on = mobileDay === dayNum;
+                return (
+                  <button key={label} type="button" role="tab" aria-selected={on} className={`board-day-pill${on ? " on" : ""}`} onClick={() => setMobileDay(dayNum)}>
+                    <span>{label}</span>
+                    <span className="board-day-count">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {(() => {
+              const showEmpty = showFreeHours || !!picked;
+              const visibleHours = showEmpty ? hours : hours.filter((h) => !!at(mobileDay, h));
+              return (
+                <>
+                  {!visibleHours.length ? <p className="muted small-note">Sin clases programadas el {DAYS[mobileDay - 1]}.</p> : (
+                    <ul className="board-mobile-list">
+                      {visibleHours.map((h) => {
+                        const s = at(mobileDay, h);
+                        const target = { day: mobileDay, time: h };
+                        const canDrop = !!picked && !(s && picked.kind === "slot" && picked.id === s.id);
+                        return (
+                          <li key={h} className={`board-mobile-row${canDrop && !s ? " armed" : ""}`}>
+                            <span className="board-mobile-hour">{ampm(h)}</span>
+                            {s ? (
+                              <div className={`board-slot${picked?.kind === "slot" && picked.id === s.id ? " picked" : ""}`} style={{ background: color.get(s.teacherId) ?? "#eee" }}
+                                onClick={() => (picked?.kind === "teacher" ? drop(picked, target) : tapPick({ kind: "slot", id: s.id }))}>
+                                <span className="board-slot-top">
+                                  <strong>{s.teacher}</strong>
+                                  <button type="button" className="board-gear" aria-label={`Nombre y lugares de la clase de ${s.teacher}`} onClick={(e) => { e.stopPropagation(); setEditing(s); }}><Settings2 aria-hidden /></button>
+                                </span>
+                                {s.className ? <span className="small">{s.className}</span> : null}
+                                <span className="client-tag">{s.client ?? data.catalogs.groups.find((g) => g.id === "studio")?.name}</span>
+                                {s.startsOn && s.startsOn > today() ? <span className="small">desde {short(s.startsOn)}</span> : null}
+                                {s.endsOn ? <span className="small">hasta {short(s.endsOn)}</span> : null}
+                              </div>
+                            ) : (
+                              <button type="button" className="secondary small board-mobile-empty" disabled={!canDrop} onClick={() => canDrop && drop(picked, target)}>
+                                {picked?.kind === "slot" ? "Mover clase aquí" : picked?.kind === "teacher" ? `Agregar clase de ${nameOf(picked.id)}` : "Hora libre"}
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {!picked ? (
+                    <button type="button" className="secondary small board-mobile-toggle" onClick={() => setShowFreeHours((v) => !v)}>
+                      {showFreeHours ? "Ocultar horas libres" : "Mostrar horas libres"}
+                    </button>
+                  ) : null}
+                </>
+              );
+            })()}
+          </div>
+
+          <div className="board-wrap" tabIndex={0} role="region" aria-label="Cuadrícula del horario semanal">
+            <table className="board" aria-label="Clases por día y hora">
+              <thead><tr><th scope="col">Hora</th>{DAYS.map((d) => <th scope="col" key={d}>{d}</th>)}</tr></thead>
+              <tbody>
+                {hours.map((h) => (
+                  <tr key={h}>
+                    <th scope="row">{ampm(h)}</th>
+                    {DAYS.map((_, i) => {
+                      const day = i + 1, key = `${day}|${h}`, s = at(day, h);
+                      const target = { day, time: h };
+                      return (
+                        <td key={key} className={`${over === key ? "over" : ""}${picked && !s ? " armed" : ""}`} onClick={() => (picked && !(s && picked.kind === "slot" && picked.id === s.id) ? drop(picked, target) : undefined)} {...dropProps(key, target)}>
+                          {s ? (
+                            <div className={`board-slot${picked?.kind === "slot" && picked.id === s.id ? " picked" : ""}`} style={{ background: color.get(s.teacherId) ?? "#eee" }}
+                              onClick={(e) => { if (picked?.kind === "teacher") return; e.stopPropagation(); tapPick({ kind: "slot", id: s.id }); }} {...dragProps({ kind: "slot", id: s.id })}>
+                              <span className="board-slot-top"><strong>{s.teacher}</strong>
+                                <button type="button" className="board-gear" aria-label={`Nombre y lugares de la clase de ${s.teacher}`} onClick={(e) => { e.stopPropagation(); setEditing(s); }}><Settings2 aria-hidden /></button></span>
+                              {s.className ? <span className="small">{s.className}</span> : null}
+                              <span className="client-tag">{s.client ?? data.catalogs.groups.find((g) => g.id === "studio")?.name}</span>
+                              {s.startsOn && s.startsOn > today() ? <span className="small">desde {short(s.startsOn)}</span> : null}
+                              {s.endsOn ? <span className="small">hasta {short(s.endsOn)}</span> : null}
+                            </div>
+                          ) : null}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
       {data && editingHours ? <DisplayHours hours={data.displayHours} onClose={() => setEditingHours(false)} onSave={(displayHours) => {
         setData((current) => current && { ...current, displayHours });

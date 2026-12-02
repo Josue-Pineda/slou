@@ -323,16 +323,28 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
 /* ---------- phones: bottom bar, tabs on their own row ---------- */
 @media (max-width: 767px) {
   .sidebar, .side-backdrop { display: none; }
-  .work { padding: 0 16px calc(104px + env(safe-area-inset-bottom, 0px)); gap: 16px; }
-  .topbar { flex-wrap: wrap; gap: 12px; padding-top: calc(12px + env(safe-area-inset-top, 0px)); padding-bottom: 12px; }
+  .work { padding: 0 16px calc(112px + env(safe-area-inset-bottom, 0px)); gap: 16px; }
+  /* Soft bottom veil so scrolled content fades cleanly behind the floating dock & Safari bar. */
+  .work::after {
+    content: "";
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    height: calc(96px + env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(to top, var(--canvas) 32%, color-mix(in srgb, var(--canvas) 88%, transparent) 66%, transparent 100%);
+    pointer-events: none;
+    z-index: 25;
+  }
+  .topbar { flex-wrap: wrap; gap: 10px; margin-inline: -16px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
+    border-bottom: 1px solid rgb(40 35 19 / 6%); }
   .topbar-logo { display: block; }
   .topbar-logo .logo.small { height: 20px; }
-  .page-tabs { order: 3; flex: 1 0 100%; flex-wrap: wrap; overflow: visible; border-radius: var(--r-xl); }
-  /* Keep up to three tabs per row, with fewer columns when text is enlarged. */
-  .page-tabs a { flex: 1 0 30%; min-width: min(100%, 5.5rem); min-height: 44px; justify-content: center; padding: 4px 6px;
-    white-space: normal; text-align: center; text-wrap: balance; font-size: 0.8125rem; line-height: 1.2; }
+  /* Single-row scrollable pill strip on phones: saves vertical space on 5-tab sections like Finanzas. */
+  .page-tabs { order: 3; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity; scroll-padding-inline: 12px; border-radius: 999px; padding: 4px; gap: 2px; }
+  .page-tabs a { flex: 1 0 auto; min-height: 40px; justify-content: center; padding: 0 14px;
+    white-space: nowrap; text-align: center; font-size: 0.8125rem; line-height: 1.2; scroll-snap-align: center; }
   .page-tabs-spacer { display: none; }
-  .bottom-nav { display: flex; position: fixed; z-index: 30; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  .bottom-nav { display: flex; position: fixed; z-index: 30; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     padding: 6px; gap: 2px; border-radius: 999px; background: var(--ink); box-shadow: 0 12px 32px rgb(40 35 19 / 28%); }
   .bottom-link { flex: 1 0 auto; min-width: 0; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     padding: 4px 0; border: 0; border-radius: 999px; background: transparent; color: rgb(255 253 249 / 72%); font: inherit; font-size: 0.6875rem; font-weight: 600; text-decoration: none; }
@@ -836,7 +848,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
   .work:has(> .topbar.no-pages) > .page-head { grid-column: 1; grid-row: 1; padding-top: 10px; align-self: center; }
 }
 @media (max-width: 767px) {
-  .topbar { gap: 8px; padding-top: calc(8px + env(safe-area-inset-top, 0px)); padding-bottom: 4px; }
+  .topbar { gap: 8px; padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px; }
 }
 
 .work .product-form > fieldset { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -949,10 +961,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 .masonry { grid-auto-rows: 4px; align-items: start; }
 .masonry > * { align-self: start; min-width: 0; }
 
-/* Home keeps the header transparent so its controls float over the page. */
-.topbar.floating { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; pointer-events: none; }
-.topbar.floating > * { pointer-events: auto; }
-.topbar.floating .topbar-logo { padding-block: 12px; }
+/* Home keeps the header transparent on desktop where controls sit beside the title;
+   on phones the frosted cream topbar stays active so scrolled numbers never collide with SLOU. */
+@media (min-width: 768px) {
+  .topbar.floating { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; pointer-events: none; }
+  .topbar.floating > * { pointer-events: auto; }
+  .topbar.floating .topbar-logo { padding-block: 12px; }
+}
 
 /* One rhythm for every page: blocks of the work area sit exactly one gap apart.
    A margin added on top of the gap (filters, grids, section actions) left holes
@@ -1141,4 +1156,74 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
       grid-template-columns: minmax(0, 1fr);
     }
   }
+}
+
+/* ---------- Block 2: Compact Home KPIs on phones, structured lists, mobile ScheduleBoard ---------- */
+.work .recent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.work .recent-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--hair); }
+.work .recent-row:first-child { padding-top: 2px; }
+.work .recent-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+.work .recent-row-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.work .recent-row-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.work .recent-row-who strong { color: var(--ink); font-size: 0.9375rem; overflow-wrap: break-word; }
+.work .recent-row-who .small-note { text-align: left; margin: 0; }
+.work .recent-amount { font-size: 1rem; font-weight: 700; color: var(--ink); white-space: nowrap; flex: none; }
+.work .recent-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+.work .board-mobile { display: none; }
+@media (max-width: 767px) {
+  .work .home-kpis-today, .work .home-kpis-month {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .work .home-kpis-month .kpi.feature,
+  .work .home-kpis-month .kpi-wide-mobile { grid-column: 1 / -1; }
+  .work :is(.home-kpis-today, .home-kpis-month) .kpi {
+    min-width: 0;
+    flex-basis: auto;
+    padding: 14px 16px;
+    border-radius: var(--r-lg);
+  }
+  .work :is(.home-kpis-today, .home-kpis-month) .kpi strong { font-size: min(1.5rem, 11.5cqi); }
+  .work .home-kpis-month .kpi.feature strong { font-size: min(1.75rem, 12cqi); }
+
+  .work .board-wrap { display: none; }
+  .work .board-mobile { display: flex; flex-direction: column; gap: 12px; }
+  .work .board-day-pills { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .work .board-day-pill {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    min-height: 48px; padding: 6px 2px; border-radius: var(--r-md);
+    background: var(--card-2); border: 1px solid var(--edge); color: var(--ink); font-size: 0.75rem; font-weight: 600;
+  }
+  .work .board-day-pill.on { background: var(--ink); border-color: var(--ink); color: var(--card); }
+  .work .board-day-count { font-size: 0.6875rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .work .board-day-pill.on .board-day-count { color: var(--brand-primary); }
+  .work .board-mobile-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .work .board-mobile-row { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; gap: 10px; }
+  .work .board-mobile-hour { font-size: 0.8125rem; font-weight: 700; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .work .board-mobile-empty { justify-content: flex-start; min-height: 44px; width: 100%; }
+  .work .board-mobile-toggle { align-self: flex-start; }
+}
+
+/* ---------- Block 3: Global visual audit fixes ---------- */
+/* Inactive teachers: distinguish with warm surface rather than whole-card opacity (preserves AA contrast). */
+.work .teacher.off { opacity: 1; background: var(--card-2); border-color: var(--edge); }
+/* Messages segmented tabs: switch to wrapping flex with proper padding so active borders never clip. */
+.work .seg.tabs { display: flex; flex-wrap: wrap; padding: 4px; overflow: visible; }
+/* Invoice detail copy lines on narrow screens: let label keep whole words and wrap value cleanly underneath if long. */
+@media (max-width: 560px) {
+  .modal .tax-lines .line { flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
+  .modal .tax-lines .line > span.muted { flex: 0 0 auto; white-space: nowrap; }
+  .modal .tax-lines .line > button.link.num { text-align: left; }
+}
+
+/* ---------- Block 4: Safe inline void confirmation & non-jarring period reload indicator ---------- */
+.work .void-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.work .expense-actions { gap: 6px; }
+.work button.danger-btn { color: var(--danger); border-color: #d9a499; background: #fdf5f3; }
+.work button.danger-btn:hover:not(:disabled) { background: #fbe9e5; border-color: var(--danger); }
+.work .day-pick[aria-busy="true"] strong { opacity: 0.55; transition: opacity 0.15s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .work .day-pick[aria-busy="true"] strong { transition: none; }
 }

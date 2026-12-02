@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { TeacherTools } from "./Finance";
 import { X, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
-import { Loading, Modal, SearchField, staffNav, useRefreshOnReturn, useToast, WorkBar } from "./ui";
+import { Loading, Modal, SearchField, staffNav, useRefreshOnReturn, useToast, VoidButton, WorkBar } from "./ui";
 import { clock } from "./time";
 
 // "Pagar maestras": the weekly board. Each teacher is paid on her own last class
@@ -152,8 +152,15 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
   useEffect(() => { setPayDate(null); setShow("auto"); }, [week]);
   const pickSort = (k: string) => { setSort(k); try { localStorage.setItem("payroll-sort-v2", k); } catch { /* optional */ } };
 
+  const [reloading, setReloading] = useState(false);
+  const seq = useRef(0);
   const load = useCallback(() => {
-    api<Board>(`/admin/finance/payroll${week ? `?week=${week}` : ""}`).then((b) => { setD(b); setWeek(b.week.start); }).catch((e) => setError(errorText(e)));
+    const id = ++seq.current;
+    setReloading(true);
+    api<Board>(`/admin/finance/payroll${week ? `?week=${week}` : ""}`)
+      .then((b) => { if (seq.current === id) { setD(b); setWeek(b.week.start); } })
+      .catch((e) => { if (seq.current === id) setError(errorText(e)); })
+      .finally(() => { if (seq.current === id) setReloading(false); });
   }, [week]);
   useEffect(load, [load]);
   useRefreshOnReturn(load);
@@ -229,7 +236,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
           {d ? <p className="muted">Cada maestra se paga en su último día con clases de la semana (lunes a domingo).</p> : null}
         </div>
         {d ? (
-          <div className="day-pick">
+          <div className="day-pick" aria-busy={reloading || undefined}>
             <button type="button" className="icon-btn" aria-label="Semana anterior" title="Semana anterior" onClick={() => setWeek(shift(d.week.start, -7))}><ChevronLeft aria-hidden /></button>
             <strong>{isCurrent ? "Esta semana · " : ""}{short(d.week.start)} – {short(d.week.end)}</strong>
             <button type="button" className="icon-btn" aria-label="Semana siguiente" title="Semana siguiente" disabled={isCurrent} onClick={() => setWeek(shift(d.week.start, 7))}><ChevronRight aria-hidden /></button>
@@ -442,12 +449,22 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
           {d.recent.length ? (
             <section className="panel">
               <h2>Últimos pagos</h2>
-              <ul className="changes">
+              <ul className="recent-list">
                 {d.recent.map((p) => (
-                  <li key={p.id}>
-                    <strong>{p.teacher}</strong> · {mxn(p.amountCents)} · {METHOD[p.method]} · {day(p.date)}{p.weekStart ? ` · semana del ${short(p.weekStart)}` : ""}{` · de ${p.paidFrom}`}{" "}
-                    <button type="button" className="link" onClick={() => setRedate(p)}>Cambiar fecha</button>{" "}
-                    <button type="button" className="link" onClick={() => api(`/admin/finance/payments/${p.id}/void`, { method: "POST" }).then(() => { toast(`Pago a ${p.teacher} anulado`, "ok", { label: "Deshacer", run: () => api(`/admin/finance/payments/${p.id}/restore`, { method: "POST" }).then(load) }); load(); }).catch((e) => toast(errorText(e), "error"))}>Anular</button>
+                  <li key={p.id} className="recent-row">
+                    <div className="recent-row-top">
+                      <div className="recent-row-who">
+                        <strong>{p.teacher}</strong>
+                        <span className="muted small-note">
+                          {METHOD[p.method]} · {day(p.date)}{p.weekStart ? ` · sem. ${short(p.weekStart)}` : ""} · de {p.paidFrom}
+                        </span>
+                      </div>
+                      <strong className="num recent-amount">{mxn(p.amountCents)}</strong>
+                    </div>
+                    <div className="recent-row-actions">
+                      <button type="button" className="secondary small" onClick={() => setRedate(p)}>Cambiar fecha</button>
+                      <VoidButton ariaLabel={`Anular pago a ${p.teacher}`} onConfirm={() => api(`/admin/finance/payments/${p.id}/void`, { method: "POST" }).then(() => { toast(`Pago a ${p.teacher} anulado`, "ok", { label: "Deshacer", run: () => api(`/admin/finance/payments/${p.id}/restore`, { method: "POST" }).then(load) }); load(); }).catch((e) => toast(errorText(e), "error"))} />
+                    </div>
                   </li>
                 ))}
               </ul>

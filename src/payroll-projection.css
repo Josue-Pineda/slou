@@ -8,7 +8,8 @@
 .projection .projection-toolbar .seg > button[aria-pressed="true"] { background-color: var(--ink); color: var(--card); }
 .projection-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .projection-summary .kpi { min-width: 0; }
-.projection-summary .kpi strong, .projection-delta { overflow-wrap: anywhere; }
+.work .projection-summary .kpi strong { white-space: nowrap; font-size: min(1.5rem, 10cqi); overflow-wrap: normal; }
+.projection-delta { overflow-wrap: anywhere; }
 .projection-delta { font-size: .8125rem; font-weight: 700; color: var(--ink); }
 .projection-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
 .projection-layout > .panel { min-width: 0; }
