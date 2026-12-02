@@ -409,6 +409,7 @@ tr.voided td:last-child { text-decoration: none; }
 .teacher-payment-info { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .teacher-payment-list .num { white-space: nowrap; }
 .teacher-payment-actions { display: flex; gap: 10px; }
+.expense-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; white-space: nowrap; }
 @media (max-width: 600px) {
   .teacher-payment-list > li { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
   .teacher-payment-actions { grid-column: 1 / -1; }

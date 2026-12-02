@@ -1235,12 +1235,17 @@ interface ExpensesData { totals: MonthTotals; fixed: { expectedCents: number; bo
 
 function Expenses({ month }: { month: string }) {
   const voidRow = useVoid();
-  const act = useAction();
-  // Movements can be narrowed by category and account; the server filters by catalog id.
   const [filter, setFilter] = useState({ categoryId: "", accountId: "" });
+  // Movements can be narrowed by category and account; the server filters by catalog id.
   const query = new URLSearchParams({ month, ...(filter.categoryId ? { categoryId: filter.categoryId } : {}), ...(filter.accountId ? { accountId: filter.accountId } : {}) });
   const { data, error, reload } = useLoad<ExpensesData>(`/admin/finance/expenses?${query}`);
-  const [modal, setModal] = useState<null | { kind: "expense"; item?: Recurring } | { kind: "adjust"; item: Recurring }>(null);
+  const [modal, setModal] = useState<
+    | null
+    | { kind: "expense"; item?: Recurring }
+    | { kind: "adjust"; item: Recurring }
+    | { kind: "confirm"; item: Recurring; row: ExpenseRow | null }
+    | { kind: "edit"; row: ExpenseRow }
+  >(null);
   const [vatFor, setVatFor] = useState<ExpenseRow | null>(null);
   if (error) return <p className="error">{error}</p>;
   if (!data) return <Loading />;
@@ -1248,18 +1253,20 @@ function Expenses({ month }: { month: string }) {
   const filtered = !!(filter.categoryId || filter.accountId);
   const recurring = data.recurring.filter((r) => r.active);
   const live = data.entries.filter((e) => !e.voidedAt);
+  const voided = data.entries.filter((e) => !!e.voidedAt);
   const variable = live.filter((e) => e.kind === "variable");
   // Totals come from the server (never filtered); the movements below may be.
   const { totals: tt, fixed } = data;
   // Automatic only from its start month; before that it behaves like a manual one.
   const isAuto = (r: Recurring) => !!r.autoFrom && r.autoFrom <= month;
   const pending = recurring.filter((r) => r.due && r.settledCents === 0);
-  const markPaid = (id: string) => act(() => api(`/admin/finance/expenses/${id}/paid`, { method: "POST", body: {} }), "Marcado como pagado", reload);
   const byCategory = [...variable.reduce((m, e) => m.set(e.category, (m.get(e.category) ?? 0) + e.amountCents), new Map<string, number>())]
     .map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
   const shownTotal = live.reduce((n, e) => n + e.amountCents, 0);
   const short = { month: "long" } as const;
   const paidShare = fixed.expectedCents ? Math.min(100, Math.round((fixed.settledCents / fixed.expectedCents) * 100)) : 0;
+  const categories = data.catalog.categories.map((x) => x.name);
+  const accounts = data.catalog.accounts.map((x) => x.name);
 
   return (
     <>
@@ -1329,7 +1336,7 @@ function Expenses({ month }: { month: string }) {
                     </span>
                   </span>
                   <button className="link small" onClick={() => setModal({ kind: "adjust", item: r })}>Ajustar</button>
-                  {r.unconfirmedId ? <button className="small primary" onClick={() => markPaid(r.unconfirmedId!)}>Ya se pagó</button> : null}
+                  {r.unconfirmedId ? <button type="button" className="small primary expense-confirm-btn" onClick={() => setModal({ kind: "confirm", item: r, row: data.entries.find((e) => e.id === r.unconfirmedId) ?? null })}>Ya se pagó</button> : null}
                   {!isAuto(r) ? <button className={r.paidCents || !r.due ? "small ghost" : "small primary"} onClick={() => setModal({ kind: "expense", item: r })}>{r.paidCents ? "Agregar otro" : "Registrar pago"}</button> : null}
                 </li>
               );
@@ -1358,29 +1365,57 @@ function Expenses({ month }: { month: string }) {
           </select>
           {filtered ? <span className="muted">{live.length} {live.length === 1 ? "gasto" : "gastos"} · {money(shownTotal)} <button className="link" onClick={() => setFilter({ categoryId: "", accountId: "" })}>Quitar filtros</button></span> : null}
         </div>
-        {data.entries.length === 0 ? <p className="muted">{filtered ? "Ningún gasto con estos filtros este mes." : "Sin gastos registrados."}</p> : (
+        {live.length === 0 ? <p className="muted">{filtered ? "Ningún gasto con estos filtros este mes." : "Sin gastos registrados."}</p> : (
           <div className="table-wrap">
             <table className="data compact">
               <thead><tr><th>Día</th><th>Concepto</th><th>Tipo</th><th className="num">Monto</th><th className="num" title="IVA de la factura del gasto, se acredita en Facturas">IVA factura</th><th>Salió de</th><th /></tr></thead>
               <tbody>
-                {data.entries.map((r) => (
-                  <tr key={r.id} className={r.voidedAt ? "voided" : ""}>
+                {live.map((r) => (
+                  <tr key={r.id}>
                     <td>{r.spentOn ? dayLabel(r.spentOn) : r.kind === "fixed" ? "Sin confirmar" : "—"}</td><td>{r.concept}{r.note ? <span className="muted block">{r.note}</span> : null}</td>
                     <td>{r.kind === "fixed" ? "Fijo" : "Variable"}<span className="muted block">{r.category}</span></td><td className="num">{money(r.amountCents)}</td>
-                    <td className="num">{r.voidedAt ? (r.vatCents != null ? money(r.vatCents) : "—") : <button className="link" onClick={() => setVatFor(r)}>{r.vatCents != null ? money(r.vatCents) : "+ factura"}</button>}</td>
+                    <td className="num"><button type="button" className="link" onClick={() => setVatFor(r)}>{r.vatCents != null ? money(r.vatCents) : "+ factura"}</button></td>
                     <td>{r.paidFrom}</td>
-                    <td>{r.voidedAt ? <span className="muted">Anulado</span> : <button className="link" onClick={() => voidRow(`/admin/finance/expenses/${r.id}`, "Gasto anulado", reload)}>Anular</button>}</td>
+                    <td>
+                      <div className="expense-actions">
+                        <button type="button" className="ghost small expense-edit-btn" aria-label={`Editar gasto ${r.concept}`} onClick={() => setModal({ kind: "edit", row: r })}>Editar</button>
+                        <button type="button" className="link small" aria-label={`Anular gasto ${r.concept}`} onClick={() => voidRow(`/admin/finance/expenses/${r.id}`, "Gasto anulado", reload)}>Anular</button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
+        {voided.length ? (
+          <details className="more">
+            <summary>Gastos anulados ({voided.length})</summary>
+            <div className="table-wrap">
+              <table className="data compact">
+                <thead><tr><th>Día</th><th>Concepto</th><th>Tipo</th><th className="num">Monto</th><th>Salió de</th></tr></thead>
+                <tbody>
+                  {voided.map((r) => (
+                    <tr key={r.id} className="voided">
+                      <td>{r.spentOn ? dayLabel(r.spentOn) : r.kind === "fixed" ? "Sin confirmar" : "—"}</td>
+                      <td>{r.concept}{r.note ? <span className="muted block">{r.note}</span> : null}</td>
+                      <td>{r.kind === "fixed" ? "Fijo" : "Variable"}<span className="muted block">{r.category}</span></td>
+                      <td className="num">{money(r.amountCents)}</td>
+                      <td>{r.paidFrom}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        ) : null}
       </section>
 
       {modal?.kind === "expense" ? <ExpenseForm month={month} item={modal.item} data={data} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
+      {modal?.kind === "confirm" ? <ConfirmExpensePaid month={month} item={modal.item} row={modal.row} accounts={accounts} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
+      {modal?.kind === "edit" ? <EditExpense row={modal.row} categories={categories} accounts={accounts} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
       {vatFor ? <ExpenseVat row={vatFor} onClose={() => setVatFor(null)} onSaved={() => { setVatFor(null); reload(); }} /> : null}
-      {modal?.kind === "adjust" ? <RecurringAdjust item={modal.item} categories={data.catalog.categories.map((x) => x.name)} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
+      {modal?.kind === "adjust" ? <RecurringAdjust item={modal.item} categories={categories} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
     </>
   );
 }
@@ -1396,10 +1431,11 @@ function ExpenseForm({ month, item, data, onClose, onSaved }: { month: string; i
   const accounts = data.catalog.accounts.map((x) => x.name);
   const fixedList = data.recurring.filter((r) => r.active);
   const hintOf = (r?: Recurring) => (r && !r.paidCents ? r.expectedCents ?? r.lastCents : null);
+  const lastAccountOf = (r?: Recurring) => (r ? data.entries.find((e) => !e.voidedAt && e.recurringId === r.id)?.paidFrom : undefined) ?? accounts[0] ?? "";
   const [f, setF] = useState({
     fixed: !!item, recurringId: item?.id ?? (fixedList.length ? fixedList[0].id : NEW_FIXED), name: "", auto: false,
     category: item ? item.category : "", concept: "", amount: hintOf(item) ? String(hintOf(item)! / 100) : "",
-    spentOn: defaultDay(month), paidFrom: accounts[0] ?? "", note: "", invoiced: false, vat: "",
+    spentOn: defaultDay(month), paidFrom: lastAccountOf(item), note: "", invoiced: false, vat: "",
   });
   const isNew = f.fixed && f.recurringId === NEW_FIXED;
   const chosen = f.fixed && !isNew ? fixedList.find((r) => r.id === f.recurringId) : undefined;
@@ -1446,6 +1482,122 @@ function ExpenseForm({ month, item, data, onClose, onSaved }: { month: string; i
         {f.invoiced ? <label><span className="tag">IVA de la factura</span><input inputMode="decimal" placeholder={vatInside(pesos(f.amount)) ? `${money(vatInside(pesos(f.amount)))} si el monto trae 16\u00a0%` : "$"} value={f.vat} onChange={(e) => setF({ ...f, vat: e.target.value })} /></label> : null}
         <label><span className="tag">Nota <span className="muted">(opcional)</span></span><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
         <button type="submit" className="primary">Guardar gasto</button>
+      </form>
+    </Modal>
+  );
+}
+
+// Confirm payment of an automatically booked fixed cost, choosing which account
+// the money came from, the payment date, and adjusting the real amount if needed.
+function ConfirmExpensePaid({ month, item, row, accounts, onClose, onSaved }: {
+  month: string; item: Recurring; row: ExpenseRow | null; accounts: string[]; onClose: () => void; onSaved: () => void;
+}) {
+  const act = useAction();
+  const initialCents = row?.amountCents ?? item.paidCents ?? item.expectedCents ?? 0;
+  const initialNote = row?.note && row.note !== "Automático" ? row.note : "";
+  const [f, setF] = useState({
+    amount: initialCents ? (initialCents / 100).toFixed(2) : "",
+    date: defaultDay(month),
+    paidFrom: row?.paidFrom || accounts[0] || "",
+    note: initialNote,
+  });
+  const [saving, setSaving] = useState(false);
+  const amountCents = pesos(f.amount);
+  const canSave = !saving && !!item.unconfirmedId && !!f.date && !!f.paidFrom.trim() && Number.isFinite(amountCents) && amountCents > 0;
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canSave || !item.unconfirmedId) return;
+    setSaving(true);
+    const body = {
+      date: f.date,
+      paidFrom: f.paidFrom.trim(),
+      amountCents,
+      ...(f.note.trim() !== initialNote ? { note: f.note.trim() } : {}),
+    };
+    const ok = await act(() => api(`/admin/finance/expenses/${item.unconfirmedId}/paid`, { method: "POST", body }), "Pago confirmado");
+    if (ok) onSaved();
+    else setSaving(false);
+  };
+  return (
+    <Modal title={`Confirmar pago de ${item.name}`} onClose={onClose}>
+      <form className="product-form" onSubmit={submit}>
+        <div className="form-row">
+          <label><span className="tag">Monto pagado</span><input required autoFocus inputMode="decimal" placeholder="$" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+          <label><span className="tag">Día del pago</span><input required type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
+        </div>
+        <CatalogSelect label="Salió de la cuenta de" noun="cuenta" options={accounts} value={f.paidFrom} onChange={(v) => setF({ ...f, paidFrom: v })} hint="SLOU, o el nombre de quien lo pagó de su bolsa." />
+        <label><span className="tag">Nota <span className="muted">(opcional)</span></span><input maxLength={200} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+        <button type="submit" className="primary" disabled={!canSave}>{saving ? "Guardando…" : "Confirmar pago"}</button>
+      </form>
+    </Modal>
+  );
+}
+
+// Edit any recorded expense (fixed or variable): voids the original and inserts
+// a corrected row atomically so history stays intact while updating every view.
+function EditExpense({ row, categories, accounts, onClose, onSaved }: {
+  row: ExpenseRow; categories: string[]; accounts: string[]; onClose: () => void; onSaved: () => void;
+}) {
+  const act = useAction();
+  const cleanNote = (row.note ?? "").replace(/(?:(?:^| · )Corrige [\w-]{8})+$/, "").replace(/^Automático$/, "");
+  const [f, setF] = useState({
+    concept: row.concept,
+    category: row.category,
+    amount: (row.amountCents / 100).toFixed(2),
+    spentOn: row.spentOn ?? "",
+    paidFrom: row.paidFrom,
+    invoiced: row.vatCents != null,
+    vat: row.vatCents != null ? (row.vatCents / 100).toFixed(2) : "",
+    note: cleanNote,
+  });
+  const [saving, setSaving] = useState(false);
+  const amountCents = pesos(f.amount);
+  const vatCents = f.invoiced ? (f.vat.trim() ? pesos(f.vat) : vatInside(amountCents)) : null;
+  const changed = f.concept.trim() !== row.concept
+    || f.category.trim() !== row.category
+    || amountCents !== row.amountCents
+    || (f.spentOn || null) !== (row.spentOn || null)
+    || f.paidFrom.trim() !== row.paidFrom
+    || vatCents !== row.vatCents
+    || f.note.trim() !== cleanNote;
+  const validVat = vatCents === null || (Number.isFinite(vatCents) && vatCents >= 0);
+  const canSave = !saving && changed && !!f.concept.trim() && !!f.category.trim() && !!f.paidFrom.trim() && Number.isFinite(amountCents) && amountCents > 0 && validVat;
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canSave) return;
+    setSaving(true);
+    const ok = await act(() => api("/admin/finance/correct", {
+      method: "POST",
+      body: {
+        table: "expenses",
+        id: row.id,
+        concept: f.concept.trim(),
+        category: f.category.trim(),
+        amountCents,
+        date: f.spentOn || null,
+        paidFrom: f.paidFrom.trim(),
+        vatCents,
+        note: f.note.trim(),
+      },
+    }), "Gasto actualizado");
+    if (ok) onSaved();
+    else setSaving(false);
+  };
+  return (
+    <Modal title={`Editar ${row.concept}`} onClose={onClose}>
+      <form className="product-form" onSubmit={submit}>
+        <label><span className="tag">Concepto</span><input required autoFocus maxLength={80} value={f.concept} onChange={(e) => setF({ ...f, concept: e.target.value })} /></label>
+        <CatalogSelect label="Categoría" noun="categoría" options={categories} value={f.category} onChange={(v) => setF({ ...f, category: v })} />
+        <div className="form-row">
+          <label><span className="tag">Monto</span><input required inputMode="decimal" placeholder="$" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+          <label><span className="tag">Día</span><input type="date" value={f.spentOn} onChange={(e) => setF({ ...f, spentOn: e.target.value })} /></label>
+        </div>
+        <CatalogSelect label="Salió de la cuenta de" noun="cuenta" options={accounts} value={f.paidFrom} onChange={(v) => setF({ ...f, paidFrom: v })} hint="SLOU, o el nombre de quien lo pagó de su bolsa." />
+        <label className="check"><input type="checkbox" checked={f.invoiced} onChange={(e) => setF({ ...f, invoiced: e.target.checked })} /><span>Tengo la factura de este gasto (su IVA se resta del IVA por pagar)</span></label>
+        {f.invoiced ? <label><span className="tag">IVA de la factura</span><input inputMode="decimal" placeholder={vatInside(amountCents) ? `${money(vatInside(amountCents))} si el monto trae 16\u00a0%` : "$"} value={f.vat} onChange={(e) => setF({ ...f, vat: e.target.value })} /></label> : null}
+        <label><span className="tag">Nota <span className="muted">(opcional)</span></span><input maxLength={160} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+        <p className="muted small">Se actualiza en Gastos, Resumen y Flujo de caja. El registro anterior queda en Gastos anulados.</p>
+        <button type="submit" className="primary" disabled={!canSave}>{saving ? "Guardando…" : "Guardar cambios"}</button>
       </form>
     </Modal>
   );
@@ -1511,8 +1663,8 @@ function nextDue(month: string, r: Recurring) {
 
 // ---------- the records behind one line of the month ----------
 type LineDetail = { kind: "platform" | "other" | "sale" | "payroll" | "fixed" | "general"; key: string; title: string };
-type DetailRecord = { id: string; table: "income" | "expenses" | "payments" | null; date: string | null; label: string; note: string | null; cents: number; editable: boolean };
-type DetailData = { records: DetailRecord[]; totalCents: number; link: { href: string; label: string } | null };
+type DetailRecord = { id: string; table: "income" | "expenses" | "payments" | null; date: string | null; label: string; note: string | null; cents: number; editable: boolean; concept?: string; category?: string; paidFrom?: string };
+type DetailData = { records: DetailRecord[]; totalCents: number; link: { href: string; label: string } | null; accounts?: string[] };
 const KIND_HINT: Record<LineDetail["kind"], string> = {
   platform: "Lo registrado de esta plataforma en el mes. Si la línea sale de check-ins o de facturas, aquí no hay ingreso registrado todavía.",
   other: "Ingresos registrados de este origen en el mes.",
@@ -1534,7 +1686,7 @@ function LineDetailModal({ month, detail, onClose, onChanged }: { month: string;
             {data.records.map((r) => (
               <li key={r.id}>
                 {editing === r.id ? (
-                  <CorrectForm record={r} onCancel={() => setEditing(null)} onSave={(body) => act(async () => {
+                  <CorrectForm record={r} accounts={data.accounts} onCancel={() => setEditing(null)} onSave={(body) => act(async () => {
                     const { id } = await api<{ id: string }>("/admin/finance/correct", { method: "POST", body: { table: r.table, id: r.id, ...body } });
                     const title = body.concept?.trim() || detail.title;
                     // A general expense is keyed by its record ID, and fixed expenses by concept.
@@ -1567,12 +1719,24 @@ function LineDetailModal({ month, detail, onClose, onChanged }: { month: string;
     </Modal>
   );
 }
-function CorrectForm({ record, onCancel, onSave }: { record: DetailRecord; onCancel: () => void; onSave: (body: { amountCents: number; date: string | null; concept?: string; note: string | null }) => void }) {
+function CorrectForm({ record, accounts, onCancel, onSave }: { record: DetailRecord; accounts?: string[]; onCancel: () => void; onSave: (body: { amountCents: number; date: string | null; concept?: string; paidFrom?: string; note: string | null }) => void }) {
   const isExpense = record.table === "expenses";
-  const [f, setF] = useState({ amount: (record.cents / 100).toFixed(2), date: record.date ?? "", concept: isExpense ? record.label.split(" · ")[0] : "", note: "" });
+  const accountOptions = accounts?.length ? [...new Set([...accounts, ...(record.paidFrom ? [record.paidFrom] : [])])] : [];
+  const [f, setF] = useState({
+    amount: (record.cents / 100).toFixed(2),
+    date: record.date ?? "",
+    concept: isExpense ? (record.concept ?? record.label.split(" · ")[0]) : "",
+    paidFrom: isExpense ? (record.paidFrom ?? accountOptions[0] ?? "") : "",
+    note: "",
+  });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSave({ amountCents: pesos(f.amount), date: f.date || null, ...(isExpense ? { concept: f.concept } : {}), note: f.note.trim() || record.note });
+    onSave({
+      amountCents: pesos(f.amount),
+      date: f.date || null,
+      ...(isExpense ? { concept: f.concept, ...(f.paidFrom.trim() ? { paidFrom: f.paidFrom.trim() } : {}) } : {}),
+      note: f.note.trim() || record.note,
+    });
   };
   return (
     <form className="correct-form" onSubmit={submit}>
@@ -1581,6 +1745,9 @@ function CorrectForm({ record, onCancel, onSave }: { record: DetailRecord; onCan
         <label>Monto<input required inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
         <label>Fecha<input type="date" required={record.table === "payments"} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
       </div>
+      {isExpense && accountOptions.length ? (
+        <CatalogSelect label="Salió de la cuenta de" noun="cuenta" options={accountOptions} value={f.paidFrom} onChange={(v) => setF({ ...f, paidFrom: v })} />
+      ) : null}
       <label>Motivo de la corrección<input maxLength={120} placeholder="Opcional" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
       <p className="muted small">El registro original queda anulado y se guarda uno nuevo con la corrección, para no perder el historial.</p>
       <div className="head-actions"><button type="submit" className="primary small">Guardar corrección</button><button type="button" className="link small" onClick={onCancel}>Cancelar</button></div>

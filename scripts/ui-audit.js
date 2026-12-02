@@ -40,7 +40,8 @@ const FORM_BUTTONS = ["Revisar calendario de Fitune", "Personalizar horas", "Reg
 // Openers found by selector, when text varies or a label is reused by an inline form.
 // A platform card in Ingresos opens its income form, whose "Cambiar tarifa" opens the rates form.
 const OPENERS = [".line-open", '.line-open[data-kind="general"]', '.line-open[data-kind="fitune"]', ".source-grid .panel.source", ".tile-restock",
-  '[data-invoice-state="open"]', '[data-invoice-state="paid"][data-payment-method="PPD"]', ".projection-day[data-selected] button.projection-slot", ".projection-library-open"];
+  '[data-invoice-state="open"]', '[data-invoice-state="paid"][data-payment-method="PPD"]', ".projection-day[data-selected] button.projection-slot", ".projection-library-open",
+  ".expense-edit-btn", ".expense-confirm-btn"];
 // Buttons inside an opened sheet that open a second form (nothing is saved by clicking them).
 // Fitune's sheet: its card fee rates and the bank statement box (nothing is saved until "Guardar").
 const INNER_FORMS = ["Corregir", "Cambiar tarifa", "Tarifa de Stripe", "Pegar estado de cuenta", "Volver a pegar", "Comparar escenarios"];

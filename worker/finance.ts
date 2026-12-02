@@ -1282,12 +1282,30 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     return c.json({ ok: true });
   });
 
-  // An automatic month is booked without a date; this records the day it was actually paid.
+  // An automatic month is booked without a date; this records the day it was actually paid,
+  // and optionally updates the account it was paid from, the real amount, or a note.
   app.post("/admin/finance/expenses/:id/paid", admin, async (c) => {
-    const b = await c.req.json<{ date?: string }>();
+    const b = await c.req.json<{ date?: string; accountId?: string; paidFrom?: string; amountCents?: number; note?: string | null }>();
     const date = b.date ?? localToday(c.env);
     if (!isDate(date)) return bad(c, "invalid_date");
-    const res = await c.env.DB.prepare("UPDATE expenses SET spent_on = ? WHERE id = ? AND voided_at IS NULL").bind(date, c.req.param("id")).run();
+    if (b.amountCents !== undefined && !isCents(b.amountCents, 1)) return bad(c, "invalid_amount");
+    const setsAccount = b.accountId !== undefined || b.paidFrom !== undefined;
+    if (setsAccount && !b.accountId && !text(b.paidFrom, 40)) return bad(c, "invalid_paid_from");
+    const id = c.req.param("id");
+    const existing = await c.env.DB.prepare("SELECT id FROM expenses WHERE id = ? AND voided_at IS NULL").bind(id).first();
+    if (!existing) return bad(c, "not_found", 404);
+    const account = setsAccount ? await catalogEntry(c, "money_accounts", b.accountId, b.paidFrom) : null;
+    if (setsAccount && !account) return bad(c, "invalid_paid_from");
+    const hasNote = b.note !== undefined;
+    const note = hasNote ? optText(b.note ?? "", 200) : null;
+    const res = await c.env.DB.prepare(
+      `UPDATE expenses SET spent_on = ?,
+         paid_from = COALESCE(?, paid_from),
+         account_id = COALESCE(?, account_id),
+         amount_cents = COALESCE(?, amount_cents),
+         note = CASE WHEN ? THEN ? ELSE note END
+       WHERE id = ? AND voided_at IS NULL`,
+    ).bind(date, account?.name ?? null, account?.id ?? null, b.amountCents ?? null, hasNote ? 1 : 0, note, id).run();
     if (!res.meta.changes) return bad(c, "not_found", 404);
     return c.json({ ok: true });
   });
@@ -1323,13 +1341,14 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   // with what can be corrected. kind: platform | other (key = source name), sale
   // (key = product category), payroll (key = "teacher|weekStart"), fixed (key =
   // concept) or general (key = expense id).
-  type DetailRecord = { id: string; table: "income" | "expenses" | "payments" | null; date: string | null; label: string; note: string | null; cents: number; editable: boolean };
+  type DetailRecord = { id: string; table: "income" | "expenses" | "payments" | null; date: string | null; label: string; note: string | null; cents: number; editable: boolean; concept?: string; category?: string; paidFrom?: string };
   app.get("/admin/finance/detail", admin, async (c) => {
     const month = monthOf(c);
     const kind = c.req.query("kind") ?? "", key = c.req.query("key") ?? "";
     const db = c.env.DB;
     let records: DetailRecord[] = [];
     let link: { href: string; label: string } | null = null;
+    let accounts: string[] | undefined;
     if (kind === "platform" || kind === "other") {
       const rows = await db.prepare(
         `SELECT e.id, e.received_on AS date, e.amount_cents AS cents, e.visits, e.note FROM income_entries e JOIN income_sources s ON s.id = e.source_id
@@ -1355,14 +1374,21 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
         .map((r) => ({ id: r.id, table: "payments", date: r.date, label: `Pago · ${r.paidFrom}`, note: r.note, cents: r.cents, editable: true }));
       link = { href: `/admin/finanzas/maestras?mes=${month}`, label: "Ir a Nómina del mes" };
     } else if (kind === "fixed" || kind === "general") {
-      const rows = await db.prepare(
-        `SELECT id, spent_on AS date, concept, category, amount_cents AS cents, paid_from AS paidFrom, note FROM expenses
-         WHERE voided_at IS NULL AND period = ? AND ${kind === "fixed" ? "kind = 'fixed' AND concept = ?" : "id = ?"} ORDER BY COALESCE(spent_on, created_at)`,
-      ).bind(month, key).all<{ id: string; date: string | null; concept: string; category: string; cents: number; paidFrom: string; note: string | null }>();
-      records = rows.results.map((r) => ({ id: r.id, table: "expenses", date: r.date, label: `${r.concept} · ${r.category} · ${r.paidFrom}`, note: r.note, cents: r.cents, editable: true }));
+      const [rows, accountRows] = await db.batch([
+        db.prepare(
+          `SELECT id, spent_on AS date, concept, category, amount_cents AS cents, paid_from AS paidFrom, note FROM expenses
+           WHERE voided_at IS NULL AND period = ? AND ${kind === "fixed" ? "kind = 'fixed' AND concept = ?" : "id = ?"} ORDER BY COALESCE(spent_on, created_at)`,
+        ).bind(month, key),
+        db.prepare("SELECT id, name FROM money_accounts ORDER BY name"),
+      ]);
+      records = (rows.results as { id: string; date: string | null; concept: string; category: string; cents: number; paidFrom: string; note: string | null }[]).map((r) => ({
+        id: r.id, table: "expenses", date: r.date, label: `${r.concept} · ${r.category} · ${r.paidFrom}`, note: r.note, cents: r.cents, editable: true,
+        concept: r.concept, category: r.category, paidFrom: r.paidFrom,
+      }));
+      accounts = studioFirst(accountRows.results as { id: string; name: string }[]).map((a) => a.name);
       link = { href: `/admin/finanzas/gastos?mes=${month}`, label: "Ir a Gastos" };
     } else return bad(c, "invalid_kind");
-    return c.json({ records, totalCents: records.reduce((n, r) => n + r.cents, 0), link });
+    return c.json({ records, totalCents: records.reduce((n, r) => n + r.cents, 0), link, ...(accounts ? { accounts } : {}) });
   });
 
   // A correction never rewrites history: the record is voided and a corrected copy
@@ -1371,33 +1397,53 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     income: { table: "income_entries", date: "received_on" }, expenses: { table: "expenses", date: "spent_on" }, payments: { table: "teacher_payments", date: "paid_on" },
   };
   app.post("/admin/finance/correct", admin, async (c) => {
-    const b = await c.req.json<{ table?: string; id?: string; amountCents?: number; date?: string | null; concept?: string; note?: string | null; method?: string; paidFrom?: string; teacherId?: string }>();
+    const b = await c.req.json<{
+      table?: string; id?: string; amountCents?: number; date?: string | null; concept?: string; note?: string | null;
+      method?: string; paidFrom?: string; accountId?: string; category?: string; categoryId?: string; vatCents?: number | null; teacherId?: string;
+    }>();
     const spec = CORRECTABLE[b.table ?? ""];
     if (!spec || !b.id) return bad(c, "not_found", 404);
     if (!isCents(b.amountCents, b.table === "income" ? 0 : 1)) return bad(c, "invalid_amount");
     if (b.date && !isDate(b.date)) return bad(c, "invalid_date");
     if (b.table === "payments" && (!b.date || b.date > localToday(c.env))) return bad(c, "invalid_date");
+    if (b.table === "expenses" && b.vatCents !== undefined && b.vatCents !== null && !isCents(b.vatCents)) return bad(c, "invalid_amount");
     const method = b.table === "payments" && b.method !== undefined ? METHODS.find((m) => m === b.method) : null;
     if (method === undefined) return bad(c, "invalid_method");
-    const changesAccount = b.table === "payments" && b.paidFrom !== undefined;
-    const paidFrom = changesAccount ? text(b.paidFrom, 40) : null;
-    if (changesAccount && !paidFrom) return bad(c, "invalid_paid_from");
+    const changesAccount = (b.table === "payments" || b.table === "expenses") && (b.paidFrom !== undefined || b.accountId !== undefined);
+    const paidFromText = changesAccount ? text(b.paidFrom, 40) : null;
+    if (changesAccount && !b.accountId && !paidFromText) return bad(c, "invalid_paid_from");
+    const changesCategory = b.table === "expenses" && (b.category !== undefined || b.categoryId !== undefined);
+    const categoryText = changesCategory ? text(b.category, 40) : null;
+    if (changesCategory && !b.categoryId && !categoryText) return bad(c, "invalid_category");
+    const concept = b.table === "expenses" && b.concept !== undefined ? optText(b.concept, 80) : null;
+    if (b.table === "expenses" && b.concept !== undefined && !concept) return bad(c, "invalid_concept");
     const row = await c.env.DB.prepare(`SELECT * FROM ${spec.table} WHERE id = ? AND voided_at IS NULL`).bind(b.id).first<Record<string, unknown>>();
     if (!row) return bad(c, "not_found", 404);
     const teacherId = b.table === "payments" ? b.teacherId : undefined;
     if (teacherId !== undefined && !(typeof teacherId === "string" && await c.env.DB.prepare("SELECT 1 FROM teachers WHERE id = ?").bind(teacherId).first())) return bad(c, "teacher_not_found", 404);
-    const concept = b.table === "expenses" && b.concept !== undefined ? optText(b.concept, 80) : null;
-    if (b.table === "expenses" && b.concept !== undefined && !concept) return bad(c, "invalid_concept");
+    const expenseAccount = b.table === "expenses" && changesAccount ? await catalogEntry(c, "money_accounts", b.accountId, b.paidFrom) : null;
+    if (b.table === "expenses" && changesAccount && !expenseAccount) return bad(c, "invalid_paid_from");
+    const expenseCategory = changesCategory ? await catalogEntry(c, "expense_categories", b.categoryId, b.category) : null;
+    if (changesCategory && !expenseCategory) return bad(c, "invalid_category");
     const id = crypto.randomUUID();
     const copy: Record<string, unknown> = { ...row, id, amount_cents: b.amountCents, created_by: c.get("user").id, created_at: now(), voided_at: null };
     if (b.date !== undefined) copy[spec.date] = b.date || null;
     if (concept) copy.concept = concept;
     if (method) copy.method = method;
     if (teacherId !== undefined) copy.teacher_id = teacherId;
-    if (paidFrom && paidFrom !== row.paid_from) {
-      copy.paid_from = paidFrom;
+    if (b.table === "payments" && paidFromText && paidFromText !== row.paid_from) {
+      copy.paid_from = paidFromText;
       copy.account_id = null; // Let the payment insert trigger resolve the account name.
     }
+    if (expenseAccount) {
+      copy.paid_from = expenseAccount.name;
+      copy.account_id = expenseAccount.id;
+    }
+    if (expenseCategory) {
+      copy.category = expenseCategory.name;
+      copy.category_id = expenseCategory.id;
+    }
+    if (b.table === "expenses" && b.vatCents !== undefined) copy.vat_cents = b.vatCents;
     const original = optText(b.note ?? (row.note as string | null) ?? "", 160);
     copy.note = `${original ? `${original} · ` : ""}Corrige ${String(row.id).slice(0, 8)}`;
     const cols = Object.keys(copy);

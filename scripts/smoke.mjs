@@ -1708,6 +1708,56 @@ check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
   const badTable = await admin("POST", "/admin/finance/correct", { table: "users", id: inc1, amountCents: 5 });
   const badAmount = await admin("POST", "/admin/finance/correct", { table: "expenses", id: fixExp.body?.id, amountCents: -1 });
   check("e2e: corrections refuse voided records, other tables and bad amounts", badFix.status === 404 && badTable.status === 404 && badAmount.status === 400, [badFix.status, badTable.status, badAmount.status]);
+
+  // Editing an expense can change account, category, date, amount, VAT and note, refreshing D1 and every view.
+  const newAccName = `Cuenta Josue ${run}`;
+  const newCatName = `Mobiliario ${run}`;
+  const expEdited = await admin("POST", "/admin/finance/correct", {
+    table: "expenses",
+    id: fixExp.body?.id,
+    amountCents: 232000,
+    concept: `E2E gasto editado ${run}`,
+    date: `${M}-09`,
+    paidFrom: newAccName,
+    category: newCatName,
+    vatCents: 32000,
+    note: "Pagado desde tarjeta personal",
+  });
+  const expBadAcc = await admin("POST", "/admin/finance/correct", { table: "expenses", id: expEdited.body?.id, amountCents: 232000, paidFrom: "   " });
+  const expList = (await admin("GET", `/admin/finance/expenses?month=${M}`)).body;
+  const editedRow = expList?.entries?.find((e) => e.id === expEdited.body?.id);
+  const oldRow = expList?.entries?.find((e) => e.id === fixExp.body?.id);
+  const byNewAcc = editedRow?.accountId ? (await admin("GET", `/admin/finance/expenses?month=${M}&accountId=${editedRow.accountId}`)).body?.entries ?? [] : [];
+  const dExp2 = (await admin("GET", `/admin/finance/detail?month=${M}&kind=general&key=${expEdited.body?.id}`)).body;
+  const sumAfterEdit = (await admin("GET", `/admin/finance/summary?month=${M}`)).body;
+  check("e2e: editing an expense updates account, category, VAT and every finance view",
+    expEdited.status === 200 && expBadAcc.status === 400
+    && oldRow?.voidedAt != null && editedRow?.voidedAt == null
+    && editedRow?.paidFrom === newAccName && !!editedRow?.accountId
+    && editedRow?.category === newCatName && !!editedRow?.categoryId
+    && editedRow?.amountCents === 232000 && editedRow?.spentOn === `${M}-09` && editedRow?.vatCents === 32000
+    && byNewAcc.some((e) => e.id === expEdited.body?.id)
+    && dExp2?.records?.[0]?.paidFrom === newAccName && dExp2?.accounts?.includes(newAccName)
+    && sumAfterEdit?.paidFrom?.some((p) => p.account === newAccName && p.cents >= 232000),
+    { status: expEdited.status, badAcc: expBadAcc.status, editedRow, dExp2 });
+
+  // Confirming an automatic fixed expense accepts the account it was paid from, date and real amount.
+  const autoRec = await admin("POST", "/admin/finance/recurring", { name: `Renta auto ${run}`, expectedCents: 150000, auto: true });
+  const curMonthNow = homeDay.slice(0, 7);
+  const beforeConfirm = (await admin("GET", `/admin/finance/expenses?month=${curMonthNow}`)).body;
+  const autoRecRow = beforeConfirm?.recurring?.find((r) => r.id === autoRec.body?.id);
+  const badPaid = autoRecRow?.unconfirmedId ? await admin("POST", `/admin/finance/expenses/${autoRecRow.unconfirmedId}/paid`, { date: homeDay, paidFrom: "   " }) : null;
+  const paidAccName = `Cuenta Renta ${run}`;
+  const confirmed = autoRecRow?.unconfirmedId
+    ? await admin("POST", `/admin/finance/expenses/${autoRecRow.unconfirmedId}/paid`, { date: homeDay, paidFrom: paidAccName, amountCents: 155000, note: "Transferencia SPEI" })
+    : null;
+  const afterConfirm = (await admin("GET", `/admin/finance/expenses?month=${curMonthNow}`)).body;
+  const confirmedRow = afterConfirm?.entries?.find((e) => e.id === autoRecRow?.unconfirmedId);
+  check("e2e: confirming a fixed expense records account, date, amount and note in D1",
+    autoRec.status === 200 && badPaid?.status === 400 && confirmed?.status === 200
+    && confirmedRow?.spentOn === homeDay && confirmedRow?.paidFrom === paidAccName && !!confirmedRow?.accountId
+    && confirmedRow?.amountCents === 155000 && confirmedRow?.note === "Transferencia SPEI",
+    { autoRecRow, badPaid: badPaid?.status, confirmed: confirmed?.status, confirmedRow });
 }
 
 // ---------- Card fees inside the lines that charge cards, the month's payments, and the cash flow ----------
