@@ -1228,7 +1228,7 @@ function SourceForm({ source, onClose, onSaved }: { source?: Source; onClose: ()
 
 // ---------------------------------------------------------------- Gastos
 
-interface Recurring { id: string; name: string; expectedCents: number | null; active: number; autoFrom: string | null; everyMonths: number; cycleFrom: string | null; due: number; dueDay: number | null; categoryId: string | null; category: string; unconfirmedId: string | null; paidOn: string | null; paidCents: number; settledCents: number; lastCents: number | null }
+interface Recurring { id: string; name: string; expectedCents: number | null; active: number; autoFrom: string | null; everyMonths: number; cycleFrom: string | null; due: number; dueDay: number | null; categoryId: string | null; category: string; accountId: string | null; paidFrom: string; unconfirmedId: string | null; paidOn: string | null; paidCents: number; settledCents: number; lastCents: number | null }
 interface ExpenseRow { id: string; kind: "fixed" | "variable"; recurringId: string | null; category: string; categoryId: string | null; concept: string; period: string; spentOn: string | null; amountCents: number; paidFrom: string; accountId: string | null; note: string | null; vatCents: number | null; voidedAt: string | null }
 interface CatalogItem { id: string; name: string }
 interface ExpensesData { totals: MonthTotals; fixed: { expectedCents: number; bookedCents: number; settledCents: number; pendingCents: number; withoutAmount: number }; defaultCategory: string; recurring: Recurring[]; entries: ExpenseRow[]; catalog: { categories: CatalogItem[]; accounts: CatalogItem[] } }
@@ -1331,11 +1331,12 @@ function Expenses({ month }: { month: string }) {
                           paid ? `pagado ${money(r.settledCents)}${r.paidOn ? ` el ${dayLabel(r.paidOn)}` : ""}` : r.unconfirmedId ? `registrado ${money(r.paidCents)}, falta confirmar el pago` : r.paidCents ? "" : isAuto(r) ? "anulado este mes" : "sin pagar",
                           r.dueDay && !paid ? `vence el día ${r.dueDay}` : "",
                           r.everyMonths > 1 && paid ? `cubre ${r.everyMonths} meses` : "",
+                          (isAuto(r) || r.autoFrom) && r.paidFrom ? `sale de ${r.paidFrom}` : "",
                         ].filter(Boolean).join(" · ")}
                       {r.category !== fixedCategory ? ` · ${r.category}` : ""}
                     </span>
                   </span>
-                  <button className="link small" onClick={() => setModal({ kind: "adjust", item: r })}>Ajustar</button>
+                  <button type="button" className="link small recurring-adjust-btn" onClick={() => setModal({ kind: "adjust", item: r })}>Ajustar</button>
                   {r.unconfirmedId ? <button type="button" className="small primary expense-confirm-btn" onClick={() => setModal({ kind: "confirm", item: r, row: data.entries.find((e) => e.id === r.unconfirmedId) ?? null })}>Ya se pagó</button> : null}
                   {!isAuto(r) ? <button className={r.paidCents || !r.due ? "small ghost" : "small primary"} onClick={() => setModal({ kind: "expense", item: r })}>{r.paidCents ? "Agregar otro" : "Registrar pago"}</button> : null}
                 </li>
@@ -1415,7 +1416,7 @@ function Expenses({ month }: { month: string }) {
       {modal?.kind === "confirm" ? <ConfirmExpensePaid month={month} item={modal.item} row={modal.row} accounts={accounts} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
       {modal?.kind === "edit" ? <EditExpense row={modal.row} categories={categories} accounts={accounts} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
       {vatFor ? <ExpenseVat row={vatFor} onClose={() => setVatFor(null)} onSaved={() => { setVatFor(null); reload(); }} /> : null}
-      {modal?.kind === "adjust" ? <RecurringAdjust item={modal.item} categories={categories} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
+      {modal?.kind === "adjust" ? <RecurringAdjust item={modal.item} categories={categories} accounts={accounts} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} /> : null}
     </>
   );
 }
@@ -1431,17 +1432,17 @@ function ExpenseForm({ month, item, data, onClose, onSaved }: { month: string; i
   const accounts = data.catalog.accounts.map((x) => x.name);
   const fixedList = data.recurring.filter((r) => r.active);
   const hintOf = (r?: Recurring) => (r && !r.paidCents ? r.expectedCents ?? r.lastCents : null);
-  const lastAccountOf = (r?: Recurring) => (r ? data.entries.find((e) => !e.voidedAt && e.recurringId === r.id)?.paidFrom : undefined) ?? accounts[0] ?? "";
+  const accountOf = (r?: Recurring) => r?.paidFrom || accounts[0] || "";
   const [f, setF] = useState({
     fixed: !!item, recurringId: item?.id ?? (fixedList.length ? fixedList[0].id : NEW_FIXED), name: "", auto: false,
     category: item ? item.category : "", concept: "", amount: hintOf(item) ? String(hintOf(item)! / 100) : "",
-    spentOn: defaultDay(month), paidFrom: lastAccountOf(item), note: "", invoiced: false, vat: "",
+    spentOn: defaultDay(month), paidFrom: accountOf(item), note: "", invoiced: false, vat: "",
   });
   const isNew = f.fixed && f.recurringId === NEW_FIXED;
   const chosen = f.fixed && !isNew ? fixedList.find((r) => r.id === f.recurringId) : undefined;
   const pickFixed = (id: string) => {
     const r = fixedList.find((x) => x.id === id);
-    setF({ ...f, recurringId: id, category: r ? r.category : fixedCategory, amount: hintOf(r) ? String(hintOf(r)! / 100) : f.amount });
+    setF({ ...f, recurringId: id, category: r ? r.category : fixedCategory, paidFrom: r ? accountOf(r) : f.paidFrom, amount: hintOf(r) ? String(hintOf(r)! / 100) : f.amount });
   };
   const setKind = (fixed: boolean) => setF({ ...f, fixed, category: fixed ? (chosen?.category ?? fixedCategory) : f.category === fixedCategory ? "" : f.category });
   const vatCents = f.invoiced ? (f.vat.trim() ? pesos(f.vat) : vatInside(pesos(f.amount))) : null;
@@ -1498,7 +1499,7 @@ function ConfirmExpensePaid({ month, item, row, accounts, onClose, onSaved }: {
   const [f, setF] = useState({
     amount: initialCents ? (initialCents / 100).toFixed(2) : "",
     date: defaultDay(month),
-    paidFrom: row?.paidFrom || accounts[0] || "",
+    paidFrom: row?.paidFrom || item.paidFrom || accounts[0] || "",
     note: initialNote,
   });
   const [saving, setSaving] = useState(false);
@@ -1622,14 +1623,32 @@ function ExpenseVat({ row, onClose, onSaved }: { row: ExpenseRow; onClose: () =>
   );
 }
 
-// Amount and "automatic" switch of a fixed cost. A new amount applies from the
-// next month booked; to fix the current one, void it and register it by hand.
-function RecurringAdjust({ item, categories, onClose, onSaved }: { item: Recurring; categories: string[]; onClose: () => void; onSaved: () => void }) {
+// Amount, default account, and "automatic" switch of a fixed cost. A new
+// amount applies from the next month booked; changing the account updates
+// future automatic bookings and any unconfirmed draft for the current month.
+function RecurringAdjust({ item, categories, accounts, onClose, onSaved }: { item: Recurring; categories: string[]; accounts: string[]; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
-  const [f, setF] = useState({ amount: item.expectedCents != null ? String(item.expectedCents / 100) : "", auto: !!item.autoFrom, every: item.everyMonths, dueDay: item.dueDay ? String(item.dueDay) : "", category: item.category });
+  const [f, setF] = useState({
+    amount: item.expectedCents != null ? String(item.expectedCents / 100) : "",
+    auto: !!item.autoFrom,
+    every: item.everyMonths,
+    dueDay: item.dueDay ? String(item.dueDay) : "",
+    category: item.category,
+    paidFrom: item.paidFrom || accounts[0] || "",
+  });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    act(() => api(`/admin/finance/recurring/${item.id}`, { method: "PATCH", body: { expectedCents: centsOrNull(f.amount), auto: f.auto, dueDay: f.dueDay ? Number(f.dueDay) : null, ...(f.every !== item.everyMonths ? { everyMonths: f.every } : {}), ...(f.category !== item.category ? { category: f.category } : {}) } }), "Gasto fijo actualizado", onSaved);
+    act(() => api(`/admin/finance/recurring/${item.id}`, {
+      method: "PATCH",
+      body: {
+        expectedCents: centsOrNull(f.amount),
+        auto: f.auto,
+        dueDay: f.dueDay ? Number(f.dueDay) : null,
+        ...(f.every !== item.everyMonths ? { everyMonths: f.every } : {}),
+        ...(f.category !== item.category ? { category: f.category } : {}),
+        ...(f.paidFrom.trim() !== item.paidFrom ? { paidFrom: f.paidFrom.trim() } : {}),
+      },
+    }), "Gasto fijo actualizado", onSaved);
   };
   return (
     <Modal title={item.name} onClose={onClose}>
@@ -1638,6 +1657,7 @@ function RecurringAdjust({ item, categories, onClose, onSaved }: { item: Recurri
           <label><span className="tag">Monto</span><input inputMode="decimal" placeholder="$" required={f.auto} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
           <label><span className="tag">Se paga a más tardar el día <span className="muted">(opcional)</span></span><input type="number" inputMode="numeric" min={1} max={31} placeholder="Ej. 10" value={f.dueDay} onChange={(e) => setF({ ...f, dueDay: e.target.value })} /></label>
         </div>
+        <CatalogSelect label="Sale de la cuenta de" noun="cuenta" options={accounts} value={f.paidFrom} onChange={(v) => setF({ ...f, paidFrom: v })} hint="Se usa en los pagos automáticos nuevos y en los pendientes sin confirmar." />
         <CatalogSelect label="Categoría" noun="categoría" options={categories} value={f.category} onChange={(v) => setF({ ...f, category: v })} hint="Aplica a los meses que se registren desde ahora." />
         <div className="seg" role="radiogroup" aria-label="Cada cuánto llega">
           {[1, 2].map((n) => <button key={n} type="button" role="radio" aria-checked={f.every === n} className={f.every === n ? "on" : ""} onClick={() => setF({ ...f, every: n })}>{EVERY[n]}</button>)}

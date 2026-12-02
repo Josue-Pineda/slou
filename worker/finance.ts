@@ -50,8 +50,14 @@ const monthIndex = (m: string) => `(CAST(substr(${m}, 1, 4) AS INTEGER) * 12 + C
 export const dueIn = (m: string) =>
   `(r.every_months = 1 OR r.cycle_from IS NULL OR (${monthIndex(m)} - ${monthIndex("r.cycle_from")}) % r.every_months = 0)`;
 
-// The category a fixed cost's rows are booked under: its own, else "Gastos fijos".
+// The category and account a fixed cost's rows are booked under: its configured
+// defaults first, then the latest non-voided entry, else "Gastos fijos" / SLOU.
 const FIXED_CATEGORY_SQL = `COALESCE((SELECT k.name FROM expense_categories k WHERE k.id = r.category_id), (SELECT name FROM expense_categories WHERE id = 'cat-fijos'))`;
+const FIXED_ACCOUNT_SQL = `COALESCE(
+  (SELECT a.name FROM money_accounts a WHERE a.id = r.account_id),
+  (SELECT x.paid_from FROM expenses x WHERE x.recurring_id = r.id AND x.voided_at IS NULL ORDER BY x.period DESC, x.created_at DESC LIMIT 1),
+  (SELECT name FROM money_accounts WHERE id = 'acc-slou')
+)`;
 
 // Books every automatic fixed cost (same amount each month) for each month
 // from its start up to the current one, in one statement. A month that already
@@ -64,7 +70,7 @@ export function autoExpenses(c: Ctx) {
      )
      INSERT INTO expenses (id, kind, recurring_id, category, concept, period, spent_on, amount_cents, paid_from, note, created_by, created_at)
      SELECT lower(hex(randomblob(16))), 'fixed', r.id, ${FIXED_CATEGORY_SQL}, r.name, m.p, NULL, r.expected_cents,
-            COALESCE((SELECT x.paid_from FROM expenses x WHERE x.recurring_id = r.id ORDER BY x.created_at DESC LIMIT 1), (SELECT name FROM money_accounts WHERE id = 'acc-slou')),
+            ${FIXED_ACCOUNT_SQL},
             '${AUTO_NOTE}', ?2, ?3
      FROM recurring_expenses r JOIN m ON m.p >= r.auto_from AND m.p <= ?1
      WHERE r.active = 1 AND r.auto_from IS NOT NULL AND r.expected_cents > 0 AND ${dueIn("m.p")}
@@ -1065,6 +1071,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
         `SELECT r.id, r.name, r.expected_cents AS expectedCents, r.active, r.auto_from AS autoFrom,
                 r.every_months AS everyMonths, r.cycle_from AS cycleFrom, ${dueIn("?1")} AS due, r.due_day AS dueDay,
                 r.category_id AS categoryId, ${FIXED_CATEGORY_SQL} AS category,
+                r.account_id AS accountId, ${FIXED_ACCOUNT_SQL} AS paidFrom,
                 ${unconfirmedIn("?1")} AS unconfirmedId,
                 (SELECT MAX(e.spent_on) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidOn,
                 (SELECT COALESCE(SUM(amount_cents), 0) FROM expenses e WHERE e.recurring_id = r.id AND e.period = ?1 AND e.voided_at IS NULL) AS paidCents,
@@ -1156,8 +1163,8 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
     if (newRecurring) {
       // Its first payment is this one; "automatic" books the next months by itself.
       const thisMonth = localToday(c.env).slice(0, 7);
-      stmts.push(db.prepare("INSERT INTO recurring_expenses (id, name, expected_cents, auto_from, category_id, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-        .bind(recurringId, newRecurring, b.amountCents, b.recurring?.auto ? (b.period! > thisMonth ? b.period : thisMonth) : null, picked?.id ?? null, now()));
+      stmts.push(db.prepare("INSERT INTO recurring_expenses (id, name, expected_cents, auto_from, category_id, account_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(recurringId, newRecurring, b.amountCents, b.recurring?.auto ? (b.period! > thisMonth ? b.period : thisMonth) : null, picked?.id ?? null, account.id, now()));
     }
     stmts.push(db.prepare(
       `INSERT INTO expenses (id, kind, recurring_id, category, category_id, concept, period, spent_on, amount_cents, paid_from, account_id, note, vat_cents, created_by, created_at)
@@ -1231,33 +1238,57 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   }
 
   app.post("/admin/finance/recurring", admin, async (c) => {
-    const b = await c.req.json<{ name?: string; expectedCents?: number | null; auto?: boolean; categoryId?: string | null }>();
+    const b = await c.req.json<{ name?: string; expectedCents?: number | null; auto?: boolean; categoryId?: string | null; accountId?: string | null; paidFrom?: string }>();
     const name = text(b.name, 60);
     if (!name) return bad(c, "invalid_name");
     if (b.expectedCents !== undefined && b.expectedCents !== null && !isCents(b.expectedCents, 1)) return bad(c, "invalid_amount");
     if (b.auto && !b.expectedCents) return bad(c, "auto_needs_amount");
     const category = b.categoryId ? await catalogEntry(c, "expense_categories", b.categoryId, null) : null;
     if (b.categoryId && !category) return bad(c, "invalid_category");
+    const setsAccount = b.accountId !== undefined || b.paidFrom !== undefined;
+    if (setsAccount && !b.accountId && !text(b.paidFrom, 40)) return bad(c, "invalid_paid_from");
+    const account = setsAccount ? await catalogEntry(c, "money_accounts", b.accountId, b.paidFrom) : null;
+    if (setsAccount && !account) return bad(c, "invalid_paid_from");
     const id = crypto.randomUUID();
-    const res = await c.env.DB.prepare("INSERT INTO recurring_expenses (id, name, expected_cents, auto_from, category_id, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
-      .bind(id, name, b.expectedCents ?? null, b.auto ? localToday(c.env).slice(0, 7) : null, category?.id ?? null, now())
+    const res = await c.env.DB.prepare("INSERT INTO recurring_expenses (id, name, expected_cents, auto_from, category_id, account_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+      .bind(id, name, b.expectedCents ?? null, b.auto ? localToday(c.env).slice(0, 7) : null, category?.id ?? null, account?.id ?? "acc-slou", now())
       .run();
     if (!res.meta.changes) return bad(c, "recurring_exists", 409);
     return c.json({ id });
   });
 
   app.patch("/admin/finance/recurring/:id", admin, async (c) => {
-    const b = await c.req.json<{ expectedCents?: number | null; active?: boolean; auto?: boolean; everyMonths?: number; dueDay?: number | null; categoryId?: string | null; category?: string }>();
+    const b = await c.req.json<{
+      expectedCents?: number | null; active?: boolean; auto?: boolean; everyMonths?: number; dueDay?: number | null;
+      categoryId?: string | null; category?: string; accountId?: string | null; paidFrom?: string;
+    }>();
+    const id = c.req.param("id");
     if (b.dueDay !== undefined && b.dueDay !== null && !(Number.isInteger(b.dueDay) && b.dueDay >= 1 && b.dueDay <= 31)) return bad(c, "invalid_due_day");
-    if (b.dueDay !== undefined) await c.env.DB.prepare("UPDATE recurring_expenses SET due_day = ? WHERE id = ?").bind(b.dueDay, c.req.param("id")).run();
+    if (b.expectedCents !== undefined && b.expectedCents !== null && !isCents(b.expectedCents, 1)) return bad(c, "invalid_amount");
+    if (b.everyMonths !== undefined && !(Number.isInteger(b.everyMonths) && b.everyMonths >= 1 && b.everyMonths <= 12)) return bad(c, "invalid_every_months");
+    const setsAccount = b.accountId !== undefined || b.paidFrom !== undefined;
+    if (setsAccount && !b.accountId && !text(b.paidFrom, 40)) return bad(c, "invalid_paid_from");
+    const existing = await c.env.DB.prepare("SELECT id FROM recurring_expenses WHERE id = ?").bind(id).first();
+    if (!existing) return bad(c, "not_found", 404);
+    if (b.dueDay !== undefined) await c.env.DB.prepare("UPDATE recurring_expenses SET due_day = ? WHERE id = ?").bind(b.dueDay, id).run();
     // The category of the months booked from now on; months already booked keep theirs.
     if (b.categoryId !== undefined || b.category !== undefined) {
       const category = b.categoryId || b.category ? await catalogEntry(c, "expense_categories", b.categoryId, b.category) : null;
       if ((b.categoryId || b.category) && !category) return bad(c, "invalid_category");
-      await c.env.DB.prepare("UPDATE recurring_expenses SET category_id = ? WHERE id = ?").bind(category?.id ?? null, c.req.param("id")).run();
+      await c.env.DB.prepare("UPDATE recurring_expenses SET category_id = ? WHERE id = ?").bind(category?.id ?? null, id).run();
     }
-    if (b.expectedCents !== undefined && b.expectedCents !== null && !isCents(b.expectedCents, 1)) return bad(c, "invalid_amount");
-    if (b.everyMonths !== undefined && !(Number.isInteger(b.everyMonths) && b.everyMonths >= 1 && b.everyMonths <= 12)) return bad(c, "invalid_every_months");
+    // The default account for future automatic bookings and any unconfirmed automatic draft.
+    if (setsAccount) {
+      const account = await catalogEntry(c, "money_accounts", b.accountId, b.paidFrom);
+      if (!account) return bad(c, "invalid_paid_from");
+      await c.env.DB.batch([
+        c.env.DB.prepare("UPDATE recurring_expenses SET account_id = ? WHERE id = ?").bind(account.id, id),
+        c.env.DB.prepare(
+          `UPDATE expenses SET paid_from = ?, account_id = ?
+           WHERE recurring_id = ? AND voided_at IS NULL AND spent_on IS NULL AND note = '${AUTO_NOTE}'`,
+        ).bind(account.name, account.id, id),
+      ]);
+    }
     if (b.everyMonths !== undefined) {
       // The cycle is anchored on the last month it was paid (or this month if never).
       await c.env.DB.prepare(
@@ -1265,7 +1296,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
            cycle_from = CASE WHEN ?1 = 1 THEN NULL ELSE COALESCE(
              (SELECT MAX(period) FROM expenses e WHERE e.recurring_id = recurring_expenses.id AND e.voided_at IS NULL), ?2) END
          WHERE id = ?3`,
-      ).bind(b.everyMonths, localToday(c.env).slice(0, 7), c.req.param("id")).run();
+      ).bind(b.everyMonths, localToday(c.env).slice(0, 7), id).run();
     }
     // A new amount applies from the next booking on; months already booked keep theirs.
     // Turning "automatic" on starts this month; off stops it (booked months stay).
@@ -1275,7 +1306,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
          auto_from = CASE WHEN ?5 IS NULL THEN auto_from WHEN ?5 = 0 THEN NULL ELSE COALESCE(auto_from, ?6) END
        WHERE id = ?4`,
     )
-      .bind(b.expectedCents !== undefined ? 1 : 0, b.expectedCents ?? null, b.active === undefined ? null : b.active ? 1 : 0, c.req.param("id"),
+      .bind(b.expectedCents !== undefined ? 1 : 0, b.expectedCents ?? null, b.active === undefined ? null : b.active ? 1 : 0, id,
         b.auto === undefined ? null : b.auto ? 1 : 0, localToday(c.env).slice(0, 7))
       .run();
     if (!res.meta.changes) return bad(c, "not_found", 404);

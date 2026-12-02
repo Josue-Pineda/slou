@@ -1742,10 +1742,29 @@ check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
     { status: expEdited.status, badAcc: expBadAcc.status, editedRow, dExp2 });
 
   // Confirming an automatic fixed expense accepts the account it was paid from, date and real amount.
-  const autoRec = await admin("POST", "/admin/finance/recurring", { name: `Renta auto ${run}`, expectedCents: 150000, auto: true });
+  const initRecAcc = `Cuenta Inicial ${run}`;
+  const autoRec = await admin("POST", "/admin/finance/recurring", { name: `Renta auto ${run}`, expectedCents: 150000, auto: true, paidFrom: initRecAcc });
   const curMonthNow = homeDay.slice(0, 7);
   const beforeConfirm = (await admin("GET", `/admin/finance/expenses?month=${curMonthNow}`)).body;
   const autoRecRow = beforeConfirm?.recurring?.find((r) => r.id === autoRec.body?.id);
+  const autoDraftInit = beforeConfirm?.entries?.find((e) => e.id === autoRecRow?.unconfirmedId);
+  check("e2e: an automatic fixed expense uses its configured default account",
+    autoRec.status === 200 && autoRecRow?.paidFrom === initRecAcc && autoDraftInit?.paidFrom === initRecAcc,
+    { autoRecRow, autoDraftInit });
+
+  // Changing the fixed cost's default account updates both the recurring rule and any unconfirmed automatic draft.
+  const switchedRecAcc = `Cuenta Nueva Fijo ${run}`;
+  const badRecAcc = await admin("PATCH", `/admin/finance/recurring/${autoRec.body?.id}`, { paidFrom: "  " });
+  const patchedRecAcc = await admin("PATCH", `/admin/finance/recurring/${autoRec.body?.id}`, { paidFrom: switchedRecAcc });
+  const afterSwitch = (await admin("GET", `/admin/finance/expenses?month=${curMonthNow}`)).body;
+  const switchedRecRow = afterSwitch?.recurring?.find((r) => r.id === autoRec.body?.id);
+  const switchedDraft = afterSwitch?.entries?.find((e) => e.id === autoRecRow?.unconfirmedId);
+  check("e2e: changing a fixed cost's account updates the rule and unconfirmed automatic drafts",
+    badRecAcc.status === 400 && patchedRecAcc.status === 200
+    && switchedRecRow?.paidFrom === switchedRecAcc && !!switchedRecRow?.accountId
+    && switchedDraft?.paidFrom === switchedRecAcc && switchedDraft?.accountId === switchedRecRow?.accountId,
+    { badRecAcc: badRecAcc.status, patchedRecAcc: patchedRecAcc.status, switchedRecRow, switchedDraft });
+
   const badPaid = autoRecRow?.unconfirmedId ? await admin("POST", `/admin/finance/expenses/${autoRecRow.unconfirmedId}/paid`, { date: homeDay, paidFrom: "   " }) : null;
   const paidAccName = `Cuenta Renta ${run}`;
   const confirmed = autoRecRow?.unconfirmedId
