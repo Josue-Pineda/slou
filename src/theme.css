@@ -253,12 +253,12 @@ a.sheet-title { min-height: 44px; text-decoration: none; }
    like real buttons: white fill, visible outline, ink text, subtle elevation.
    The default base fill (--pass-top) is nearly identical to the canvas, so
    unstyled buttons used to read as floating text. */
-.work button:not(.primary, .link, .chip, .pop-item, .icon-btn, .panel, .tile, .line-open, .side-toggle, .side-caret, .nav-sort-btn, .avatar-btn, .bottom-link, .amount-edit, .week-class, .board-slot, .board-gear, .projection-slot, .projection-date, .projection-add-day, .day, .class-row, .calendar-day, .close, .tab, .row-btn),
+.work button:not(.primary, .link, .chip, .pop-item, .icon-btn, .panel, .tile, .line-open, .side-toggle, .side-caret, .nav-sort-btn, .avatar-btn, .bottom-link, .amount-edit, .week-class, .board-slot, .board-gear, .projection-slot, .projection-date, .projection-add-day, .day, .class-row, .calendar-day, .close, .tab, .row-btn, .palette-item, .board-day-pill, .cart-dock-go),
 .work :is(button.secondary, button.ghost, button.small:not(.primary, .link, .chip, .pop-item, .icon-btn)),
 .work .head-actions > button:not(.primary, .link), .work a.button:not(.primary) {
   background-color: var(--card); border: 1px solid var(--edge-strong); color: var(--ink); box-shadow: 0 1px 2px rgb(40 35 19 / 6%);
 }
-.work button:not(.primary, .link, .chip, .pop-item, .icon-btn, .panel, .tile, .line-open, .side-toggle, .side-caret, .nav-sort-btn, .avatar-btn, .bottom-link, .amount-edit, .week-class, .board-slot, .board-gear, .projection-slot, .projection-date, .projection-add-day, .day, .class-row, .calendar-day, .close, .tab, .row-btn):hover:not(:disabled),
+.work button:not(.primary, .link, .chip, .pop-item, .icon-btn, .panel, .tile, .line-open, .side-toggle, .side-caret, .nav-sort-btn, .avatar-btn, .bottom-link, .amount-edit, .week-class, .board-slot, .board-gear, .projection-slot, .projection-date, .projection-add-day, .day, .class-row, .calendar-day, .close, .tab, .row-btn, .palette-item, .board-day-pill, .cart-dock-go):hover:not(:disabled),
 .work :is(button.secondary, button.ghost, button.small:not(.primary, .link, .chip, .pop-item, .icon-btn)):hover:not(:disabled),
 .work .head-actions > button:not(.primary, .link):hover:not(:disabled), .work a.button:not(.primary):hover { background-color: var(--card-2); border-color: var(--ink); }
 .work button.small.danger { color: var(--danger); }
@@ -1325,8 +1325,12 @@ html.scroll-locked, html.scroll-locked body { overflow: hidden; }
   text-align: left; font: inherit; font-size: 0.875rem; cursor: pointer; box-shadow: none;
 }
 .work .modal .palette-item strong { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.work .modal .palette-item.on, .work .modal .palette-item:hover { background: var(--ink); border-color: var(--ink); color: var(--card); }
-.work .modal .palette-item.on .muted, .work .modal .palette-item:hover .muted { color: rgb(255 253 249 / 80%); }
+.work .modal .palette-item.on,
+.work .modal .palette-item:hover,
+.work .modal .palette-item:focus-visible { background: var(--ink); border-color: var(--ink); color: var(--card); }
+.work .modal .palette-item.on .muted,
+.work .modal .palette-item:hover .muted,
+.work .modal .palette-item:focus-visible .muted { color: rgb(255 253 249 / 84%); }
 .palette-hint { margin: 2px 0 0; }
 
 @media (min-width: 768px) and (max-width: 1120px) {
