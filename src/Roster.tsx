@@ -7,7 +7,7 @@ import { clock } from "./time";
 // One class at the counter: who reserved a place, how she pays, check-in, no-show,
 // and booking someone in (with a package, a platform or as a courtesy).
 
-interface Row { platformCap?: { platform: string; visits: number; cap: number }; firstVisit?: number; id: string; userId: string; bed: number | null; via: string; platform?: string | null; status: string; name: string; phone: string | null; healthNotes: string | null; waiver: number; packageName: string | null; source?: string }
+interface Row { platformCap?: { platform: string; visits: number; cap: number }; firstVisit?: number; milestoneTag?: string | null; id: string; userId: string; bed: number | null; via: string; platform?: string | null; status: string; name: string; phone: string | null; healthNotes: string | null; waiver: number; packageName: string | null; source?: string }
 const VIA: Record<string, string> = { package: "Paquete", fitpass: "Fitpass", totalpass: "TotalPass", wellhub: "Wellhub", courtesy: "Cortesía" };
 // Platforms Fitune knows that count as courtesy here (booking.platform).
 const OTHER: Record<string, string> = { classpass: "ClassPass", koltin: "Koltin" };
@@ -64,7 +64,10 @@ export function Roster({ date, time, onClose, onChange }: { date: string; time: 
                 <li key={r.id} className={`roster-row ${r.status}`}>
                   <span className="roster-bed" aria-hidden="true"><UserRound className="inline-icon" /></span>
                   <span className="roster-who">
-                    <strong>{r.name || "Clienta"}</strong>{r.firstVisit === 1 && <span className="muted small">Primera visita</span>}
+                    <span className="roster-name-line">
+                      <strong>{r.name || "Clienta"}</strong>
+                      {r.milestoneTag ? <span className="roster-milestone">{r.milestoneTag}</span> : r.firstVisit === 1 ? <span className="muted small">Primera visita</span> : null}
+                    </span>
                     <span className="muted small">{viaLabel(r)}{r.packageName ? ` · ${r.packageName}` : ""} · {STATUS[r.status]}{r.source === "fitune" ? " · reservó en Fitune" : ""}</span>
                     {r.platformCap ? <span className="roster-cap"><BadgePercent className="inline-icon" aria-hidden /> {r.platformCap.platform} {r.platformCap.visits}/{r.platformCap.cap} este mes · ofrécele un paquete</span> : null}
                     {r.healthNotes ? <span className="roster-health"><TriangleAlert className="inline-icon" aria-hidden /> {r.healthNotes}</span> : null}

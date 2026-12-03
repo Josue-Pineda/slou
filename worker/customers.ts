@@ -211,7 +211,7 @@ export function registerCustomerRoutes(app: Hono<AppEnv>) {
       logChange(c.env, member.id, c.get("user").id, "delete", { name: [`${member.first_name ?? ""} ${member.last_name ?? ""}`.trim(), null] }),
       c.env.DB.prepare(
         `UPDATE users SET email = '', first_name = NULL, last_name = NULL, phone = NULL, photo_url = NULL,
-           google_sub = NULL, apple_sub = NULL, email_verified_at = NULL, marketing_opt_in = 0, birthday = NULL, favorite_product_id = NULL, referral_source = NULL, public_id = ?, deleted_at = ? WHERE id = ?`,
+           google_sub = NULL, apple_sub = NULL, email_verified_at = NULL, marketing_opt_in = 0, birthday = NULL, favorite_product_id = NULL, referral_source = NULL, weekly_goal = NULL, notify_nudges = 0, public_id = ?, deleted_at = ? WHERE id = ?`,
       ).bind(randomToken(16), now(), member.id),
       c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(member.id),
       c.env.DB.prepare("DELETE FROM device_tokens WHERE user_id = ?").bind(member.id),

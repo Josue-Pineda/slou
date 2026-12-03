@@ -20,5 +20,5 @@ data class KioskRoster(val date: String, val current: Klass? = null, val next: U
     data class Upcoming(val time: String, val opensAt: String)
 
     @Serializable
-    data class Booking(val id: String, val name: String, val status: String)
+    data class Booking(val id: String, val name: String, val status: String, val milestoneTag: String? = null)
 }

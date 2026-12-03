@@ -37,11 +37,17 @@ import mx.com.sloustudio.app.ui.components.ToggleRow
 import mx.com.sloustudio.app.ui.theme.Slou
 
 @Composable
-fun NotificationSettings(reminderHours: Int? = null) {
+fun NotificationSettings(
+    reminderHours: Int? = null,
+    notifyNudges: Boolean = true,
+    onToggleNudges: (suspend (Boolean) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var denied by remember { mutableStateOf(false) }
     var allowed by remember { mutableStateOf(Reminders.permitted()) }
+    var nudgesBusy by remember { mutableStateOf(false) }
+    var nudgesError by remember { mutableStateOf<String?>(null) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { allowed = Reminders.permitted() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         allowed = granted && Reminders.permitted()
@@ -56,7 +62,7 @@ fun NotificationSettings(reminderHours: Int? = null) {
                 else if (Build.VERSION.SDK_INT >= 33 && !Reminders.permitted()) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 else scope.launch { Reminders.enable() }
             }
-        }, if (Reminders.busy) "Actualizando…" else "Recordatorios de clase")
+        }, if (Reminders.busy) "Actualizando…" else "Recordatorios de clase y lista de espera")
         Text(
             if (reminderHours != null && reminderHours > 0) {
                 "Te avisamos $reminderHours ${if (reminderHours == 1) "hora" else "horas"} antes de cada clase y cuando se libere un lugar en lista de espera."
@@ -65,6 +71,22 @@ fun NotificationSettings(reminderHours: Int? = null) {
             },
             style = MaterialTheme.typography.bodyMedium, color = Slou.muted,
         )
+        if (onToggleNudges != null) {
+            ToggleRow(notifyNudges, { on ->
+                if (!nudgesBusy) {
+                    scope.launch {
+                        nudgesBusy = true; nudgesError = null
+                        runCatching { onToggleNudges(on) }.onFailure { nudgesError = "No se pudo guardar tu preferencia." }
+                        nudgesBusy = false
+                    }
+                }
+            }, if (nudgesBusy) "Guardando…" else "Avisos de paquetes e hitos")
+            Text(
+                "Aviso si tu paquete vence pronto, felicitación al cumplir un hito y recordatorio suave si llevas dos semanas sin venir.",
+                style = MaterialTheme.typography.bodyMedium, color = Slou.muted,
+            )
+            nudgesError?.let { Text(it, color = Slou.danger, style = MaterialTheme.typography.bodySmall) }
+        }
         if (BuildConfig.DEBUG && Reminders.enabled && allowed) {
             LinkButton("Probar notificación", { scope.launch { Reminders.test() } }, enabled = !Reminders.busy, icon = Lucide.Bell)
             LinkButton("Probar aviso en este teléfono", { Reminders.localTest() }, icon = Lucide.BellRing)

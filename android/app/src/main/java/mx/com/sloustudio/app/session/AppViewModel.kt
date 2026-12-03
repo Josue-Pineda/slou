@@ -9,7 +9,9 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import mx.com.sloustudio.app.data.Api
 import mx.com.sloustudio.app.data.ApiError
+import mx.com.sloustudio.app.data.ClientPreferences
 import mx.com.sloustudio.app.data.CodeSent
+import mx.com.sloustudio.app.data.ForSale
 import mx.com.sloustudio.app.data.Me
 import mx.com.sloustudio.app.data.MyStats
 import mx.com.sloustudio.app.data.Post
@@ -30,6 +32,8 @@ class AppViewModel : ViewModel() {
     var schedule by mutableStateOf<Schedule?>(null); private set
     var latestPost by mutableStateOf<Post?>(null); private set
     var myStats by mutableStateOf<MyStats?>(null); private set
+    var forSale by mutableStateOf<ForSale?>(null); private set
+    var pendingClassToBook by mutableStateOf<Schedule.Klass?>(null)
     var accountLinkPending by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var tab by mutableStateOf<String?>(null)
@@ -113,6 +117,16 @@ class AppViewModel : ViewModel() {
     suspend fun refreshHomeExtras() {
         latestPost = runCatching { Api.get<PostList>("/community/posts") }.getOrNull()?.posts?.firstOrNull() ?: latestPost
         myStats = runCatching { Api.get<MyStats>("/me/stats") }.getOrNull() ?: myStats
+        forSale = runCatching { Api.get<ForSale>("/me/packages/for-sale") }.getOrNull() ?: forSale
+    }
+
+    suspend fun updatePreferences(weeklyGoal: Int? = null, notifyNudges: Boolean? = null) {
+        Api.patch("/me/preferences", ClientPreferences(weeklyGoal = weeklyGoal, notifyNudges = notifyNudges))
+        if (weeklyGoal != null) myStats = myStats?.copy(weeklyGoal = weeklyGoal)
+        if (notifyNudges != null) {
+            myStats = myStats?.copy(notifyNudges = notifyNudges)
+            schedule = schedule?.copy(notifyNudges = notifyNudges)
+        }
     }
 
     /** A door (code, Google, profile completed) just opened a session: offer the fingerprint, then load. */
@@ -168,7 +182,7 @@ class AppViewModel : ViewModel() {
     }
 
     private fun clearAccount() {
-        me = null; schedule = null; latestPost = null; myStats = null; tab = null
+        me = null; schedule = null; latestPost = null; myStats = null; forSale = null; pendingClassToBook = null; tab = null
         showMine = false; error = null; offerBiometric = false; offerAfterLogin = false
         sale = SaleState(viewModelScope)
     }

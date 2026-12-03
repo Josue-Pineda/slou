@@ -138,8 +138,16 @@ struct RosterView: View {
                 .font(.headline.monospacedDigit()).foregroundStyle(.white)
                 .frame(width: 32, height: 32).background(p.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text(r.name).font(.headline).foregroundStyle(Color.ink)
-                if r.firstVisit == 1 { Text("Primera visita").font(.caption).foregroundStyle(Color.muted) }
+                HStack(spacing: 6) {
+                    Text(r.name).font(.headline).foregroundStyle(Color.ink)
+                    if let tag = r.milestoneTag, !tag.isEmpty {
+                        Text(tag).font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.warnText)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Color.warnBg, in: Capsule())
+                    }
+                }
+                if r.milestoneTag == nil && r.firstVisit == 1 { Text("Primera visita").font(.caption).foregroundStyle(Color.muted) }
                 Text([Platform.label(via: r.via ?? "package", platform: r.platform), r.packageName, r.source == "fitune" ? "reservó en Fitune" : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Color.muted)
                 if let c = r.platformCap {

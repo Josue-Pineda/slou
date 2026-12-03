@@ -106,7 +106,12 @@ struct AccountView: View {
                 }
                 Section {
                     Toggle(isOn: Binding(get: { reminders.on }, set: { want in Task { want ? await reminders.enable() : await reminders.disable() } })) {
-                        Label("Recordatorios de clase", systemImage: "bell")
+                        Label("Recordatorios de clase y lista de espera", systemImage: "bell")
+                    }
+                    Toggle(isOn: Binding(get: { model.notifyNudges }, set: { want in
+                        Task { try? await model.updatePreferences(notifyNudges: want) }
+                    })) {
+                        Label("Avisos de paquetes e hitos", systemImage: "sparkles")
                     }
                     if reminders.on { Button("Probar notificación") { Task { await reminders.test() } } }
                     if let s = reminders.status { Text(s).font(.footnote).foregroundStyle(Color.muted) }

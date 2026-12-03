@@ -1,11 +1,15 @@
 import SwiftUI
 
-// A client's home follows her practice: identity, consistency, next visit and credits.
+// A client's home follows her practice: identity, consistency, routine shortcut,
+// onboarding progress, milestones, next visit and credits.
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var stats: MyStats?
     @State private var error: String?
     @State private var buying = false
+    @State private var shareMilestone: Int?
+
+    private struct MilestoneItem: Identifiable { let value: Int; var id: Int { value } }
 
     var body: some View {
         NavigationStack {
@@ -28,7 +32,43 @@ struct HomeView: View {
                     }
                     PackageCard { buying = true }
                     NextClassCard()
-                    if let stats { MonthlyPractice(stats: stats) }
+                    if model.nextBooking == nil,
+                       let routine = model.schedule?.routineSuggestion,
+                       let klass = model.schedule?.classes.first(where: { $0.date == routine.date && $0.time == routine.time }) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label(routine.reason, systemImage: "calendar.badge.plus").font(.tag).foregroundStyle(Color.ink)
+                            Text("\(routine.name) · \(Fmt.time(routine.time))").font(.headline).foregroundStyle(Color.ink)
+                            Text("\(Fmt.long(routine.date)) · con \(routine.teacher)").font(.subheadline).foregroundStyle(Color.bodyText)
+                            Button("Reservar este horario") {
+                                model.pendingClassToBook = klass
+                                model.showMine = false
+                                model.tab = "reservar"
+                            }.font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                        }
+                        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    }
+                    if let stage = stats?.welcomeStage {
+                        WelcomeGuideCard(stage: stage) {
+                            model.showMine = false
+                            model.tab = "reservar"
+                        }
+                    }
+                    if let stats, stats.total > 0 {
+                        MilestoneProgressCard(
+                            stats: stats,
+                            onBook: { model.showMine = false; model.tab = "reservar" },
+                            onShare: { shareMilestone = $0 }
+                        )
+                    }
+                    if let stats {
+                        MonthlyPractice(stats: stats) { goal in
+                            Task {
+                                try? await model.updatePreferences(weeklyGoal: goal)
+                                await reload()
+                            }
+                        }
+                    }
                     HStack {
                         SectionTitle("Tu práctica en números")
                         Spacer()
@@ -60,14 +100,29 @@ struct HomeView: View {
             .refreshable { await reload() }
             .task { await reload() }
             .sheet(isPresented: $buying) { BuyPackagesView() }
+            .sheet(item: Binding(
+                get: { shareMilestone.map(MilestoneItem.init) },
+                set: { shareMilestone = $0?.value }
+            )) { item in
+                MilestoneCelebrationSheet(milestone: item.value, clientName: model.me?.user.name ?? "")
+            }
         }
     }
 
     private func reload() async {
         error = nil
         await model.refresh()
-        do { stats = try await API.shared.get("/me/stats", as: MyStats.self) }
-        catch { self.error = error.localizedDescription }
+        do {
+            let loaded = try await API.shared.get("/me/stats", as: MyStats.self)
+            stats = loaded
+            if let hit = loaded.justHitMilestone {
+                let last = UserDefaults.standard.integer(forKey: "slouLastCelebratedMilestone")
+                if hit > last {
+                    UserDefaults.standard.set(hit, forKey: "slouLastCelebratedMilestone")
+                    shareMilestone = hit
+                }
+            }
+        } catch { self.error = error.localizedDescription }
         if let issue = model.error { error = issue }
     }
 }
@@ -90,20 +145,48 @@ struct PackageCard: View {
     var showDetails = true
     var buy: () -> Void
     var body: some View {
+        let p = model.currentPack
+        let urgent = p?.urgency == "expiring" || p?.urgency == "low"
+        let accent: Color = urgent ? .warnText : .muted
         VStack(alignment: .leading, spacing: 12) {
-            HStack { TagText("TU PAQUETE"); Spacer(); Image(uiImage: PilatesSymbol.packages.image).renderingMode(.template).foregroundStyle(Color.muted).accessibilityHidden(true) }
-            if let p = model.currentPack {
+            HStack(spacing: 8) {
+                TagText("TU PAQUETE", color: accent)
+                if p?.urgency == "expiring", let d = p?.daysLeft {
+                    Text(d == 0 ? "Vence hoy" : d == 1 ? "Vence en 1 día" : "Vence en \(d) días")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(Color.surface)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Color.warnText, in: Capsule())
+                } else if p?.urgency == "low" {
+                    Text("Última clase")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(Color.surface)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Color.warnText, in: Capsule())
+                }
+                Spacer()
+                Image(uiImage: PilatesSymbol.packages.image).renderingMode(.template).foregroundStyle(accent).accessibilityHidden(true)
+            }
+            if let p {
                 Text(p.name).font(.title2.weight(.semibold))
                 if let left = p.left, let total = p.credits, total > 0 {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("\(left)").font(.largeTitle.weight(.semibold)).monospacedDigit()
                         Text("de \(total) clases disponibles").foregroundStyle(Color.bodyText)
                     }
-                    ProgressView(value: Double(max(0, min(left, total))), total: Double(total)).tint(Color.ink)
-
+                    ProgressView(value: Double(max(0, min(left, total))), total: Double(total)).tint(urgent ? Color.warnText : Color.ink)
                 } else { Text("Clases ilimitadas").font(.title3.weight(.medium)) }
-                if let expires = p.expiresOn { Label("Vigente hasta el \(Fmt.long(expires).lowercased())", systemImage: "calendar").font(.subheadline).foregroundStyle(Color.muted) }
-                if showDetails { Button("Ver mis paquetes") { model.tab = "paquetes" }.font(.subheadline.weight(.semibold)) }
+                if p.urgency == "expiring" {
+                    Text(p.expiresOn.map { "Aprovecha tus clases antes del \(Fmt.long($0).lowercased())." } ?? "Aprovecha tus clases antes del vencimiento.")
+                        .font(.subheadline).foregroundStyle(Color.warnText)
+                    Button("Reservar ahora") { model.showMine = false; model.tab = "reservar" }
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.warnText)
+                } else if p.urgency == "low" {
+                    Text("Te queda 1 clase disponible en este paquete.").font(.subheadline).foregroundStyle(Color.warnText)
+                    Button("Renovar paquete", action: buy)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.warnText)
+                } else {
+                    if let expires = p.expiresOn { Label("Vigente hasta el \(Fmt.long(expires).lowercased())", systemImage: "calendar").font(.subheadline).foregroundStyle(Color.muted) }
+                    if showDetails { Button("Ver mis paquetes") { model.tab = "paquetes" }.font(.subheadline.weight(.semibold)) }
+                }
             } else if model.schedule == nil {
                 Text("Consultando tus créditos…").foregroundStyle(Color.muted)
             } else {
@@ -113,28 +196,46 @@ struct PackageCard: View {
             }
         }
         .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.practice, in: RoundedRectangle(cornerRadius: 20))
+        .background(urgent ? Color.warnBg : Color.practice, in: RoundedRectangle(cornerRadius: 20))
     }
 }
 
 struct MonthlyPractice: View {
     let stats: MyStats
+    var onChangeGoal: ((Int) -> Void)? = nil
     private var days: [MyStats.Day] { stats.monthDays ?? [] }
     private var offset: Int { days.first.map { (Calendar.current.component(.weekday, from: Fmt.day($0.date)) + 5) % 7 } ?? 0 }
     var body: some View {
+        let goal = stats.weeklyGoal ?? 2
+        let weekCount = stats.thisWeekCount ?? 0
         Panel {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
                     TagText("TU CONSTANCIA")
-                    Text(days.first.map { Fmt.monthYear($0.date).firstUpper } ?? "Este mes").font(.title3.weight(.semibold))
+                    Text(stats.returnedAfterBreak == true ? "Qué gusto tenerte de vuelta" : (days.first.map { Fmt.monthYear($0.date).firstUpper } ?? "Este mes")).font(.title3.weight(.semibold))
                 }
                 Spacer()
                 Text("\(stats.thisMonth) clases").font(.headline)
             }
             HStack {
-                Label("\(stats.streakWeeks) semanas de racha", systemImage: "flame")
+                Label(stats.streakWeeks > 0 ? "\(stats.streakWeeks) \(stats.streakWeeks == 1 ? "semana" : "semanas") de racha" : "Cada visita cuenta", systemImage: "flame")
                 Spacer()
             }.font(.subheadline).foregroundStyle(Color.bodyText)
+            if let onChangeGoal {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Meta semanal: \(weekCount) de \(goal) \(goal == 1 ? "clase" : "clases")").font(.caption).foregroundStyle(Color.muted)
+                    HStack(spacing: 6) {
+                        ForEach(1...5, id: \.self) { n in
+                            Button("\(n)/sem") { onChangeGoal(n) }
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(goal == n ? Color.ink : Color.passMid, in: Capsule())
+                                .foregroundStyle(goal == n ? Color.surface : Color.ink)
+                                .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
             if !days.isEmpty {
                 DisclosureGroup("Ver mis visitas del mes") {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 7) {

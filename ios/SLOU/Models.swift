@@ -28,25 +28,32 @@ struct Me: Decodable {
 
 struct Schedule: Decodable {
     struct Waiver: Decodable { let accepted: Bool; let text: String }
-    struct Pack: Decodable, Identifiable { let id: String; let name: String; let credits: Int?; let left: Int?; let expiresOn: String? }
+    struct Pack: Decodable, Identifiable {
+        let id: String; let name: String; let credits: Int?; let left: Int?; let expiresOn: String?
+        let productId: String?; let used: Int?; let daysLeft: Int?; let urgency: String?
+    }
     struct Mine: Decodable { let id: String; let bed: Int?; let status: String; let position: Int? }
     struct Klass: Decodable, Identifiable {
         struct Details: Decodable { let description: String?; let durationMinutes: Int?; let level: String?; let imageUrl: String? }
         let date: String; let time: String; let name: String; let teacher: String
         let teacherId: String?; let classTypeId: String?; let details: Details?
         let takenBeds: [Int]; let free: Int; let waitlist: Int; let started: Bool; let mine: Mine?
+        let waitlistCount: Int?; let freeCancelUntil: String?; let freeCancelLocal: String?
         var id: String { "\(date) \(time)" }
     }
     struct Booking: Decodable, Identifiable { let id: String; let date: String; let time: String; let bed: Int?; let status: String; let position: Int? }
+    struct RoutineSuggestion: Decodable { let date: String; let time: String; let name: String; let teacher: String; let free: Int; let reason: String }
 
     let cancellationPolicy: String?
     let open: Bool
     let cancelHours: Int
     let beds: Int
+    let notifyNudges: Bool?
     let waiver: Waiver
     let packages: [Pack]
     let classes: [Klass]
     let bookings: [Booking]
+    let routineSuggestion: RoutineSuggestion?
 }
 
 // Dates arrive as plain "YYYY-MM-DD" and "HH:MM" in the studio's time.

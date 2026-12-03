@@ -9,6 +9,9 @@ final class AppModel: ObservableObject {
     @Published var phase: Phase = .loading
     @Published var me: Me?
     @Published var schedule: Schedule?
+    @Published var forSale: ForSale?
+    @Published var pendingClassToBook: Schedule.Klass?
+    @Published var notifyNudges = true
     @Published var error: String?
     @Published var tab = "inicio"
     @Published var showMine = false
@@ -63,9 +66,21 @@ final class AppModel: ObservableObject {
     }
 
     func refreshSchedule() async {
-        do { schedule = try await API.shared.get("/me/schedule", as: Schedule.self); error = nil }
-        catch { self.error = error.localizedDescription }
+        do {
+            let loaded = try await API.shared.get("/me/schedule", as: Schedule.self)
+            schedule = loaded
+            if let nudges = loaded.notifyNudges { notifyNudges = nudges }
+            error = nil
+        } catch { self.error = error.localizedDescription }
+        if let sale = try? await API.shared.get("/me/packages/for-sale", as: ForSale.self) { forSale = sale }
         await NearStudio.shared.schedule(next: todaysClass)
+    }
+
+    private struct PreferencesBody: Encodable { let weeklyGoal: Int?; let notifyNudges: Bool? }
+
+    func updatePreferences(weeklyGoal: Int? = nil, notifyNudges: Bool? = nil) async throws {
+        try await API.shared.patch("/me/preferences", body: PreferencesBody(weeklyGoal: weeklyGoal, notifyNudges: notifyNudges))
+        if let notifyNudges { self.notifyNudges = notifyNudges }
     }
 
     func signOut() async {

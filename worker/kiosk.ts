@@ -4,6 +4,7 @@ import type { AppEnv, Env } from "./env";
 import { endSession, requireRole } from "./auth";
 import { now, randomToken, sha256, toSessionUser, USER_COLUMNS, type UserRow } from "./db";
 import { classesBetween, kioskCheckIn, kioskRosterAttendance, type BookingRow, type ClassRow } from "./bookings";
+import { milestoneTagsForRoster } from "./mystats";
 import { localToday, rosterOpensAt } from "./util";
 
 const COOKIE = "slou_kiosk";
@@ -53,11 +54,14 @@ export function registerKioskRoutes(app: Hono<AppEnv>) {
   app.get("/kiosk", kiosk, (c) => c.json({ today: localToday(c.env), studioName: c.env.STUDIO_NAME }));
   app.get("/kiosk/roster", kiosk, async (c) => {
     const { date, current, next } = await rosterNow(c.env);
-    const bookings = current ? (await c.env.DB.prepare(`SELECT b.id, b.status,
+    const raw = current ? (await c.env.DB.prepare(`SELECT b.id, b.user_id AS userId, b.status,
       TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) AS name
       FROM bookings b JOIN users u ON u.id = b.user_id
       WHERE b.class_date = ? AND b.class_time = ? AND b.status IN ('booked', 'attended', 'no_show') AND u.deleted_at IS NULL
-      ORDER BY name COLLATE NOCASE, b.id`).bind(date, current.time).all<{ id: string; name: string; status: string }>()).results : [];
+      ORDER BY name COLLATE NOCASE, b.id`).bind(date, current.time).all<{ id: string; userId: string; name: string; status: string }>()).results : [];
+    const tags = current && raw.length ? await milestoneTagsForRoster(c.env, date, current.time, raw.map((r) => r.userId)) : new Map<string, string>();
+    // Keep userId private from the kiosk; only expose the discrete attendance milestone tag.
+    const bookings = raw.map(({ userId, ...r }) => ({ ...r, milestoneTag: tags.get(userId) ?? null }));
     return c.json({
       date, current: current ? { time: current.time, name: current.name, teacher: current.teacher } : null,
       next: next ? { time: next.time, opensAt: new Date(rosterOpensAt(c.env, date, next.time)).toISOString() } : null,

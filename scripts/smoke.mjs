@@ -2014,5 +2014,70 @@ check("anonymous gets 401", (await client()("GET", "/me")).status === 401);
   if (alertTeacherId) await admin("PATCH", `/admin/finance/teachers/${alertTeacherId}`, { active: false });
 }
 
+// ---------- Client experience Phases 1-4: schedule transparency, urgency, milestones, preferences, staff badges ----------
+{
+  const cx = client();
+  const todayMmDd = todayIso.slice(5, 10);
+  const cxReg = await register(cx, {
+    firstName: "Motiva", lastName: `C${run}`, phone: `59${phoneSeed}9`,
+    email: `motiva-${run}@slou.test`, birthday: todayMmDd,
+  });
+  const cxUser = cxReg.body?.user;
+  // Create a 1-class package expiring in 3 days so urgency is 'expiring', plus a class today.
+  const cxPack = (await admin("POST", "/staff/catalog", {
+    name: `Pack Urgencia ${run}`, category: "other", priceCents: 35000,
+    package: { credits: 1, days: 4 },
+  })).body?.product;
+  await sell(admin, {
+    customerPublicId: cxUser.publicId, items: [{ productId: cxPack.id, qty: 1 }], paymentMethod: "card",
+  });
+  await admin("PUT", "/admin/booking-settings", { clientBooking: true });
+  await admin("POST", "/staff/classes/extra", { date: tomorrow, time: "18:30", teacherId: meli });
+  await cx("POST", "/me/waiver", { accept: true, notes: "" });
+
+  const sch1 = (await cx("GET", "/me/schedule")).body;
+  const cls1 = sch1?.classes?.find((k) => k.date === tomorrow && k.time === "18:30");
+  const pack1 = sch1?.packages?.find((p) => p.name === `Pack Urgencia ${run}`);
+  check("client ux: schedule exposes waitlistCount, freeCancelLocal, daysLeft and urgency",
+    typeof cls1?.waitlistCount === "number" && typeof cls1?.freeCancelLocal === "string" && cls1.freeCancelLocal.length === 16
+    && typeof cls1?.freeCancelUntil === "string" && pack1?.urgency === "expiring" && typeof pack1?.daysLeft === "number" && pack1.daysLeft <= 4
+    && sch1?.notifyNudges === true,
+    { cls1, pack1, notifyNudges: sch1?.notifyNudges });
+
+  const prefsBad = await cx("PATCH", "/me/preferences", { weeklyGoal: 9 });
+  const prefsOk = await cx("PATCH", "/me/preferences", { weeklyGoal: 4, notifyNudges: false });
+  const prefsGet = (await cx("GET", "/me/preferences")).body;
+  check("client ux: preferences persist weeklyGoal and notifyNudges with validation",
+    prefsBad.status === 400 && prefsOk.status === 200 && prefsGet?.weeklyGoal === 4 && prefsGet?.notifyNudges === false,
+    { prefsBad: prefsBad.status, prefsOk: prefsOk.body, prefsGet });
+
+  const statsBefore = (await cx("GET", "/me/stats")).body;
+  check("client ux: new client has welcomeStage 0/3 and custom weeklyGoal",
+    statsBefore?.welcomeStage?.done === 0 && statsBefore?.welcomeStage?.target === 3 && statsBefore?.weeklyGoal === 4 && statsBefore?.notifyNudges === false,
+    statsBefore);
+
+  const bk = await cx("POST", "/me/bookings", { date: tomorrow, time: "18:30" });
+  const roster = (await admin("GET", `/staff/bookings/roster?date=${tomorrow}&time=18:30`)).body;
+  const cxRow = roster?.bookings?.find((r) => r.userId === cxUser.id);
+  check("client ux: staff roster shows 1ª clase milestone tag for first-timer",
+    bk.status === 200 && cxRow?.milestoneTag === "1ª clase", { bk: bk.status, cxRow });
+
+  // Also test birthday + 1ª clase tag when class is on today's date!
+  await admin("POST", "/staff/classes/extra", { date: todayIso, time: "22:30", teacherId: meli });
+  const bkToday = await admin("POST", "/staff/bookings", { userId: cxUser.id, date: todayIso, time: "22:30", via: "courtesy" });
+  const rosterToday = (await admin("GET", `/staff/bookings/roster?date=${todayIso}&time=22:30`)).body;
+  const cxTodayRow = rosterToday?.bookings?.find((r) => r.userId === cxUser.id);
+  check("client ux: staff roster combines birthday and 1ª clase on her birthday",
+    bkToday.status === 200 && cxTodayRow?.milestoneTag === "Cumpleaños · 1ª clase", cxTodayRow);
+
+  // Check in today's class -> stats total becomes 1 and justHitMilestone === 1.
+  await admin("POST", `/staff/bookings/${bkToday.body.booking.id}/checkin`, {});
+  const statsAfter = (await cx("GET", "/me/stats")).body;
+  check("client ux: check-in advances welcomeStage to 1/3 and triggers milestone 1",
+    statsAfter?.total === 1 && statsAfter?.reachedMilestone === 1 && statsAfter?.justHitMilestone === 1
+    && statsAfter?.welcomeStage?.done === 1 && statsAfter?.classesToNextMilestone === 4,
+    statsAfter);
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
 process.exit(failures ? 1 : 0);

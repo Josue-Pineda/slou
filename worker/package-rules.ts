@@ -3,6 +3,17 @@ import type { AppEnv } from "./env";
 import { requireRole } from "./auth";
 import { now } from "./db";
 
+export const TAKES_CREDIT = "('booked', 'attended', 'no_show', 'late_cancel')";
+
+// Classes a package has used: attendance imported from Fitune, plus every app
+// booking that holds or spent a credit. App attendance is mirrored into
+// client_visits with source 'slou', so it is left out of the first count, and so
+// is a Fitune visit whose class was brought over as a booking (counted there).
+export const USED_SQL = (p = "p") => `(
+  (SELECT COUNT(*) FROM client_visits v WHERE v.package_id = ${p}.id AND v.status = 'attended' AND v.source <> 'slou'
+     AND NOT EXISTS (SELECT 1 FROM bookings x WHERE x.external_id = v.external_id))
+  + (SELECT COUNT(*) FROM bookings b WHERE b.package_id = ${p}.id AND b.status IN ${TAKES_CREDIT}))`;
+
 export interface PackageRules { weekdays?: number[]; startsAt?: string | null; endsAt?: string | null; dailyLimit?: number | null; firstPurchaseOnly?: boolean }
 export function parseRules(raw: string): PackageRules { return JSON.parse(raw) as PackageRules; }
 export function validRules(value: unknown): value is PackageRules {
@@ -22,6 +33,20 @@ export function permitsTime(rules: PackageRules, date: string, time: string) {
 export function rulesLabel(r: PackageRules) {
   const days = ["", "lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
   return [r.weekdays?.map((d) => days[d]).join(", "), r.startsAt || r.endsAt ? `${r.startsAt ?? "00:00"}–${r.endsAt ?? "23:59"}` : null, r.dailyLimit ? `Máximo ${r.dailyLimit} clase(s) al día` : null, r.firstPurchaseOnly ? "Una compra inicial por clienta" : null].filter(Boolean).join(" · ");
+}
+export function rulesTags(r: PackageRules, daysValid: number | null): string[] {
+  const days = ["", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+  const tags: string[] = [];
+  if (daysValid) tags.push(`Vigencia ${daysValid} ${daysValid === 1 ? "día" : "días"}`);
+  if (r.weekdays?.length) {
+    const sorted = [...r.weekdays].sort((a, b) => a - b);
+    const isMonFri = sorted.length === 5 && sorted[0] === 1 && sorted[4] === 5;
+    tags.push(isMonFri ? "Lun–vie" : sorted.map((d) => days[d]).join(", "));
+  }
+  if (r.startsAt || r.endsAt) tags.push(`${r.startsAt ?? "00:00"}–${r.endsAt ?? "23:59"}`);
+  if (r.dailyLimit) tags.push(`Máx. ${r.dailyLimit} al día`);
+  if (r.firstPurchaseOnly) tags.push("Solo primera compra");
+  return tags;
 }
 export function registerPackageRuleRoutes(app: Hono<AppEnv>) {
   app.get("/admin/packages/rules", requireRole("admin"), async (c) => {

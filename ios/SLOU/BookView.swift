@@ -34,6 +34,21 @@ struct BookView: View {
                             if let s = model.schedule, !s.open {
                                 Panel { Text("Muy pronto vas a reservar aquí. Por ahora, reserva en recepción.") }
                             }
+                            if let s = model.schedule, s.open,
+                               let routine = s.routineSuggestion,
+                               let klass = s.classes.first(where: { $0.date == routine.date && $0.time == routine.time }) {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        TagText(routine.reason.uppercased(), color: .ink)
+                                        Text("\(routine.name) · \(Fmt.time(routine.time))").font(.headline).foregroundStyle(Color.ink)
+                                        Text("\(Fmt.long(routine.date)) · con \(routine.teacher)").font(.caption).foregroundStyle(Color.muted)
+                                    }
+                                    Spacer()
+                                    Button("Reservar") { day = klass.date; picked = klass }
+                                        .buttonStyle(.borderedProminent).tint(Color.ink)
+                                }
+                                .padding(16).background(Color.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            }
                             if model.schedule == nil && model.error == nil { SkeletonList(rows: 4) }
                             if !days.isEmpty {
                                 VStack(alignment: .leading, spacing: 12) {
@@ -57,8 +72,20 @@ struct BookView: View {
                                             }
                                         }
                                     }
+                                    // Quick 1-tap filter chips
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 8) {
+                                            QuickChip(title: "Mañana", active: period == "morning") { period = period == "morning" ? "" : "morning" }
+                                            QuickChip(title: "Tarde", active: period == "afternoon") { period = period == "afternoon" ? "" : "afternoon" }
+                                            QuickChip(title: "Con lugares", active: available) { available.toggle() }
+                                            if !teacher.isEmpty || !classType.isEmpty || !period.isEmpty || available {
+                                                Button("Limpiar") { teacher = ""; classType = ""; period = ""; available = false }
+                                                    .font(.caption.weight(.semibold)).foregroundStyle(Color.ink)
+                                            }
+                                        }
+                                    }
                                 }
-                                DisclosureGroup("Filtrar clases") {
+                                DisclosureGroup("Más filtros") {
                                     VStack(alignment: .leading, spacing: 12) {
                                         Picker("Maestra", selection: $teacher) {
                                             Text("Todas").tag("")
@@ -71,11 +98,6 @@ struct BookView: View {
                                             ForEach(Array(Dictionary((model.schedule?.classes ?? []).map { ($0.classTypeId ?? $0.name, $0.name) }, uniquingKeysWith: { a, _ in a }).keys).sorted(), id: \.self) { id in
                                                 Text(model.schedule?.classes.first { ($0.classTypeId ?? $0.name) == id }?.name ?? id).tag(id)
                                             }
-                                        }
-                                        Picker("Horario", selection: $period) { Text("Todo el día").tag(""); Text("Mañana").tag("morning"); Text("Tarde").tag("afternoon") }
-                                        Toggle("Con lugares", isOn: $available)
-                                        if !teacher.isEmpty || !classType.isEmpty || !period.isEmpty || available {
-                                            Button("Limpiar filtros", systemImage: "xmark") { teacher = ""; classType = ""; period = ""; available = false }
                                         }
                                     }
                                 }
@@ -99,15 +121,42 @@ struct BookView: View {
             .toolbar {
                 if model.showMine { ToolbarItem(placement: .topBarTrailing) { Button("Explorar") { model.showMine = false } } }
             }
-            .task { await model.refreshSchedule() }
+            .task {
+                await model.refreshSchedule()
+                consumePendingClass()
+            }
+            .onChange(of: model.pendingClassToBook?.id) { _, _ in consumePendingClass() }
             .sheet(item: $picked) { k in BookSheet(k: k).environmentObject(model).presentationDetents([.large]) }
         }
+    }
+
+    private func consumePendingClass() {
+        guard let k = model.pendingClassToBook else { return }
+        day = k.date
+        picked = k
+        model.pendingClassToBook = nil
+    }
+}
+
+private struct QuickChip: View {
+    let title: String
+    let active: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(title, action: action)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(active ? Color.ink : Color.surface, in: Capsule())
+            .foregroundStyle(active ? Color.surface : Color.ink)
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
 struct ClassRow: View {
     let k: Schedule.Klass
     var body: some View {
+        let waitN = k.waitlistCount ?? k.waitlist
         HStack(alignment: .top, spacing: 14) {
             VStack(spacing: 5) {
                 Text(Fmt.time(k.time)).font(.subheadline.weight(.semibold).monospacedDigit())
@@ -117,7 +166,10 @@ struct ClassRow: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text(k.name).font(.headline).foregroundStyle(Color.ink)
                 Text("con \(k.teacher)").font(.subheadline).foregroundStyle(Color.muted)
-                Text(k.mine != nil ? (k.mine?.status == "waitlist" ? "En espera" : "Lugar reservado") : k.started ? "Empezó" : k.free > 0 ? "\(k.free) \(k.free == 1 ? "lugar disponible" : "lugares disponibles")" : "Lista de espera")
+                Text(k.mine != nil ? (k.mine?.status == "waitlist" ? "En espera" : "Lugar reservado")
+                     : k.started ? "Empezó"
+                     : k.free > 0 ? "\(k.free) \(k.free == 1 ? "lugar disponible" : "lugares disponibles")"
+                     : waitN > 0 ? "Llena · \(waitN) en espera" : "Lista de espera")
                     .font(.caption.weight(.semibold)).foregroundStyle(k.free > 0 || k.mine != nil ? Color.ok : Color.muted)
             }.frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.muted).padding(.top, 5)
@@ -131,37 +183,101 @@ struct BookSheet: View {
     @Environment(\.dismiss) private var dismiss
     let k: Schedule.Klass
     @State private var busy = false
+    @State private var renewBusy = false
     @State private var error: String?
+    @State private var noCredits = false
+    @State private var confirmedWaitlist: Bool?
     @State private var waiverNotes = ""
     @State private var askWaiver = false
+    @State private var buying = false
+    @State private var checkoutPage: WebPage?
+
+    private var recommendedPack: ForSale.Pack? {
+        guard let fs = model.forSale, fs.enabled, let id = fs.recommendedId else { return nil }
+        return fs.packages.first { $0.id == id }
+    }
+
+    private func cancelDeadlineText() -> String? {
+        guard let raw = k.freeCancelLocal, raw.count >= 16 else { return nil }
+        let d = String(raw.prefix(10))
+        let t = String(raw.dropFirst(11).prefix(5))
+        return "\(Fmt.long(d).lowercased()) a las \(Fmt.time(t))"
+    }
 
     var body: some View {
         let s = model.schedule
         ScrollView {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(k.name).font(.title2.weight(.bold)).foregroundStyle(Color.ink)
-                Text("\(Fmt.long(k.date)) · \(Fmt.time(k.time)) · con \(k.teacher)").foregroundStyle(Color.bodyText)
-            }
-            if let url = k.details?.imageUrl, let imageURL = URL(string: url) {
-                AsyncImage(url: imageURL) { image in image.resizable().scaledToFit() } placeholder: { ProgressView() }
-            }
-            if let description = k.details?.description, !description.isEmpty { Text(description) }
-            if let duration = k.details?.durationMinutes { Label("\(duration) min", systemImage: "clock") }
-            if let level = k.details?.level, !level.isEmpty { Text(level).foregroundStyle(Color.muted) }
-            if let position = k.mine?.position { Text("Posición \(position) en espera").font(.headline) }
-            if let mine = k.mine {
-                Text(mine.status == "waitlist" ? "Estás en la lista de espera." : "Tu lugar está reservado.").foregroundStyle(Color.ok)
-            } else {
-                TagText("TU LUGAR EN CLASE")
-                Text(k.free == 0 ? "La clase está llena. Puedes unirte a la lista de espera." : "\(k.free) \(k.free == 1 ? "lugar disponible" : "lugares disponibles")")
-                    .font(.title3.weight(.semibold))
-                if let p = model.currentPack { Text("Se descuenta de \(p.name).").font(.subheadline).foregroundStyle(Color.muted) }
-                Button(busy ? "Reservando…" : k.free == 0 ? "Entrar a la lista de espera" : "Reservar lugar") {
-                    if s?.waiver.accepted == false { askWaiver = true } else { Task { await book() } }
+            if let waiting = confirmedWaitlist {
+                HStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 36)).foregroundStyle(Color.ok)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(waiting ? "Quedaste en lista de espera" : "¡Lugar reservado!")
+                            .font(.title2.weight(.bold)).foregroundStyle(Color.ink)
+                        Text("\(k.name) · \(Fmt.time(k.time))").font(.headline).foregroundStyle(Color.bodyText)
+                    }
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(busy || k.started || s?.open == false)
+                Text(waiting
+                     ? "Te avisaremos automáticamente en cuanto se libere un lugar."
+                     : "\(Fmt.long(k.date)) · con \(k.teacher).\nTrae calcetines antiderrapantes y llega 10 minutos antes.")
+                    .font(.subheadline).foregroundStyle(Color.bodyText)
+                Button("Reservar otra clase") { dismiss() }
+                    .buttonStyle(PrimaryButtonStyle())
+                Button("Ver mis reservas") {
+                    model.showMine = true
+                    dismiss()
+                }.font(.headline).foregroundStyle(Color.ink)
+            } else if noCredits {
+                Text("No tienes clases disponibles").font(.title2.weight(.bold)).foregroundStyle(Color.ink)
+                Text("Para reservar \(k.name) el \(Fmt.long(k.date)), necesitas una clase disponible para ese día.")
+                    .foregroundStyle(Color.bodyText)
+                if let rec = recommendedPack {
+                    Button(renewBusy ? "Abriendo pago…" : "Renovar \(rec.name) (\(Money.mxn(rec.priceCents)))") {
+                        Task { await renewDirect(rec) }
+                    }.buttonStyle(PrimaryButtonStyle()).disabled(renewBusy)
+                    Button("Ver todos los paquetes") { buying = true }
+                        .font(.headline).foregroundStyle(Color.ink)
+                } else {
+                    Button("Comprar clases") { buying = true }
+                        .buttonStyle(PrimaryButtonStyle())
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(k.name).font(.title2.weight(.bold)).foregroundStyle(Color.ink)
+                    Text("\(Fmt.long(k.date)) · \(Fmt.time(k.time)) · con \(k.teacher)").foregroundStyle(Color.bodyText)
+                }
+                if let url = k.details?.imageUrl, let imageURL = URL(string: url) {
+                    AsyncImage(url: imageURL) { image in image.resizable().scaledToFit() } placeholder: { ProgressView() }
+                }
+                if let description = k.details?.description, !description.isEmpty { Text(description) }
+                if let duration = k.details?.durationMinutes { Label("\(duration) min", systemImage: "clock") }
+                if let level = k.details?.level, !level.isEmpty { Text(level).foregroundStyle(Color.muted) }
+                if let position = k.mine?.position { Text("Posición \(position) en espera").font(.headline) }
+                if let mine = k.mine {
+                    Text(mine.status == "waitlist" ? "Estás en la lista de espera." : "Tu lugar está reservado.").foregroundStyle(Color.ok)
+                } else {
+                    let waitN = k.waitlistCount ?? k.waitlist
+                    TagText("TU LUGAR EN CLASE")
+                    Text(k.free > 0
+                         ? "\(k.free) \(k.free == 1 ? "lugar disponible" : "lugares disponibles")"
+                         : waitN > 0 ? "\(waitN) \(waitN == 1 ? "persona" : "personas") en lista de espera — te avisamos si se libera un lugar."
+                         : "La clase está llena — te avisamos si se libera un lugar.")
+                        .font(.title3.weight(.semibold))
+                    if let deadline = cancelDeadlineText() {
+                        Label("Cancelación sin costo hasta \(deadline).", systemImage: "clock")
+                            .font(.subheadline).foregroundStyle(Color.bodyText)
+                            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    Text("Trae calcetines antiderrapantes · llega 10 min antes.")
+                        .font(.footnote).foregroundStyle(Color.muted)
+                    if let p = model.currentPack { Text("Se descuenta de \(p.name).").font(.subheadline).foregroundStyle(Color.muted) }
+                    Button(busy ? "Reservando…" : k.free == 0 ? "Entrar a la lista de espera" : "Reservar lugar") {
+                        if s?.waiver.accepted == false { askWaiver = true } else { Task { await book() } }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(busy || k.started || s?.open == false)
+                }
             }
             if let error { Text(error).foregroundStyle(Color.danger) }
             Spacer()
@@ -169,6 +285,8 @@ struct BookSheet: View {
         .padding(20)
         }
         .background(Color.page)
+        .sheet(isPresented: $buying) { BuyPackagesView().environmentObject(model) }
+        .sheet(item: $checkoutPage, onDismiss: { Task { await model.refreshSchedule() } }) { SafariSheet(url: $0.url).ignoresSafeArea() }
         .sheet(isPresented: $askWaiver) {
             NavigationStack {
                 Form {
@@ -189,13 +307,25 @@ struct BookSheet: View {
 
     private func book() async {
         busy = true; error = nil
+        let waiting = k.free == 0
         do {
-            try await API.shared.post("/me/bookings", body: BookBody(date: k.date, time: k.time, waitlist: k.free == 0))
+            try await API.shared.post("/me/bookings", body: BookBody(date: k.date, time: k.time, waitlist: waiting))
             await model.refreshSchedule()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            dismiss()
+            confirmedWaitlist = waiting
+        } catch let e as APIError where e.code == "no_credits" {
+            noCredits = true
         } catch { self.error = error.localizedDescription }
         busy = false
+    }
+
+    private func renewDirect(_ pack: ForSale.Pack) async {
+        renewBusy = true; error = nil
+        defer { renewBusy = false }
+        do {
+            let r: CheckoutLink = try await API.shared.post("/me/checkout", body: ["productId": pack.id, "from": "app"])
+            if let url = URL(string: r.url) { checkoutPage = WebPage(url: url) }
+        } catch { self.error = error.localizedDescription }
     }
 
     private func acceptAndBook() async {

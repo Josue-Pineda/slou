@@ -78,6 +78,7 @@ struct Roster: Decodable {
         let healthNotes: String?
         let packageName: String?
         let firstVisit: Int?
+        let milestoneTag: String?
         /// Set when she already used every paid visit of the month on a capped platform (TotalPass: 12).
         let platformCap: PlatformCap?
     }

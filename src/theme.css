@@ -693,7 +693,7 @@ html[data-nav="back"]::view-transition-new(page) { animation-name: page-in-back;
 .book .class-list { display: grid; gap: 10px; }
 .book .class-list > li { border: 0; }
 .book .class-row { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; gap: 14px; }
-.book .class-time { background: var(--pass-mid); border-radius: 8px; padding: 14px 8px; min-width: 82px; text-align: center; color: var(--ink); }
+.book .class-time { background: var(--pass-mid); border-radius: 14px; padding: 14px 8px; min-width: 82px; text-align: center; color: var(--ink); }
 .book .class-spots { white-space: normal; }
 @media (max-width: 560px) {
   .work .calendar-dates { flex-basis: 100%; }

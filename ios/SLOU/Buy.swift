@@ -3,12 +3,11 @@ import SwiftUI
 
 // Comprar paquete: the packages sold online (worker/stripe.ts). The server
 // prices the package and opens a Stripe Checkout page; it shows in Safari's
-// sheet, so Apple Pay works and card data never touches the app. Stripe sends
-// the sheet to /compra; when she closes it, her packages reload (the webhook
-// lands the package). While online sales are off, it opens the Fitune page.
+// sheet, so Apple Pay works and card data never touches the app.
 struct ForSale: Decodable {
     let enabled: Bool
     let url: String?
+    let recommendedId: String?
     let packages: [Pack]
 
     struct Pack: Decodable, Identifiable {
@@ -19,6 +18,10 @@ struct ForSale: Decodable {
         let days: Int?
         let description: String?
         let firstTime: Bool
+        let pricePerClassCents: Int?
+        let savingsPct: Int?
+        let badge: String?
+        let rulesTags: [String]?
 
         var terms: String {
             let classes = credits.map { $0 == 1 ? "1 clase" : "\($0) clases" } ?? "Clases ilimitadas"
@@ -48,13 +51,31 @@ struct BuyPackagesView: View {
                         }
                         ForEach(s.packages) { p in
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(p.name).font(.headline).foregroundStyle(Color.ink)
+                                HStack(spacing: 8) {
+                                    Text(p.name).font(.headline).foregroundStyle(Color.ink)
+                                    if let badge = p.badge, !badge.isEmpty {
+                                        Text(badge).font(.caption2.weight(.semibold))
+                                            .foregroundStyle(Color.surface)
+                                            .padding(.horizontal, 8).padding(.vertical, 3)
+                                            .background(Color.ink, in: Capsule())
+                                    }
+                                }
                                 Text(p.terms).font(.subheadline).foregroundStyle(Color.bodyText)
-                                if let description = p.description, !description.isEmpty { Text(description).font(.subheadline).foregroundStyle(Color.bodyText) }
+                                if let perClass = p.pricePerClassCents, let credits = p.credits, credits > 1 {
+                                    let saveText = p.savingsPct.map { " · ahorras \($0) %" } ?? ""
+                                    Text("\(Money.mxn(perClass)) por clase\(saveText)")
+                                        .font(.caption.weight(.semibold)).foregroundStyle(Color.ok)
+                                }
+                                if let tags = p.rulesTags, !tags.isEmpty {
+                                    Text(tags.joined(separator: " · "))
+                                        .font(.caption).foregroundStyle(Color.muted)
+                                } else if let description = p.description, !description.isEmpty {
+                                    Text(description).font(.subheadline).foregroundStyle(Color.bodyText)
+                                }
                                 HStack {
                                     Text(Money.mxn(p.priceCents)).font(.title3.weight(.semibold)).foregroundStyle(Color.ink)
                                     Spacer()
-                                    Button(busy == p.id ? "Abriendo…" : "Comprar") { Task { await buy(p) } }
+                                    Button(busy == p.id ? "Abriendo…" : (p.id == s.recommendedId ? "Renovar" : "Comprar")) { Task { await buy(p) } }
                                         .buttonStyle(.borderedProminent).tint(Color.ink).disabled(busy != nil)
                                 }
                             }

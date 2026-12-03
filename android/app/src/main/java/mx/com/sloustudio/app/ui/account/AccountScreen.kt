@@ -74,7 +74,11 @@ fun AccountScreen(model: AppViewModel, onBuy: () -> Unit, extraSettings: @Compos
             LinkRow("Horario de la semana", trailing = Lucide.ExternalLink) { uri.openUri(ApiConfig.page("sitio/horario")) }
         }
 
-        NotificationSettings(model.schedule?.reminderHours)
+        NotificationSettings(
+            reminderHours = model.schedule?.reminderHours,
+            notifyNudges = model.schedule?.notifyNudges ?: model.myStats?.notifyNudges ?: true,
+            onToggleNudges = { on -> model.updatePreferences(notifyNudges = on) },
+        )
 
         Tag("Seguridad y privacidad", Modifier.padding(top = 4.dp))
         Panel(Modifier.riseIn(2)) {
@@ -96,7 +100,10 @@ fun AccountScreen(model: AppViewModel, onBuy: () -> Unit, extraSettings: @Compos
         )
     }
 
-    if (showPackages) PackageHistory { showPackages = false }
+    if (showPackages) PackageHistory(
+        onBuyAgain = { showPackages = false; onBuy() },
+        onClose = { showPackages = false },
+    )
 
     if (confirmSignOut) {
         AlertDialog(

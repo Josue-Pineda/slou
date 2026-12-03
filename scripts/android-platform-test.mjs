@@ -9,7 +9,7 @@ const compile = async (file) => {
 const { googleAccessToken } = await compile('worker/google.ts');
 const { fcmTo } = await compile('worker/fcm.ts');
 const { validIntegrity, playIntegrityOk } = await compile('worker/playintegrity.ts');
-const { sendReminders } = await compile('worker/push.ts');
+const { sendReminders, sendRetentionNudges } = await compile('worker/push.ts');
 const { default: worker } = await compile('worker/index.ts');
 let tests = 0;
 const check = (label, condition) => { assert.ok(condition, label); tests++; console.log(`PASS ${label}`); };
@@ -56,6 +56,10 @@ try {
   check('data-only payload carries owner, kind and booking with no automatic notification', !payload.message.notification && payload.message.data.userId === 'user-a' && payload.message.data.bookingId === 'booking-a' && payload.message.data.kind === 'reminder' && payload.message.android.collapse_key === 'reminder-booking-a');
   await fcmTo(env, 'user-a', { ...reminder, kind: 'promotion' });
   check('promotion push uses a distinct kind and collapse_key from the class reminder', payload.message.data.kind === 'promotion' && payload.message.android.collapse_key === 'promotion-booking-a');
+  await fcmTo(env, 'user-a', { title: '¡25 clases!', body: 'Comparte tu logro.', tab: 'inicio', kind: 'milestone', nudgeId: '25' });
+  check('milestone push uses milestone kind, inicio tab, and nudgeId collapse_key', payload.message.data.kind === 'milestone' && payload.message.data.tab === 'inicio' && payload.message.data.nudgeId === '25' && payload.message.android.collapse_key === 'milestone-25');
+  await fcmTo(env, 'user-a', { title: 'Tu paquete vence pronto', body: 'Agenda esta semana.', tab: 'reservar', kind: 'expiring', nudgeId: 'pack-1' });
+  check('expiring push uses expiring kind and pack collapse_key', payload.message.data.kind === 'expiring' && payload.message.android.collapse_key === 'expiring-pack-1');
   deliveryStatus = 400; errorCode = 'INVALID_ARGUMENT'; await fcmTo(env, 'user-a', reminder);
   check('payload errors preserve the token', deleted === 0);
   deliveryStatus = 404; errorCode = 'UNREGISTERED'; const r = await fcmTo(env, 'user-a', reminder);
@@ -93,21 +97,38 @@ try {
   const config = await worker.fetch(new Request('https://slou.test/api/config'), { ...integrityEnv, APPATTEST_APP_ID: 'TEAM.mx.com.sloustudio.app' }, {});
   const cfg = await config.json();
   check('Android Integrity and iOS App Attest coexist in config', cfg.androidSignup === 'integrity' && cfg.appSignup === 'attest');
-  let reminded = false;
+  let reminded = false, expiryClaimed = false, comebackClaimed = false;
   const cronEnv = { FCM_PROJECT_ID: 'test-only', FCM_SERVICE_ACCOUNT: raw, DB: { prepare(sql) { return { bind() { return this; },
-    async all() { return { results: sql.includes('FROM bookings b') ? (reminded ? [] : [{ id: 'booking-a', userId: 'user-a' }]) : [{ token: 'test-token' }] }; },
+    async all() {
+      if (sql.includes('SELECT b.id, b.user_id')) return { results: reminded ? [] : [{ id: 'booking-a', userId: 'user-a' }] };
+      if (sql.includes('FROM client_packages p JOIN users u')) return { results: expiryClaimed ? [] : [{ id: 'pack-exp', userId: 'user-a', expiresOn: '2026-12-07', credits: 5, used: 3 }] };
+      if (sql.includes('SELECT u.id AS userId')) return { results: comebackClaimed ? [] : [{ userId: 'user-a', prevPush: null }] };
+      if (sql.includes('FROM fcm_tokens')) return { results: [{ token: 'test-token' }] };
+      return { results: [] };
+    },
     async first() {
       if (sql.includes('reminder_hours')) return { value: '2' };
       if (sql.startsWith('UPDATE bookings')) { if (reminded) return null; reminded = true; return { id: 'booking-a' }; }
+      if (sql.startsWith('UPDATE client_packages')) { if (expiryClaimed) return null; expiryClaimed = true; return { id: 'pack-exp' }; }
+      if (sql.startsWith('UPDATE users SET last_comeback_push_at')) { if (comebackClaimed) return null; comebackClaimed = true; return { id: 'user-a' }; }
       return { id: 'booking-a', date: '2026-10-31', time: '08:00', name: 'Pilates' };
     },
-    async run() { if (sql.includes('reminded_at = NULL')) reminded = false; },
+    async run() {
+      if (sql.includes('reminded_at = NULL')) reminded = false;
+      if (sql.includes('expiry_notified_at = NULL')) expiryClaimed = false;
+      if (sql.startsWith('UPDATE users SET last_comeback_push_at = ? WHERE id = ? AND last_comeback_push_at')) comebackClaimed = false;
+    },
   }; } } };
   deliveryStatus = 500; errorCode = 'INTERNAL';
-  check('failed reminder delivery leaves the booking eligible for retry', (await sendReminders(cronEnv)).sent === 0 && !reminded);
+  check('failed reminder delivery leaves the booking eligible for retry', (await sendReminders(cronEnv)).sent === 0 && !reminded && !expiryClaimed && !comebackClaimed);
   deliveryStatus = 200;
   check('successful reminder is marked delivered', (await sendReminders(cronEnv)).sent === 1 && reminded);
   check('next sweep does not redeliver a successful reminder', (await sendReminders(cronEnv)).due === 0);
+  expiryClaimed = false; comebackClaimed = false;
+  const nudges1 = await sendRetentionNudges(cronEnv, { forceDaytime: true });
+  check('retention nudges deliver expiring-pack and 14-day comeback once', nudges1.expiring === 1 && nudges1.comeback === 1 && expiryClaimed && comebackClaimed);
+  const nudges2 = await sendRetentionNudges(cronEnv, { forceDaytime: true });
+  check('retention nudges do not redeliver once claimed', nudges2.expiring === 0 && nudges2.comeback === 0);
 
 } finally { globalThis.fetch = realFetch; }
 console.log(`${tests} ANDROID PLATFORM TESTS ALL PASSED`);

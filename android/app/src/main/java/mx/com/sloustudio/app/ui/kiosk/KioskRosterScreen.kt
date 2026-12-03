@@ -149,7 +149,17 @@ private fun AttendanceRow(booking: KioskRoster.Booking, enabled: Boolean, saving
     val absent = booking.status == "no_show"
     val canMark = enabled && !saving
     Column(Modifier.fillMaxWidth().background(Slou.surface, Slou.tileShape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(name, style = MaterialTheme.typography.titleMedium, color = Slou.ink)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(name, style = MaterialTheme.typography.titleMedium, color = Slou.ink, modifier = Modifier.weight(1f, fill = false))
+            booking.milestoneTag?.takeIf { it.isNotBlank() }?.let { badge ->
+                Text(
+                    badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Slou.warnText,
+                    modifier = Modifier.background(Slou.warnBg, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
         when {
             saving -> Tag("Guardando…", color = Slou.ink)
             present -> AttendanceStatus("Presente", Lucide.Check, Slou.ok)

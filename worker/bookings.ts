@@ -1,5 +1,6 @@
-import { pushPromotion } from "./push";
-import { parseRules, permitsTime, rulesLabel } from "./package-rules";
+import { maybePushMilestone, pushPromotion } from "./push";
+import { parseRules, permitsTime, rulesLabel, TAKES_CREDIT, USED_SQL } from "./package-rules";
+import { milestoneTagsForRoster, routineSuggestionFor } from "./mystats";
 import { resolveClassType, validClassGroup } from "./class-catalogs";
 import type { Context, Hono } from "hono";
 import type { AppEnv, Env } from "./env";
@@ -19,16 +20,8 @@ type Via = "package" | "fitpass" | "totalpass" | "wellhub" | "courtesy";
 export const VIAS: Via[] = ["package", "fitpass", "totalpass", "wellhub", "courtesy"];
 const PLATFORMS: Via[] = ["fitpass", "totalpass", "wellhub"];
 const LIVE = "('booked', 'attended', 'no_show')"; // holds a bed
-const TAKES_CREDIT = "('booked', 'attended', 'no_show', 'late_cancel')";
 
-// Classes a package has used: attendance imported from Fitune, plus every app
-// booking that holds or spent a credit. App attendance is mirrored into
-// client_visits with source 'slou', so it is left out of the first count, and so
-// is a Fitune visit whose class was brought over as a booking (counted there).
-export const USED_SQL = (p = "p") => `(
-  (SELECT COUNT(*) FROM client_visits v WHERE v.package_id = ${p}.id AND v.status = 'attended' AND v.source <> 'slou'
-     AND NOT EXISTS (SELECT 1 FROM bookings x WHERE x.external_id = v.external_id))
-  + (SELECT COUNT(*) FROM bookings b WHERE b.package_id = ${p}.id AND b.status IN ${TAKES_CREDIT}))`;
+export { USED_SQL };
 
 export interface Settings { clientBooking: boolean; cancelHours: number; bookingDays: number; weeklyLimit: number; waiverText: string; reminderHours: number }
 
@@ -330,14 +323,18 @@ export async function kioskRosterAttendance(c: Ctx, b: BookingRow, klass: ClassR
 
 async function writeKioskAttendance(c: Ctx, b: BookingRow, className: string, status: "attended" | "no_show", roster: boolean) {
   // A cancellation between the read and the write must never be turned into attendance.
-  const [, , result] = await c.env.DB.batch<{ status: string }>([
+  const [upd, , result] = await c.env.DB.batch<{ status: string }>([
     c.env.DB.prepare(`UPDATE bookings SET status = ?, updated_by = ?, updated_at = ?
       WHERE id = ? AND status <> ? AND status IN ${roster ? LIVE : "('booked')"}`)
       .bind(status, c.get("user").id, now(), b.id, status),
     mirror(c.env, b, status, className),
     c.env.DB.prepare("SELECT status FROM bookings WHERE id = ?").bind(b.id),
   ]);
-  return result.results[0]?.status === status;
+  const ok = result.results[0]?.status === status;
+  if (ok && status === "attended" && upd.meta.changes) {
+    c.executionCtx.waitUntil(maybePushMilestone(c.env, b.user_id));
+  }
+  return ok;
 }
 
 export async function setStatus(c: Ctx, b: BookingRow, status: "attended" | "no_show" | "cancelled" | "late_cancel") {
@@ -352,6 +349,7 @@ export async function setStatus(c: Ctx, b: BookingRow, status: "attended" | "no_
     stmts.push(db.prepare("DELETE FROM client_visits WHERE source = 'slou' AND external_id = ?").bind(b.id));
   }
   await db.batch(stmts);
+  if (status === "attended" && b.status !== "attended") c.executionCtx.waitUntil(maybePushMilestone(c.env, b.user_id));
   if ((status === "cancelled" || status === "late_cancel") && b.status === "booked") await promoteWaitlist(c, b.class_date, b.class_time);
 }
 
@@ -368,7 +366,7 @@ const err = (c: Ctx, e: BookError) => c.json({ error: e.error }, e.status);
 const loadBooking = (env: Env, id: string) => env.DB.prepare("SELECT * FROM bookings WHERE id = ?").bind(id).first<BookingRow>();
 
 // The calendar: each class with its free beds, waitlist and the viewer's own booking.
-async function calendar(env: Env, from: string, to: string, userId: string | null, publicOnly: boolean) {
+async function calendar(env: Env, from: string, to: string, userId: string | null, publicOnly: boolean, cancelHours?: number) {
   const classes = (await classesBetween(env, from, to)).filter((k) => !publicOnly || !k.client);
   const { results } = await env.DB.prepare(
     `SELECT id, user_id AS userId, class_date AS date, class_time AS time, bed, status FROM bookings
@@ -377,19 +375,29 @@ async function calendar(env: Env, from: string, to: string, userId: string | nul
   const { results: details } = await env.DB.prepare("SELECT id, description, duration_minutes AS durationMinutes, level, image_url AS imageUrl FROM class_types").all<{ id: string; description: string | null; durationMinutes: number | null; level: string | null; imageUrl: string | null }>();
   const types = new Map(details.map((t) => [t.id, t]));
   const nowStamp = localNow(env);
+  const cancelH = cancelHours ?? (await settings(env)).cancelHours;
+  const tzOff = offsetHours(env);
   return classes.map((k) => {
     const here = results.filter((b) => b.date === k.date && b.time === k.time);
     const taken = here.filter((b) => b.bed != null && b.status !== "waitlist").map((b) => b.bed!);
     const mine = userId ? here.find((b) => b.userId === userId) : undefined;
+    const waitCount = here.filter((b) => b.status === "waitlist").length;
+    const classWallMs = Date.parse(`${k.date}T${k.time}:00Z`);
+    const freeCancelLocal = new Date(classWallMs - cancelH * 3_600_000).toISOString().slice(0, 16).replace("T", " ");
+    const freeCancelUntil = new Date(classWallMs - (tzOff + cancelH) * 3_600_000).toISOString();
     return {
       date: k.date, time: k.time, name: k.name, teacher: k.teacher, teacherId: k.teacherId, classTypeId: k.classTypeId, details: types.get(k.classTypeId ?? "class-default") ?? null, client: publicOnly ? undefined : k.client,
-      takenBeds: taken, free: STUDIO_BEDS - taken.length, waitlist: here.filter((b) => b.status === "waitlist").length,
+      takenBeds: taken, free: STUDIO_BEDS - taken.length, waitlist: waitCount, waitlistCount: waitCount,
+      freeCancelUntil, freeCancelLocal,
       checkedIn: here.filter((b) => b.status === "attended").length,
       started: `${k.date} ${k.time}` <= nowStamp,
       mine: mine ? { id: mine.id, bed: mine.bed, status: mine.status, position: mine.status === "waitlist" ? here.filter((b) => b.status === "waitlist").findIndex((b) => b.id === mine.id) + 1 : null } : null,
     };
   });
 }
+
+const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 export function registerBookingRoutes(app: Hono<AppEnv>) {
   const staff = requireRole("staff");
@@ -401,23 +409,33 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
     const user = c.get("user");
     const today = localToday(c.env);
     const { results: packs } = await c.env.DB.prepare(
-      `SELECT p.id, p.name, p.credits_total AS credits, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn, p.booking_rules AS rules, ${USED_SQL()} AS used FROM client_packages p
+      `SELECT p.id, p.name, p.product_id AS productId, p.credits_total AS credits, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn, p.booking_rules AS rules, ${USED_SQL()} AS used FROM client_packages p
        WHERE p.user_id = ?1 AND (p.expires_on >= ?2 OR (p.expires_on IS NULL AND p.purchased_on >= ?3)) ORDER BY COALESCE(p.expires_on, '9999')`,
-    ).bind(user.id, today, addDays(today, -62)).all<{ id: string; name: string; credits: number | null; purchasedOn: string | null; expiresOn: string | null; rules: string; used: number }>();
-    const packages = packs.map(({ rules, ...p }) => ({ ...p, terms: rulesLabel(parseRules(rules)), left: p.credits == null ? null : Math.max(p.credits - p.used, 0) })).filter((p) => p.left !== 0);
+    ).bind(user.id, today, addDays(today, -62)).all<{ id: string; name: string; productId: string | null; credits: number | null; purchasedOn: string | null; expiresOn: string | null; rules: string; used: number }>();
+    const packages = packs.map(({ rules, ...p }) => {
+      const left = p.credits == null ? null : Math.max(p.credits - p.used, 0);
+      const daysLeft = p.expiresOn ? daysBetween(today, p.expiresOn) : null;
+      const urgency: "ok" | "low" | "expiring" =
+        daysLeft != null && daysLeft <= 7 && (left == null || left > 0)
+          ? "expiring"
+          : left === 1
+            ? "low"
+            : "ok";
+      return { ...p, terms: rulesLabel(parseRules(rules)), left, daysLeft, urgency };
+    }).filter((p) => p.left !== 0);
     const historyPage = c.req.query("packageHistory");
     if (historyPage !== undefined) {
       const page = Number(historyPage);
       if (!Number.isSafeInteger(page) || page < 1 || page > 1000) return c.json({ error: "invalid_page" }, 400);
       const pageSize = 20;
       const { results } = await c.env.DB.prepare(
-        `SELECT p.id, p.name, p.credits_total AS credits, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn,
+        `SELECT p.id, p.name, p.product_id AS productId, p.credits_total AS credits, p.purchased_on AS purchasedOn, p.expires_on AS expiresOn,
                 ${USED_SQL()} AS used
          FROM client_packages p
          WHERE p.user_id = ?1 AND p.id NOT IN (SELECT value FROM json_each(?2))
          ORDER BY COALESCE(p.purchased_on, p.created_at) DESC, p.id LIMIT ?3 OFFSET ?4`,
       ).bind(user.id, JSON.stringify(packages.map((p) => p.id)), pageSize + 1, (page - 1) * pageSize)
-        .all<{ id: string; name: string; credits: number | null; purchasedOn: string | null; expiresOn: string | null; used: number }>();
+        .all<{ id: string; name: string; productId: string | null; credits: number | null; purchasedOn: string | null; expiresOn: string | null; used: number }>();
       return c.json({
         packages,
         history: results.slice(0, pageSize).map((p) => ({
@@ -428,18 +446,23 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
       });
     }
     const cfg = await settings(c.env);
-    const u = await c.env.DB.prepare("SELECT waiver_accepted_at FROM users WHERE id = ?").bind(user.id).first<{ waiver_accepted_at: string | null }>();
+    const u = await c.env.DB.prepare("SELECT waiver_accepted_at, notify_nudges AS notifyNudges FROM users WHERE id = ?")
+      .bind(user.id).first<{ waiver_accepted_at: string | null; notifyNudges: number | null }>();
     const { results: mine } = await c.env.DB.prepare(
       `SELECT id, class_date AS date, class_time AS time, bed, status, via,
        CASE WHEN status = 'waitlist' THEN (SELECT COUNT(*) FROM bookings w WHERE w.class_date = bookings.class_date AND w.class_time = bookings.class_time AND w.status = 'waitlist' AND (w.created_at < bookings.created_at OR (w.created_at = bookings.created_at AND w.id <= bookings.id))) ELSE NULL END AS position FROM bookings
        WHERE user_id = ? AND class_date >= ? AND status IN ('booked', 'waitlist') ORDER BY class_date, class_time`,
     ).bind(user.id, today).all();
+    const classes = cfg.clientBooking ? await calendar(c.env, today, addDays(today, cfg.bookingDays), user.id, true, cfg.cancelHours) : [];
+    const routineSuggestion = cfg.clientBooking ? await routineSuggestionFor(c.env, user.id, today, classes) : null;
     return c.json({
       open: cfg.clientBooking, cancellationPolicy: `Puedes cancelar hasta ${cfg.cancelHours} horas antes sin consumir la clase. Si cancelas después o no asistes, se descuenta del paquete. No hay cargos monetarios adicionales.`, cancelHours: cfg.cancelHours, reminderHours: cfg.reminderHours, weeklyLimit: cfg.weeklyLimit, beds: STUDIO_BEDS,
+      notifyNudges: u?.notifyNudges !== 0,
       waiver: { accepted: !!u?.waiver_accepted_at, text: cfg.waiverText },
       packages,
-      classes: cfg.clientBooking ? await calendar(c.env, today, addDays(today, cfg.bookingDays), user.id, true) : [],
+      classes,
       bookings: mine,
+      routineSuggestion,
     });
   });
 
@@ -516,11 +539,20 @@ export function registerBookingRoutes(app: Hono<AppEnv>) {
        WHERE b.class_date = ? AND b.class_time = ? AND b.status IN ('booked', 'waitlist', 'attended', 'no_show')
        ORDER BY b.status = 'waitlist', b.bed, b.created_at`,
     ).bind(date, time).all();
-    // Who already used every paid visit of the month on a capped platform (TotalPass: 12).
-    const capped = new Map((await capReached(c.env.DB, date.slice(0, 7))).filter((r) => r.userId).map((r) => [r.userId!, r]));
+    // Who already used every paid visit of the month on a capped platform (TotalPass: 12),
+    // plus discrete attendance milestone and birthday tags for reception/teachers.
+    const [cappedRows, milestoneTags] = await Promise.all([
+      capReached(c.env.DB, date.slice(0, 7)),
+      milestoneTagsForRoster(c.env, date, time, results.map((b) => b.userId as string)),
+    ]);
+    const capped = new Map(cappedRows.filter((r) => r.userId).map((r) => [r.userId!, r]));
     const bookings = results.map((b) => {
-      const cap = capped.get(b.userId as string);
-      return cap ? { ...b, platformCap: { platform: cap.platformName, visits: cap.visits, cap: cap.cap } } : b;
+      const uid = b.userId as string;
+      const cap = capped.get(uid);
+      const milestoneTag = milestoneTags.get(uid) ?? null;
+      return cap
+        ? { ...b, platformCap: { platform: cap.platformName, visits: cap.visits, cap: cap.cap }, milestoneTag }
+        : { ...b, milestoneTag };
     });
     return c.json({ class: k, beds: STUDIO_BEDS, bookings });
   });

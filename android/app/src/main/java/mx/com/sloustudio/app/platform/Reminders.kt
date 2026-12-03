@@ -56,6 +56,7 @@ object Reminders {
     var busy by mutableStateOf(false); private set
     var status by mutableStateOf<String?>(null); private set
     var openClasses by mutableStateOf(false)
+    var openTab by mutableStateOf<String?>(null)
     /** Contextual prompt shown once right after the client's first booking. */
     var offerAfterBooking by mutableStateOf(false)
     private const val CHANNEL = "class_reminders"
@@ -185,7 +186,7 @@ object Reminders {
         finally { busy = false }
     }
 
-    fun localTest() = show("SLOU", "Las notificaciones de SLOU funcionan en este celular ✓", "test", "test", owner)
+    fun localTest() = show("SLOU", "Las notificaciones de SLOU funcionan en este celular ✓", "test", "test", owner, "clases")
 
     private fun alarm(id: String) = PendingIntent.getBroadcast(context, 0,
         Intent(context, ReminderReceiver::class.java).setAction("slou.reminder.$id").putExtra("bookingId", id),
@@ -218,14 +219,21 @@ object Reminders {
     suspend fun deliver(data: Map<String, String>) {
         val userId = data["userId"] ?: return
         if (!enabled || userId != owner) return
-        val id = data["bookingId"]
-        val kind = data["kind"] ?: if (id == null) "test" else "reminder"
-        // Check cancellations before showing a queued push or local fallback.
-        if (id != null) {
-            val s = runCatching { Api.get<Schedule>("/me/schedule") }.getOrNull() ?: return
-            if (s.bookings.none { it.id == id && it.status == "booked" && reminderAt(it.date, it.time, 0) > System.currentTimeMillis() }) return
+        val bookingId = data["bookingId"]
+        val nudgeId = data["nudgeId"]
+        val kind = data["kind"] ?: if (bookingId == null) "test" else "reminder"
+        val tab = data["tab"] ?: when (kind) {
+            "milestone" -> "inicio"
+            "expiring", "comeback" -> "reservar"
+            else -> "clases"
         }
-        show(data["title"] ?: "SLOU", data["body"] ?: "Revisa tus próximas clases.", kind, id ?: "test", userId)
+        // Check cancellations before showing a queued booking push.
+        if (bookingId != null) {
+            val s = runCatching { Api.get<Schedule>("/me/schedule") }.getOrNull() ?: return
+            if (s.bookings.none { it.id == bookingId && it.status == "booked" && reminderAt(it.date, it.time, 0) > System.currentTimeMillis() }) return
+        }
+        val dedupId = bookingId ?: nudgeId ?: "test"
+        show(data["title"] ?: "SLOU", data["body"] ?: "Revisa tus próximas clases.", kind, dedupId, userId, tab)
     }
 
     suspend fun localReminder(id: String) {
@@ -235,10 +243,10 @@ object Reminders {
         val b = s.bookings.firstOrNull { it.id == id && it.status == "booked" } ?: return
         val starts = LocalDateTime.parse("${b.date}T${b.time}").atZone(ZoneId.of("America/Mexico_City")).toInstant().toEpochMilli()
         if (starts <= System.currentTimeMillis()) return
-        show("Tu clase es a las ${mx.com.sloustudio.app.data.Fmt.time(b.time)}", "Si ya no puedes ir, cancela en la app para liberar tu lugar.", "reminder", id, user)
+        show("Tu clase es a las ${mx.com.sloustudio.app.data.Fmt.time(b.time)}", "Si ya no puedes ir, cancela en la app para liberar tu lugar.", "reminder", id, user, "clases")
     }
 
-    private fun show(title: String, body: String, kind: String?, id: String, userId: String?) {
+    private fun show(title: String, body: String, kind: String?, id: String, userId: String?, tab: String = "clases") {
         if (!enabled || userId == null || userId != owner || !permitted()) return
         val key = deliveryKey(kind, id)
         val delivered = prefs.getStringSet("delivered", emptySet())!!.toMutableSet()
@@ -248,9 +256,11 @@ object Reminders {
             prefs.edit().putStringSet("delivered", delivered.toList().takeLast(100).toSet()).apply()
         }
         // Distinct tags per kind let a waitlist promotion and a class reminder both appear cleanly.
-        val intent = Intent(context, MainActivity::class.java).putExtra("SLOU_NOTIFICATION", true)
+        val intent = Intent(context, MainActivity::class.java)
+            .putExtra("SLOU_NOTIFICATION", true)
+            .putExtra("SLOU_NOTIFICATION_TAB", tab)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val tap = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val tap = PendingIntent.getActivity(context, key.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(true).build()

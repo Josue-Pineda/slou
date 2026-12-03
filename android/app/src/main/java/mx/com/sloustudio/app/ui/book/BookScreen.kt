@@ -1,19 +1,7 @@
 package mx.com.sloustudio.app.ui.book
 
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.SwitchDefaults
-import com.composables.icons.lucide.CalendarPlus
-import com.composables.icons.lucide.CalendarX
-import com.composables.icons.lucide.ChevronDown
-import com.composables.icons.lucide.ChevronRight
-import com.composables.icons.lucide.RefreshCw
-import mx.com.sloustudio.app.ui.components.EmptyState
-import mx.com.sloustudio.app.ui.components.LinkButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,34 +15,35 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Switch
-import androidx.compose.material3.OutlinedButton
-import coil3.compose.AsyncImage
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,39 +55,50 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import java.time.LocalDate
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.composables.icons.lucide.CalendarPlus
+import com.composables.icons.lucide.CalendarX
+import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.RectangleVertical
+import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.ShoppingBag
 import com.composables.icons.lucide.SlidersHorizontal
-import com.composables.icons.lucide.User
 import com.composables.icons.lucide.X
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import mx.com.sloustudio.app.data.Api
 import mx.com.sloustudio.app.data.ApiError
+import mx.com.sloustudio.app.data.CheckoutLink
 import mx.com.sloustudio.app.data.Fmt
+import mx.com.sloustudio.app.data.Money
 import mx.com.sloustudio.app.data.Schedule
 import mx.com.sloustudio.app.platform.Reminders
 import mx.com.sloustudio.app.platform.StudioLinks
 import mx.com.sloustudio.app.session.AppViewModel
+import mx.com.sloustudio.app.ui.buy.CheckoutBody
+import mx.com.sloustudio.app.ui.buy.openCheckoutTab
+import mx.com.sloustudio.app.ui.components.EmptyState
 import mx.com.sloustudio.app.ui.components.ErrorText
+import mx.com.sloustudio.app.ui.components.LinkButton
 import mx.com.sloustudio.app.ui.components.PillSwitch
 import mx.com.sloustudio.app.ui.components.PrimaryButton
+import mx.com.sloustudio.app.ui.components.SecondaryButton
 import mx.com.sloustudio.app.ui.components.SkeletonList
 import mx.com.sloustudio.app.ui.components.Tag
 import mx.com.sloustudio.app.ui.components.riseIn
 import mx.com.sloustudio.app.ui.theme.Slou
+import java.time.LocalDate
 
 // Reservar: pick a day and reserve a place (ios/SLOU/BookView.swift), and Mis
 // clases with cancel (ios/SLOU/MyClassesView.swift). The rules (credits, caps,
@@ -171,6 +171,18 @@ private fun Classes(model: AppViewModel, onBuy: () -> Unit) {
     val activeFilters = listOf(teacher.isNotEmpty(), classType.isNotEmpty(), period.isNotEmpty(), available).count { it }
     val clearFilters = { teacher = ""; classType = ""; period = ""; available = false }
 
+    // Open a class picked from Home's routine suggestion card.
+    LaunchedEffect(model.pendingClassToBook) {
+        model.pendingClassToBook?.let { k ->
+            day = k.date
+            picked = k
+            model.pendingClassToBook = null
+        }
+    }
+
+    val routine = s.routineSuggestion
+    val routineClass = routine?.let { r -> s.classes.firstOrNull { it.date == r.date && it.time == r.time } }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (!s.open) item {
             Text(
@@ -178,6 +190,24 @@ private fun Classes(model: AppViewModel, onBuy: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText,
                 modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(Slou.passMid, Slou.tileShape).padding(16.dp),
             )
+        }
+        if (s.open && routine != null && routineClass != null) item(key = "routine") {
+            Row(
+                Modifier
+                    .padding(horizontal = 16.dp)
+                    .fillMaxWidth()
+                    .background(Slou.surface, Slou.tileShape)
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Tag(routine.reason, color = Slou.ink)
+                    Text("${routine.name} · ${Fmt.time(routine.time)}", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
+                    Text("${Fmt.long(routine.date)} · con ${routine.teacher}", style = MaterialTheme.typography.bodySmall, color = Slou.muted)
+                }
+                LinkButton("Reservar", { day = routineClass.date; picked = routineClass })
+            }
         }
         item {
             Row(
@@ -192,12 +222,27 @@ private fun Classes(model: AppViewModel, onBuy: () -> Unit) {
                     Text(if (activeFilters == 0) "Filtros" else "Filtros ($activeFilters)", color = Slou.ink)
                 }
             }
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(days, key = { it }) { d ->
                     DayChip(d, on = d == selected, hasBooking = d in bookedDays, hasOpen = d in openDays) {
                         if (day != d) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         day = d
                     }
+                }
+            }
+            // Quick 1-tap filter chips right above the list.
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item("morning") {
+                    QuickFilterChip("Mañana", period == "morning") { period = if (period == "morning") "" else "morning" }
+                }
+                item("afternoon") {
+                    QuickFilterChip("Tarde", period == "afternoon") { period = if (period == "afternoon") "" else "afternoon" }
+                }
+                item("open") {
+                    QuickFilterChip("Con lugares", available) { available = !available }
+                }
+                if (activeFilters > 0) item("clear") {
+                    LinkButton("Limpiar", clearFilters, chevron = false)
                 }
             }
         }
@@ -242,11 +287,25 @@ private fun Classes(model: AppViewModel, onBuy: () -> Unit) {
 }
 
 @Composable
+private fun QuickFilterChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .heightIn(min = 38.dp)
+            .clip(CircleShape)
+            .background(if (on) Slou.ink else Slou.surface)
+            .semantics { selected = on }
+            .clickable(role = Role.Checkbox, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = if (on) Slou.surface else Slou.ink)
+    }
+}
+
+@Composable
 private fun FilterMenu(label: String, selected: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        // A field with its label, the chosen value and a chevron: "Maestra: Todos" as
-        // loose bold text did not say it opens a list.
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Slou.fieldShape).background(Slou.surface)
                 .clickable(role = Role.DropdownList, onClick = { expanded = true }).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -292,6 +351,7 @@ private fun DayChip(iso: String, on: Boolean, hasBooking: Boolean = false, hasOp
 
 @Composable
 private fun ClassRow(k: Schedule.Klass, bookingOpen: Boolean, onClick: () -> Unit) {
+    val waitCount = k.waitlistCount ?: k.waitlist
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.Top,
@@ -307,6 +367,7 @@ private fun ClassRow(k: Schedule.Klass, bookingOpen: Boolean, onClick: () -> Uni
                 k.mine != null -> if (k.mine.status == "waitlist") "En espera" else "Lugar reservado"
                 k.started -> "Empezó"
                 k.free > 0 -> "${k.free} ${if (k.free == 1) "lugar disponible" else "lugares disponibles"}"
+                waitCount > 0 -> "Llena · $waitCount en espera"
                 else -> "Lista de espera"
             }, style = MaterialTheme.typography.labelMedium, color = if (k.free > 0 || k.mine != null) Slou.ok else Slou.muted)
             LinkButton(
@@ -324,18 +385,32 @@ private fun ClassRow(k: Schedule.Klass, bookingOpen: Boolean, onClick: () -> Uni
 @Serializable private data class BookBody(val date: String, val time: String, val waitlist: Boolean)
 @Serializable private data class WaiverBody(val accept: Boolean, val notes: String)
 
+private fun formatCancelDeadline(localStamp: String?): String? {
+    if (localStamp == null || localStamp.length < 16) return null
+    val date = localStamp.substring(0, 10)
+    val time = localStamp.substring(11, 16)
+    return "${Fmt.long(date).lowercase()} a las ${Fmt.time(time)}"
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Unit, onBuy: () -> Unit) {
-    val sheet = rememberModalBottomSheetState()
+    val context = LocalContext.current
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val s = model.schedule
     var busy by remember { mutableStateOf(false) }
+    var renewBusy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var waiverNotes by remember { mutableStateOf("") }
     var askWaiver by remember { mutableStateOf(false) }
     var noCredits by remember { mutableStateOf(false) }
+    var confirmedWaitlist by remember { mutableStateOf<Boolean?>(null) }
+
+    val recommendedPack = model.forSale?.takeIf { it.enabled }?.let { fs ->
+        fs.recommendedId?.let { id -> fs.packages.firstOrNull { it.id == id } }
+    }
 
     fun dismiss() {
         scope.launch { sheet.hide() }.invokeOnCompletion { onClose() }
@@ -343,12 +418,13 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
 
     suspend fun book() {
         busy = true; error = null
+        val isWaitlist = k.free == 0
         try {
-            Api.post("/me/bookings", BookBody(k.date, k.time, waitlist = k.free == 0))
+            Api.post("/me/bookings", BookBody(k.date, k.time, waitlist = isWaitlist))
             model.refreshSchedule()
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             if (Reminders.shouldOfferAfterBooking) Reminders.offerAfterBooking = true
-            dismiss()
+            confirmedWaitlist = isWaitlist
         } catch (e: ApiError) {
             if (e.code == "no_credits") noCredits = true else error = e.message
         }
@@ -374,19 +450,59 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (noCredits) {
+            if (confirmedWaitlist != null) {
+                val waiting = confirmedWaitlist == true
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Lucide.CircleCheck, contentDescription = null, tint = Slou.ok, modifier = Modifier.size(34.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            if (waiting) "Quedaste en lista de espera" else "¡Lugar reservado!",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Slou.ink,
+                        )
+                        Text("${k.name} · ${Fmt.time(k.time)}", style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText)
+                    }
+                }
+                Text(
+                    if (waiting) "Te avisaremos en cuanto se libere un lugar."
+                    else "${Fmt.long(k.date)} · con ${k.teacher}.\nTrae calcetines antiderrapantes y llega 10 minutos antes.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Slou.bodyText,
+                )
+                if (!waiting) {
+                    SecondaryButton("Agregar al calendario", onClick = {
+                        StudioLinks.addClassToCalendar(context, k.name, k.teacher, k.date, k.time)
+                    })
+                }
+                PrimaryButton("Reservar otra clase", onClick = ::dismiss)
+            } else if (noCredits) {
                 Text("No tienes clases disponibles", style = MaterialTheme.typography.headlineSmall, color = Slou.ink)
                 Text("Para reservar ${k.name} el ${Fmt.long(k.date)}, necesitas una clase disponible para ese día.", color = Slou.bodyText)
-                PrimaryButton("Comprar clases", onClick = {
-                    scope.launch {
-                        sheet.hide()
-                        onClose()
-                        onBuy()
-                    }
-                })
+                if (recommendedPack != null) {
+                    PrimaryButton(
+                        if (renewBusy) "Abriendo pago…" else "Renovar ${recommendedPack.name} (${Money.mxn(recommendedPack.priceCents)})",
+                        enabled = !renewBusy,
+                        onClick = {
+                            scope.launch {
+                                renewBusy = true; error = null
+                                try {
+                                    val url = Api.postFor<CheckoutLink, CheckoutBody>("/me/checkout", CheckoutBody(recommendedPack.id)).url
+                                    if (!openCheckoutTab(context, url)) error = "No se pudo abrir la página de compra."
+                                } catch (e: ApiError) { error = e.message }
+                                renewBusy = false
+                            }
+                        },
+                    )
+                    SecondaryButton("Ver todos los paquetes", onClick = {
+                        scope.launch { sheet.hide(); onClose(); onBuy() }
+                    })
+                } else {
+                    PrimaryButton("Comprar clases", onClick = {
+                        scope.launch { sheet.hide(); onClose(); onBuy() }
+                    })
+                }
                 LinkButton("Volver a horarios", ::dismiss, Modifier.align(Alignment.CenterHorizontally), chevron = false)
             } else if (askWaiver) {
-                // iOS opens this as a second sheet; here it takes the place of the reservation details.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Antes de tu primera clase", style = MaterialTheme.typography.titleLarge, color = Slou.ink, modifier = Modifier.weight(1f))
                     IconButton(onClick = { askWaiver = false }) { Icon(Lucide.X, contentDescription = "Cerrar", tint = Slou.ink) }
@@ -413,8 +529,8 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
                 }
                 k.details?.imageUrl?.let { AsyncImage(model = it, contentDescription = k.name, modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) }
                 k.details?.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = Slou.bodyText) }
-                k.details?.durationMinutes?.let { Text("$it min", color = Slou.muted) }
-                k.details?.level?.takeIf { it.isNotBlank() }?.let { Text(it, color = Slou.muted) }
+                val meta = listOfNotNull(k.details?.durationMinutes?.let { "$it min" }, k.details?.level?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                if (meta.isNotEmpty()) Text(meta, color = Slou.muted)
                 k.mine?.position?.let { Text("Posición $it en espera", fontWeight = FontWeight.SemiBold) }
                 val mine = k.mine
                 if (mine != null) {
@@ -423,8 +539,31 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
                         style = MaterialTheme.typography.bodyLarge, color = Slou.ok,
                     )
                 } else {
+                    val waitCount = k.waitlistCount ?: k.waitlist
                     Tag("Tu lugar en clase")
-                    Text(if (k.free == 0) "La clase está llena." else "${k.free} lugares disponibles", color = Slou.bodyText)
+                    Text(
+                        when {
+                            k.free > 0 -> "${k.free} ${if (k.free == 1) "lugar disponible" else "lugares disponibles"}"
+                            waitCount > 0 -> "$waitCount ${if (waitCount == 1) "persona" else "personas"} en lista de espera — te avisamos si se libera un lugar."
+                            else -> "La clase está llena — te avisamos si se libera un lugar."
+                        },
+                        color = Slou.bodyText,
+                    )
+                    formatCancelDeadline(k.freeCancelLocal)?.let { deadline ->
+                        Row(
+                            Modifier.fillMaxWidth().background(Slou.surface, Slou.fieldShape).padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Lucide.Clock, contentDescription = null, tint = Slou.muted, modifier = Modifier.size(16.dp))
+                            Text("Cancelación sin costo hasta $deadline.", style = MaterialTheme.typography.bodySmall, color = Slou.bodyText)
+                        }
+                    }
+                    Text(
+                        "Trae calcetines antiderrapantes · llega 10 min antes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Slou.muted,
+                    )
                     val label = when {
                         busy -> "Reservando…"
                         k.free == 0 -> "Entrar a la lista de espera"

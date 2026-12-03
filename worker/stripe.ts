@@ -1,4 +1,4 @@
-import { rulesLabel } from "./package-rules";
+import { parseRules, rulesLabel, rulesTags } from "./package-rules";
 import type { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { requireRole } from "./auth";
@@ -168,12 +168,77 @@ export async function onlineSaleUsed(env: Env, saleId: string) {
 export function registerStripeRoutes(app: Hono<AppEnv>) {
   // What she can buy online. Off: the Fitune page, as before.
   app.get("/me/packages/for-sale", requireRole("customer"), async (c) => {
-    if (!stripeOn(c.env)) return c.json({ enabled: false, url: FITUNE_PRICING, packages: [] });
-    const [{ results }, taken] = await Promise.all([
+    if (!stripeOn(c.env)) return c.json({ enabled: false, url: FITUNE_PRICING, recommendedId: null, packages: [] });
+    const userId = c.get("user").id;
+    const since90 = new Date(Date.parse(`${localToday(c.env)}T12:00:00Z`) - 90 * 86_400_000).toISOString().slice(0, 10);
+    const [{ results }, taken, recentRes, popularRes] = await Promise.all([
       c.env.DB.prepare(`${FOR_SALE} ORDER BY p.sort, p.name`).all<ProductRow>(),
-      firstTimeTaken(c.env, c.get("user").id),
+      firstTimeTaken(c.env, userId),
+      c.env.DB.prepare(
+        `SELECT COALESCE(cp.product_id, pr.id) AS productId
+         FROM client_packages cp
+         LEFT JOIN products pr ON LOWER(TRIM(pr.name)) = LOWER(TRIM(cp.name)) AND pr.package_days IS NOT NULL
+         WHERE cp.user_id = ?
+         ORDER BY COALESCE(cp.purchased_on, cp.created_at) DESC, cp.id DESC LIMIT 5`,
+      ).bind(userId).all<{ productId: string | null }>(),
+      c.env.DB.prepare(
+        `SELECT product_id AS productId, COUNT(*) AS n FROM client_packages
+         WHERE product_id IS NOT NULL AND COALESCE(purchased_on, created_at) >= ? GROUP BY product_id`,
+      ).bind(since90).all<{ productId: string; n: number }>(),
     ]);
-    return c.json({ enabled: true, url: null, packages: results.filter((p) => !(taken && isFirstTime(p))).map(packView) });
+    const available = results.filter((p) => !(taken && isFirstTime(p)));
+    const availableIds = new Set(available.map((p) => p.id));
+    const recommendedId = recentRes.results.map((r) => r.productId).find((id): id is string => !!id && availableIds.has(id)) ?? null;
+
+    // Reference single-class drop-in price (only non-firstTime 1-class pack).
+    const singleDropIns = results.filter((p) => p.package_credits === 1 && !isFirstTime(p)).map((p) => p.price_cents);
+    const singleClassCents = singleDropIns.length ? Math.min(...singleDropIns) : null;
+
+    // Determine best per-class value and most popular multi-class package.
+    const multiPacks = available.filter((p) => !isFirstTime(p) && p.package_credits != null && p.package_credits > 1);
+    const perClassPrices = multiPacks.map((p) => ({ id: p.id, per: Math.round(p.price_cents / p.package_credits!) }));
+    const minPer = perClassPrices.length ? Math.min(...perClassPrices.map((x) => x.per)) : null;
+    const maxPer = perClassPrices.length ? Math.max(...perClassPrices.map((x) => x.per)) : null;
+    const bestValueId = minPer != null && maxPer != null && minPer < maxPer
+      ? perClassPrices.find((x) => x.per === minPer)?.id ?? null
+      : null;
+
+    const popCounts = new Map(popularRes.results.map((r) => [r.productId, r.n]));
+    const popularCandidate = multiPacks
+      .map((p) => ({ id: p.id, n: popCounts.get(p.id) ?? 0 }))
+      .sort((a, b) => b.n - a.n)[0];
+    const popularId = popularCandidate && popularCandidate.n >= 3
+      ? popularCandidate.id
+      : multiPacks.length >= 3
+        ? multiPacks[Math.floor(multiPacks.length / 2)]?.id ?? null
+        : null;
+
+    const packages = available.map((p) => {
+      const base = packView(p);
+      const parsed = parseRules(p.booking_rules);
+      const pricePerClassCents = p.package_credits && p.package_credits > 0 ? Math.round(p.price_cents / p.package_credits) : null;
+      const rawSavings = singleClassCents && pricePerClassCents && p.package_credits && p.package_credits > 1 && pricePerClassCents < singleClassCents
+        ? Math.round((1 - pricePerClassCents / singleClassCents) * 100)
+        : null;
+      const savingsPct = rawSavings != null && rawSavings >= 5 ? rawSavings : null;
+      const badge = base.firstTime
+        ? "Primera vez"
+        : p.id === recommendedId
+          ? "Tu paquete habitual"
+          : p.id === popularId
+            ? "Más popular"
+            : p.id === bestValueId
+              ? "Mejor precio"
+              : null;
+      return {
+        ...base,
+        pricePerClassCents,
+        savingsPct,
+        badge,
+        rulesTags: rulesTags(parsed, p.package_days),
+      };
+    });
+    return c.json({ enabled: true, url: null, recommendedId, packages });
   });
 
   // Opens a Checkout session. The price comes from D1, never from the client.

@@ -115,7 +115,11 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleEntryIntent(intent: android.content.Intent) {
-        if (intent.getBooleanExtra("SLOU_NOTIFICATION", false)) mx.com.sloustudio.app.platform.Reminders.openClasses = true
+        if (intent.getBooleanExtra("SLOU_NOTIFICATION", false)) {
+            val targetTab = intent.getStringExtra("SLOU_NOTIFICATION_TAB") ?: "clases"
+            mx.com.sloustudio.app.platform.Reminders.openTab = targetTab
+            mx.com.sloustudio.app.platform.Reminders.openClasses = targetTab == "clases"
+        }
         val uri = intent.data ?: return
         if (uri.scheme == "https" && uri.host == "slou.jpblabs.workers.dev" && uri.path in listOf("/cuenta", "/compra")) {
             model.accountLinkPending = true

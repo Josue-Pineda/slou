@@ -36,15 +36,18 @@ data class Schedule(
     val cancelHours: Int,
     val reminderHours: Int? = null,
     val beds: Int,
+    val notifyNudges: Boolean = true,
     val waiver: Waiver,
     val packages: List<Pack>,
     val classes: List<Klass>,
     val bookings: List<Booking>,
+    val routineSuggestion: RoutineSuggestion? = null,
 ) {
     @Serializable data class Waiver(val accepted: Boolean, val text: String)
     @Serializable data class Pack(
         val id: String, val name: String, val credits: Int? = null, val left: Int? = null,
         val expiresOn: String? = null, val purchasedOn: String? = null, val status: String? = null,
+        val productId: String? = null, val used: Int? = null, val daysLeft: Int? = null, val urgency: String? = null,
     )
     @Serializable data class Mine(val id: String, val bed: Int? = null, val status: String, val position: Int? = null)
     @Serializable data class ClassDetails(val description: String? = null, val durationMinutes: Int? = null, val level: String? = null, val imageUrl: String? = null)
@@ -52,8 +55,12 @@ data class Schedule(
         val date: String, val time: String, val name: String, val teacher: String,
         val takenBeds: List<Int>, val free: Int, val waitlist: Int, val started: Boolean, val mine: Mine? = null,
         val teacherId: String? = null, val classTypeId: String? = null, val details: ClassDetails? = null,
+        val waitlistCount: Int? = null, val freeCancelUntil: String? = null, val freeCancelLocal: String? = null,
     ) { val id get() = "$date $time" }
     @Serializable data class Booking(val id: String, val date: String, val time: String, val bed: Int? = null, val status: String, val position: Int? = null)
+    @Serializable data class RoutineSuggestion(
+        val date: String, val time: String, val name: String, val teacher: String, val free: Int, val reason: String,
+    )
 }
 
 @Serializable
@@ -74,10 +81,22 @@ data class MyStats(
     val favoriteHour: Int? = null,
     val firstClass: String? = null,
     val nextMilestone: Int? = null,
+    val reachedMilestone: Int? = null,
+    val classesToNextMilestone: Int? = null,
+    val justHitMilestone: Int? = null,
+    val weeklyGoal: Int = 2,
+    val thisWeekCount: Int = 0,
+    val welcomeStage: WelcomeStage? = null,
+    val returnedAfterBreak: Boolean = false,
+    val notifyNudges: Boolean = true,
 ) {
     @Serializable data class Day(val date: String, val attended: Boolean, val booked: Boolean)
     @Serializable data class Month(val month: String, val classes: Int)
+    @Serializable data class WelcomeStage(val done: Int, val target: Int)
 }
+
+@Serializable
+data class ClientPreferences(val weeklyGoal: Int? = null, val notifyNudges: Boolean? = null)
 
 // ---------- sign-in ----------
 
@@ -149,10 +168,12 @@ data class Report(
 // ---------- buying packages ----------
 
 @Serializable
-data class ForSale(val enabled: Boolean, val url: String? = null, val packages: List<Pack>) {
+data class ForSale(val enabled: Boolean, val url: String? = null, val recommendedId: String? = null, val packages: List<Pack>) {
     @Serializable data class Pack(
         val id: String, val name: String, val priceCents: Int, val credits: Int? = null, val days: Int? = null,
         val description: String? = null, val firstTime: Boolean,
+        val pricePerClassCents: Int? = null, val savingsPct: Int? = null, val badge: String? = null,
+        val rulesTags: List<String> = emptyList(),
     ) {
         val terms: String get() {
             val classes = credits?.let { if (it == 1) "1 clase" else "$it clases" } ?: "Clases ilimitadas"

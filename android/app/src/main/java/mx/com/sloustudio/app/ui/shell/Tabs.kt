@@ -100,14 +100,20 @@ fun SignedIn(model: AppViewModel) {
     var buying by rememberSaveable { mutableStateOf(false) }
     var clients by rememberSaveable { mutableStateOf(false) }
     val tabState = rememberSaveableStateHolder()
-    LaunchedEffect(Reminders.openClasses) {
-        if (Reminders.openClasses && !model.isStaff) {
+    LaunchedEffect(Reminders.openClasses, Reminders.openTab) {
+        val target = Reminders.openTab ?: if (Reminders.openClasses) "clases" else null
+        if (target != null && !model.isStaff) {
             buying = false
             ranking = false
             clients = false
-            model.tab = "reservar"; model.showMine = true
-            model.refreshSchedule()
+            when (target) {
+                "inicio" -> { model.tab = "inicio" }
+                "reservar" -> { model.tab = "reservar"; model.showMine = false }
+                else -> { model.tab = "reservar"; model.showMine = true }
+            }
+            model.refresh()
             Reminders.openClasses = false
+            Reminders.openTab = null
         }
     }
     LaunchedEffect(model.accountLinkPending) {
