@@ -3,7 +3,7 @@ import { useLoad } from "./Finance";
 import { useCallback, useEffect, useState } from "react";
 import { Check, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { api, errorText, type User } from "./api";
-import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
+import { ConfirmModal, Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 import { Roster } from "./Roster";
 import { WeekCalendar } from "./WeekCalendar";
 import { clock } from "./time";
@@ -71,19 +71,23 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
     return () => window.removeEventListener("beforeunload", warn);
   }, [pending.length]);
 
+  const [confirmDiscard, setConfirmDiscard] = useState<null | (() => void)>(null);
   const showView = (v: "week" | "day", on?: string, time?: string) => {
-    if (v === "week" && pending.length && !confirm("Hay cambios de maestra sin guardar. ¿Salir sin guardarlos?")) return;
-    if (v === "week") setSub({});
-    if (on) setDate(on);
-    setFocusTime(time ?? null);
-    setView(v);
-    history.replaceState(history.state, "", v === "week" ? "?vista=calendario" : `?vista=dia${on ?? date ? `&fecha=${on ?? date}` : ""}`);
+    const apply = () => {
+      if (v === "week") setSub({});
+      if (on) setDate(on);
+      setFocusTime(time ?? null);
+      setView(v);
+      history.replaceState(history.state, "", v === "week" ? "?vista=calendario" : `?vista=dia${on ?? date ? `&fecha=${on ?? date}` : ""}`);
+    };
+    if (v === "week" && pending.length) { setConfirmDiscard(() => apply); return; }
+    apply();
   };
 
   const changeDay = (to: string) => {
-    if (pending.length && !confirm("Hay cambios de maestra sin guardar. ¿Salir sin guardarlos?")) return;
-    setSub({});
-    setDate(to);
+    const apply = () => { setSub({}); setDate(to); };
+    if (pending.length) { setConfirmDiscard(() => apply); return; }
+    apply();
   };
 
   const saveTeachers = async () => {
@@ -264,6 +268,16 @@ export default function Classes({ user, onLogout }: { user: User; onLogout: () =
 
       </> : null}
       {extra && day ? <ExtraModal date={day.date} today={day.today} beds={day.beds} teachers={day.teachers} onClose={() => setExtra(false)} onSaved={() => { setExtra(false); load(); }} /> : null}
+      {confirmDiscard ? (
+        <ConfirmModal
+          title="Cambios sin guardar"
+          body="Hay cambios de maestra sin guardar. ¿Quieres salir sin guardarlos?"
+          confirmLabel="Salir sin guardar"
+          danger
+          onClose={() => setConfirmDiscard(null)}
+          onConfirm={() => { const fn = confirmDiscard; setConfirmDiscard(null); fn(); }}
+        />
+      ) : null}
     </main>
   );
 }

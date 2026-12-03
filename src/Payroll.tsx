@@ -237,6 +237,7 @@ export default function PayrollPage({ user, onLogout }: { user: User; onLogout: 
         </div>
         {d ? (
           <div className="day-pick" aria-busy={reloading || undefined}>
+            {!isCurrent ? <button type="button" className="ghost small jump-today-btn" onClick={() => setWeek(null)}>Esta semana</button> : null}
             <button type="button" className="icon-btn" aria-label="Semana anterior" title="Semana anterior" onClick={() => setWeek(shift(d.week.start, -7))}><ChevronLeft aria-hidden /></button>
             <strong>{isCurrent ? "Esta semana · " : ""}{short(d.week.start)} – {short(d.week.end)}</strong>
             <button type="button" className="icon-btn" aria-label="Semana siguiente" title="Semana siguiente" disabled={isCurrent} onClick={() => setWeek(shift(d.week.start, 7))}><ChevronRight aria-hidden /></button>

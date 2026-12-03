@@ -62,3 +62,21 @@ export function toCustomerRows(table: string[][]): { rows: ImportRow[]; missing:
   }).filter((r) => !r.blank).map(({ blank: _, ...r }) => r);
   return { rows, missing: [] };
 }
+
+// Export tabular data as UTF-8 CSV with BOM so Excel opens Spanish accents cleanly.
+const csvCell = (v: string | number | null | undefined) => {
+  const s = v == null ? "" : String(v);
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+export function downloadCsv(filename: string, headers: string[], rows: (string | number | null | undefined)[][]) {
+  const lines = [headers.map(csvCell).join(","), ...rows.map((r) => r.map(csvCell).join(","))];
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

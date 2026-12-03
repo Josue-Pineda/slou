@@ -1238,6 +1238,7 @@ html.scroll-locked, html.scroll-locked body { overflow: hidden; }
 
 /* Clear button inside SearchField */
 .work .search-field { position: relative; }
+.work .search-field input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 .work .search-field:has(.search-clear) input { padding-right: 44px; }
 .work .search-clear { position: absolute; right: 4px; width: 36px; height: 36px; min-height: 36px; background: transparent; color: var(--muted); }
 .work .search-clear svg { width: 16px; height: 16px; }
@@ -1298,4 +1299,57 @@ html.scroll-locked, html.scroll-locked body { overflow: hidden; }
     border: 0; border-radius: 999px; background: var(--brand-primary); color: var(--ink);
     font-weight: 700; font-size: 0.875rem; white-space: nowrap;
   }
+}
+
+/* ---------- Admin productivity: QuickPalette, ConfirmModal, KPI deltas, CSV/Print ---------- */
+.topbar-actions .quick-search-btn {
+  width: 40px; height: 40px; min-height: 40px;
+  border-radius: 999px; background: var(--card); border: 1px solid var(--edge-strong); color: var(--ink);
+}
+.topbar-actions .quick-search-btn:hover { background: var(--card-2); }
+.work .jump-today-btn { margin-right: 4px; }
+.work .icon-label-btn { display: inline-flex; align-items: center; gap: 6px; }
+.work .icon-label-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+.work .expense-search { flex: 1 1 220px; min-width: 180px; }
+
+.work .kpi-delta { font-size: 0.75rem; font-weight: 700; margin-top: 2px; }
+.work .kpi-delta.up { color: #2b5c3e; }
+.work .kpi-delta.down { color: #9c2f1d; }
+
+.palette { display: flex; flex-direction: column; gap: 12px; }
+.palette-list { list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow-y: auto; }
+.work .modal .palette-item {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 14px; min-height: 44px; border-radius: var(--r-md);
+  background: var(--card-2); border: 1px solid var(--edge); color: var(--ink);
+  text-align: left; font: inherit; font-size: 0.875rem; cursor: pointer; box-shadow: none;
+}
+.work .modal .palette-item strong { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work .modal .palette-item.on, .work .modal .palette-item:hover { background: var(--ink); border-color: var(--ink); color: var(--card); }
+.work .modal .palette-item.on .muted, .work .modal .palette-item:hover .muted { color: rgb(255 253 249 / 80%); }
+.palette-hint { margin: 2px 0 0; }
+
+@media (min-width: 768px) and (max-width: 1120px) {
+  .work .table-wrap table.compact th,
+  .work .table-wrap table.compact td { padding-left: 8px; padding-right: 8px; }
+  .work .table-wrap table.compact th:first-child,
+  .work .table-wrap table.compact td:first-child { padding-left: 14px; }
+  .work .table-wrap table.compact th:last-child,
+  .work .table-wrap table.compact td:last-child { padding-right: 14px; }
+}
+
+.confirm-body { margin: 4px 0 18px; line-height: 1.55; color: var(--ink); }
+.confirm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+@media print {
+  body, .work { background: #fff !important; color: #000 !important; }
+  .work { margin: 0 !important; padding: 0 !important; max-width: none !important; }
+  .work::after,
+  .sidebar, .topbar, .bottom-nav, .offline-banner, .cart-dock,
+  .section-actions, .head-actions, .filters, .expense-actions, .void-confirm,
+  .pay-controls, .no-print, .month-pick button, .day-pick button { display: none !important; }
+  .work .panel { box-shadow: none !important; border: 1px solid #d4cfc7 !important; break-inside: avoid; page-break-inside: avoid; }
+  .work .kpi.feature { background: #f5f0e8 !important; color: #000 !important; border: 1px solid #282313 !important; }
+  .work .kpi.feature * { color: #000 !important; }
+  .work table.data { width: 100% !important; }
 }

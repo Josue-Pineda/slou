@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { History } from "lucide-react";
 import { api, dateOf, errorText, type User } from "./api";
-import { Empty, Loading, Modal, SearchField, staffNav, useDebounced, useToast, WorkBar } from "./ui";
+import { ConfirmModal, Empty, Loading, Modal, SearchField, staffNav, useDebounced, useToast, WorkBar } from "./ui";
 import { CustomerForm, ImportCustomers, type CustomerFields } from "./CustomerAdmin";
 import { ClientProfile, Section } from "./ClientProfile";
 
@@ -33,6 +33,8 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
   const [error, setError] = useState<string | null>(null);
   const isAdmin = user.role === "admin";
   const [open, setOpen] = useState<{ row: Row; changes: Change[] } | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<Row | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [form, setForm] = useState<{ id?: string; initial?: CustomerFields } | null>(null);
   const [importing, setImporting] = useState(false);
 
@@ -53,17 +55,32 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
     }
   };
 
+  // Deep-link from the QuickPalette (?id=<customerId>): open the matching profile once.
+  useEffect(() => {
+    if (!rows) return;
+    const u = new URL(location.href);
+    const id = u.searchParams.get("id");
+    if (!id) return;
+    u.searchParams.delete("id");
+    history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    const hit = rows.find((r) => r.id === id);
+    if (hit) void openRow(hit);
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const edit = (r: Row) => setForm({ id: r.id, initial: { firstName: r.firstName, lastName: r.lastName, phone: r.phone ?? "", email: r.email, marketingOptIn: r.marketingOptIn } });
 
   const remove = async (r: Row) => {
-    if (!window.confirm(`¿Borrar a ${r.name}? Se eliminan sus datos y su cuenta deja de funcionar. Sus ventas pasadas se conservan sin su nombre. No se puede deshacer.`)) return;
+    setRemoving(true);
     try {
       await api(`/admin/customers/${r.id}`, { method: "DELETE" });
       toast(`${r.name} se borró`);
+      setConfirmRemove(null);
       setOpen(null);
       load();
     } catch (err) {
       toast(errorText(err), "error");
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -135,7 +152,7 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
           </dl>
           <div className="head-actions">
             <button className="small" onClick={() => edit(open.row)}>Editar datos</button>
-            {isAdmin ? <button className="small danger" onClick={() => remove(open.row)}>Borrar clienta</button> : null}
+            {isAdmin ? <button className="small danger" onClick={() => setConfirmRemove(open.row)}>Borrar clienta</button> : null}
           </div>
           <ClientProfile id={open.row.id} />
           {open.changes.length ? (
@@ -172,6 +189,17 @@ export default function Customers({ user, onLogout }: { user: User; onLogout: ()
             setImporting(false);
             load();
           }}
+        />
+      ) : null}
+      {confirmRemove ? (
+        <ConfirmModal
+          title={`Borrar a ${confirmRemove.name}`}
+          body={`¿Borrar a ${confirmRemove.name}? Se eliminan sus datos y su cuenta deja de funcionar. Sus ventas pasadas se conservan sin su nombre. No se puede deshacer.`}
+          confirmLabel="Sí, borrar"
+          danger
+          busy={removing}
+          onClose={() => setConfirmRemove(null)}
+          onConfirm={() => remove(confirmRemove)}
         />
       ) : null}
     </main>

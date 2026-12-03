@@ -2,6 +2,7 @@ import { createContext, type PointerEvent, useCallback, useContext, useEffect, u
 import { api, errorText, type Member, type User } from "./api";
 import { ArrowDown, ArrowUp, ArrowUpDown, Banknote, Bell, Check, ChevronDown, GripVertical, ChartColumn, ClipboardCheck, FileText, HandCoins, Landmark, LayoutGrid, LogOut, Menu, MessageCircle, Package, Plus, Receipt, RotateCcw, Search, Settings, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { Logo, LogoMark } from "./Logo";
+import { navigate } from "./nav";
 import { enablePush, PUSH_WHY } from "./push";
 
 import { ReformerIcon, PilatesCalendarIcon } from "./PilatesIcons";
@@ -93,11 +94,30 @@ export const QUICK: { href: string; label: string; icon: LucideIcon; admin?: boo
   { href: "/staff", label: "Nueva venta", icon: ShoppingBag },
   { href: "/staff/clases", label: "Registrar clases", icon: ClipboardCheck },
   { href: "/admin/pagos", label: "Pagar maestras", icon: HandCoins, admin: true },
-  { href: "/admin/finanzas/gastos", label: "Registrar gasto", icon: Receipt, admin: true },
-  { href: "/admin/finanzas/ingresos", label: "Registrar ingreso", icon: Banknote, admin: true },
-  { href: "/admin/finanzas/facturas", label: "Nueva factura", icon: FileText, admin: true },
+  { href: "/admin/finanzas/gastos?nuevo=1", label: "Registrar gasto", icon: Receipt, admin: true },
+  { href: "/admin/finanzas/ingresos?nuevo=1", label: "Registrar ingreso", icon: Banknote, admin: true },
+  { href: "/admin/finanzas/facturas?nuevo=1", label: "Nueva factura", icon: FileText, admin: true },
   { href: "/staff/mensajes", label: "Seguimiento", icon: MessageCircle },
 ];
+
+// Reads and clears ?nuevo=1 so "+ Nuevo" opens the target form once without reopening on reload.
+export function consumeNewParam(): boolean {
+  const u = new URL(location.href);
+  if (u.searchParams.get("nuevo") !== "1") return false;
+  u.searchParams.delete("nuevo");
+  history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+  return true;
+}
+
+// Keeps the selected ?mes=YYYY-MM when switching between Finanzas tabs.
+function withFinanceMonth(href: string): string {
+  if (!location.pathname.startsWith("/admin/finanzas") || !href.startsWith("/admin/finanzas")) return href;
+  const mes = new URLSearchParams(location.search).get("mes");
+  if (!mes || !/^\d{4}-\d{2}$/.test(mes)) return href;
+  const u = new URL(href, location.origin);
+  if (!u.searchParams.has("mes")) u.searchParams.set("mes", mes);
+  return u.pathname + u.search + u.hash;
+}
 
 // Who is signed in, for the avatar; App sets it once per load.
 let signedIn: User | null = null;
@@ -387,8 +407,19 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
   const home = nav.some((n) => n.href === "/admin") ? "/admin" : "/staff";
   const [order, saveOrder] = useNavOrder();
   const [editing, setEditing] = useState(false);
+  const [palette, setPalette] = useState(false);
   const toast = useToast();
   const sections = byOrder(SECTIONS.map((s) => ({ ...s, pages: nav.filter((n) => n.section === s.name) })).filter((s) => s.pages.length), order);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const finishEdit = (next: string[] | null) => {
     setEditing(false);
     if (next) saveOrder(next).then(() => toast(next.length ? "Guardamos el orden del menú" : "El menú volvió a su orden original"), (e) => toast(errorText(e), "error"));
@@ -446,10 +477,13 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
                   {many ? (
                     <div id={`side-pages-${i}`} className={`side-sub${shown ? " open" : ""}`}>
                       <ul>
-                        {s.pages.map((p) => (
-                          <li key={p.href}><a href={p.href} className={(going ?? current?.href) === p.href ? "on" : undefined}
-                            aria-current={current?.href === p.href ? "page" : undefined} onClick={() => go(p.href)}>{p.label}</a></li>
-                        ))}
+                        {s.pages.map((p) => {
+                          const target = withFinanceMonth(p.href);
+                          return (
+                            <li key={p.href}><a href={target} className={(going ?? current?.href) === p.href ? "on" : undefined}
+                              aria-current={current?.href === p.href ? "page" : undefined} onClick={() => go(p.href)}>{p.label}</a></li>
+                          );
+                        })}
                       </ul>
                     </div>
                   ) : null}
@@ -470,11 +504,15 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
           <nav className="page-tabs" aria-label={current?.section} ref={tabs}>
             {pages.map((p) => {
               const on = (going ?? current?.href) === p.href;
-              return <a key={p.href} href={p.href} className={on ? "on" : undefined} aria-current={current?.href === p.href ? "page" : undefined} onClick={() => go(p.href)}>{p.label}</a>;
+              const target = withFinanceMonth(p.href);
+              return <a key={p.href} href={target} className={on ? "on" : undefined} aria-current={current?.href === p.href ? "page" : undefined} onClick={() => go(p.href)}>{p.label}</a>;
             })}
           </nav>
         ) : <span className="page-tabs-spacer" />}
         <div className="topbar-actions">
+          <button type="button" className="icon-btn quick-search-btn" aria-label="Buscar o ir rápido (⌘K)" title="Buscar o ir rápido (⌘K)" onClick={() => setPalette(true)}>
+            <Search aria-hidden />
+          </button>
           <NewMenu />
           <ProfileMenu onLogout={onLogout} />
         </div>
@@ -506,7 +544,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
                   <>
                     <span className="sheet-title"><s.icon aria-hidden />{s.name}</span>
                     <div className="sheet-links">
-                      {s.pages.map((p) => <a key={p.href} href={p.href} className={current?.href === p.href ? "on" : undefined} onClick={() => go(p.href)}>{p.label}</a>)}
+                      {s.pages.map((p) => <a key={p.href} href={withFinanceMonth(p.href)} className={current?.href === p.href ? "on" : undefined} onClick={() => go(p.href)}>{p.label}</a>)}
                     </div>
                   </>
                 )}
@@ -516,6 +554,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
         </div>
       ) : null}
       {editing ? <Modal title="Ordenar el menú" onClose={() => setEditing(false)}><NavOrderEditor items={sections} onDone={finishEdit} /></Modal> : null}
+      {palette ? <QuickPalette nav={nav} onClose={() => setPalette(false)} /> : null}
     </>
   );
 }
@@ -700,6 +739,133 @@ export function SearchField({ value, onChange, placeholder, label, className, au
       <input type="search" enterKeyHint="search" autoFocus={autoFocus} placeholder={placeholder} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
       {value ? <button type="button" className="icon-btn search-clear" aria-label="Limpiar búsqueda" onClick={() => onChange("")}><X aria-hidden /></button> : null}
     </label>
+  );
+}
+
+// Branded confirmation modal replacing native window.confirm dialogs across admin/staff screens.
+export function ConfirmModal({
+  title,
+  body,
+  confirmLabel,
+  cancelLabel = "Cancelar",
+  danger = false,
+  busy = false,
+  onConfirm,
+  onClose,
+}: {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  busy?: boolean;
+  onConfirm: () => unknown;
+  onClose: () => void;
+}) {
+  return (
+    <Modal title={title} onClose={onClose}>
+      <p className="confirm-body">{body}</p>
+      <div className="confirm-actions">
+        <button type="button" className={danger ? "secondary danger-btn" : "primary"} disabled={busy} onClick={() => void onConfirm()}>
+          {busy ? "Procesando…" : confirmLabel}
+        </button>
+        <button type="button" className="link" disabled={busy} onClick={onClose}>{cancelLabel}</button>
+      </div>
+    </Modal>
+  );
+}
+
+// Command palette (Cmd/Ctrl+K or topbar magnifier): jumps to any section, quick action, or client profile.
+interface PaletteClient { id: string; name: string; phone: string | null; email: string }
+const foldPalette = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+function QuickPalette({ nav, onClose }: { nav: NavItem[]; onClose: () => void }) {
+  const isAdmin = signedIn?.role === "admin";
+  const [q, setQ] = useState("");
+  const debounced = useDebounced(q.trim(), 180);
+  const [clients, setClients] = useState<PaletteClient[]>([]);
+  const [loadingClients, setLoadingClients] = useState(false);
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    if (debounced.length < 2) { setClients([]); setLoadingClients(false); return; }
+    let cancelled = false;
+    setLoadingClients(true);
+    const endpoint = isAdmin
+      ? `/admin/customers?filter=all&q=${encodeURIComponent(debounced)}`
+      : `/staff/customers?q=${encodeURIComponent(debounced)}`;
+    api<{ customers: PaletteClient[] }>(endpoint)
+      .then((r) => { if (!cancelled) setClients(r.customers.slice(0, 6)); })
+      .catch(() => { if (!cancelled) setClients([]); })
+      .finally(() => { if (!cancelled) setLoadingClients(false); });
+    return () => { cancelled = true; };
+  }, [debounced, isAdmin]);
+
+  const term = foldPalette(q.trim());
+  const actions = QUICK
+    .filter((a) => isAdmin || !a.admin)
+    .filter((a) => !term || foldPalette(a.label).includes(term))
+    .map((a) => ({ key: `q:${a.href}`, label: a.label, meta: "Acción rápida", href: withFinanceMonth(a.href) }));
+  const pages = nav
+    .filter((p) => !term || foldPalette(`${p.section} ${p.label}`).includes(term))
+    .map((p) => ({ key: `p:${p.href}`, label: p.label, meta: p.section, href: withFinanceMonth(p.href) }));
+  const clientItems = clients.map((c) => ({
+    key: `c:${c.id}`,
+    label: c.name,
+    meta: c.phone ?? c.email,
+    href: `${isAdmin ? "/admin/clientas" : "/staff/clientas"}?id=${encodeURIComponent(c.id)}`,
+  }));
+  const all = [...clientItems, ...actions, ...pages].slice(0, 14);
+  const safeIdx = all.length ? Math.min(idx, all.length - 1) : 0;
+
+  const pick = (href: string) => {
+    onClose();
+    navigate(href);
+  };
+
+  return (
+    <Modal title="Ir rápido" onClose={onClose}>
+      <div
+        className="palette"
+        onKeyDown={(e) => {
+          if (!all.length) return;
+          if (e.key === "ArrowDown") { e.preventDefault(); setIdx((n) => (n + 1) % all.length); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); setIdx((n) => (n - 1 + all.length) % all.length); }
+          else if (e.key === "Enter") { e.preventDefault(); pick(all[safeIdx].href); }
+        }}
+      >
+        <SearchField
+          autoFocus
+          placeholder="Buscar sección, acción o clienta…"
+          label="Buscar sección, acción o clienta"
+          value={q}
+          onChange={(v) => { setQ(v); setIdx(0); }}
+        />
+        {loadingClients ? <p className="muted small">Buscando clientas…</p> : null}
+        {all.length === 0 ? (
+          <p className="muted">No hay coincidencias para “{q}”.</p>
+        ) : (
+          <ul className="palette-list" role="listbox" aria-label="Resultados rápidos">
+            {all.map((item, i) => (
+              <li key={item.key}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={i === safeIdx}
+                  className={i === safeIdx ? "palette-item on" : "palette-item"}
+                  onMouseEnter={() => setIdx(i)}
+                  onClick={() => pick(item.href)}
+                >
+                  <strong>{item.label}</strong>
+                  <span className="muted small">{item.meta}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="muted small palette-hint">Atajo de teclado: ⌘K / Ctrl+K · ↑↓ para moverte · Enter para abrir</p>
+      </div>
+    </Modal>
   );
 }
 

@@ -1,8 +1,9 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight, Download, Printer } from "lucide-react";
 import { api, errorText, mxn, pesos, studioBeds, type User } from "./api";
 import { BarChart, HBars, Legend, type Series } from "./Charts";
-import { Empty, Loading, Modal, staffNav, useRefreshOnReturn, useToast, VoidButton, WorkBar } from "./ui";
+import { downloadCsv } from "./csv";
+import { ConfirmModal, consumeNewParam, Empty, Loading, Modal, SearchField, staffNav, useRefreshOnReturn, useToast, VoidButton, WorkBar } from "./ui";
 import { Invoices, Platforms } from "./Invoices";
 import { FituneFees, type MonthFees } from "./CardFees";
 import { CashFlow } from "./CashFlow";
@@ -125,6 +126,7 @@ export default function Finance({ user, onLogout, section }: { user: User; onLog
       <div className="page-head">
         <h1>{TITLE[section]}</h1>
         <div className="month-pick" aria-label="Mes">
+          {!isCurrent ? <button type="button" className="ghost small jump-today-btn" onClick={() => setMonth(todayLocal().slice(0, 7))}>Este mes</button> : null}
           <button className="small ghost" onClick={() => setMonth(shift(month, -1))} aria-label="Mes anterior">‹</button>
           <strong>{Cap(monthName(month))}</strong>
           <button className="small ghost" onClick={() => setMonth(shift(month, 1))} aria-label="Mes siguiente" disabled={isCurrent}>›</button>
@@ -185,6 +187,43 @@ function Summary({ month }: { month: string }) {
   const empty = d.income.total === 0 && d.expenses.total === 0;
   const s = d.sheet;
   const trend = d.trend.filter((t, i) => i >= d.trend.findIndex((x) => x.income || x.expenses) || i >= 6);
+  const prevTrend = d.trend.find((t) => t.month === shift(month, -1));
+  const vsPrev = (cur: number, prev: number | undefined, invert = false) => {
+    if (prev === undefined || (prev === 0 && cur === 0)) return null;
+    if (prev === 0) return { text: "sin dato mes ant.", cls: "muted" };
+    const delta = Math.round(((cur - prev) / Math.abs(prev)) * 100);
+    if (delta === 0) return { text: "igual que mes ant.", cls: "muted" };
+    const good = invert ? delta < 0 : delta > 0;
+    const diff = cur - prev;
+    const label = Math.abs(delta) > 500
+      ? `${diff > 0 ? "+" : "−"}${money(Math.abs(diff))} vs mes ant.`
+      : `${delta > 0 ? "+" : "−"}${Math.abs(delta)}% vs mes ant.`;
+    return { text: label, cls: good ? "kpi-delta up" : "kpi-delta down" };
+  };
+  const balanceDelta = vsPrev(d.result, prevTrend?.result);
+  const incomeDelta = vsPrev(d.income.total, prevTrend?.income);
+  const expenseDelta = vsPrev(d.expenses.total, prevTrend?.expenses, true);
+  const exportSheet = () => {
+    const rows: (string | number)[][] = [];
+    const add = (sec: string, concept: string, detail: string, gross: number, net: number) =>
+      rows.push([sec, concept, detail, (gross / 100).toFixed(2), (net / 100).toFixed(2)]);
+    for (const p of s.platforms) add("Ingresos plataformas", p.estimated ? `${p.name} (estimado)` : p.name, sheetNote(p) ?? "", p.grossCents, p.netCents);
+    add("Ingresos plataformas", "Total plataformas", "", s.platformsGross, s.platformsNet);
+    for (const r of s.sales) add("Ventas generales", r.kind === "counter" ? COUNTER_LABEL[r.label] ?? r.label : r.label, r.units ? `${r.units} pzas` : "", r.cents, r.netCents);
+    if (s.otherIncomeCents) add("Ventas generales", "Otros ingresos registrados", "", s.otherIncomeCents, s.otherIncomeCents);
+    add("Resumen", "Ingresos totales", "", s.incomeGross, s.incomeNet);
+    for (const [i, w] of s.payroll.entries()) {
+      for (const t of w.teachers) add(`Sueldos · Semana ${i + 1}`, t.name, t.paidFrom ?? "", t.cents, t.cents);
+    }
+    add("Sueldos", "Total sueldos", "", s.payrollCents, s.payrollCents);
+    for (const r of s.fixed) add("Gastos fijos", r.concept, "", r.cents, r.cents);
+    add("Gastos fijos", "Total gastos fijos", "", s.fixedCents, s.fixedCents);
+    for (const r of s.general) add("Gastos generales", r.concept, [r.category, r.spentOn ?? ""].filter(Boolean).join(" · "), r.cents, r.cents);
+    add("Gastos generales", "Total gastos generales", "", s.generalCents, s.generalCents);
+    add("Resumen", "Total gastos", "", s.expensesCents, s.expensesCents);
+    add("Resumen", "Balance total", "", s.balanceGross, s.balanceNet);
+    downloadCsv(`slou-hoja-${month}.csv`, ["Sección", "Concepto", "Detalle", "Bruto (MXN)", "Neto (MXN)"], rows);
+  };
   const pesosOf = (rows: typeof trend, keys: string[]) => rows.map((t) => ({ label: shortMonth(t.month), values: Object.fromEntries(keys.map((k) => [k, Math.round((t as unknown as Record<string, number>)[k] / 100)])) }));
 
   return (
@@ -193,10 +232,23 @@ function Summary({ month }: { month: string }) {
         <div className={d.result >= 0 ? "kpi feature" : "kpi feature negative"}>
           <span className="tag">Balance del mes</span>
           <strong>{money(d.result)}</strong>
-          <span className="muted">{d.margin === null ? "Sin ingresos registrados" : `${d.margin}% de los ingresos`}</span>
+          <span className="muted">
+            {d.margin === null ? "Sin ingresos registrados" : `${d.margin}% de los ingresos`}
+            {balanceDelta ? ` · ${balanceDelta.text}` : ""}
+          </span>
         </div>
-        <div className="kpi"><span className="tag">Ingresos</span><strong>{money(d.income.total)}</strong><span className="muted">{pctOf(d.income.platforms + d.income.invoices + d.income.estimated, d.income.total)} de plataformas{d.income.estimated ? ` · ${money(d.income.estimated)} estimado` : ""}</span></div>
-        <div className="kpi"><span className="tag">Gastos</span><strong>{money(d.expenses.total)}</strong><span className="muted">{pctOf(d.expenses.teachers, d.expenses.total)} en maestras</span></div>
+        <div className="kpi">
+          <span className="tag">Ingresos</span>
+          <strong>{money(d.income.total)}</strong>
+          <span className="muted">{pctOf(d.income.platforms + d.income.invoices + d.income.estimated, d.income.total)} de plataformas{d.income.estimated ? ` · ${money(d.income.estimated)} estimado` : ""}</span>
+          {incomeDelta ? <span className={incomeDelta.cls}>{incomeDelta.text}</span> : null}
+        </div>
+        <div className="kpi">
+          <span className="tag">Gastos</span>
+          <strong>{money(d.expenses.total)}</strong>
+          <span className="muted">{pctOf(d.expenses.teachers, d.expenses.total)} en maestras</span>
+          {expenseDelta ? <span className={expenseDelta.cls}>{expenseDelta.text}</span> : null}
+        </div>
         <div className="kpi"><span className="tag">Por pagar a maestras</span><strong>{money(Math.max(0, d.teachersOwedCents))}</strong><span className="muted">Clases dadas que aún no se pagan</span></div>
       </div>
 
@@ -208,7 +260,13 @@ function Summary({ month }: { month: string }) {
         </Empty>
       ) : (
         <section className="panel statement">
-          <h2>Hoja del mes · {monthName(month)}</h2>
+          <div className="panel-head-row">
+            <h2>Hoja del mes · {monthName(month)}</h2>
+            <div className="head-actions no-print">
+              <button type="button" className="ghost small icon-label-btn" onClick={exportSheet}><Download aria-hidden />Exportar CSV</button>
+              <button type="button" className="ghost small icon-label-btn" onClick={() => window.print()}><Printer aria-hidden />Imprimir / PDF</button>
+            </div>
+          </div>
           <p className="muted">En el orden de la hoja de recepción. <b>Bruto</b>: lo que paga cada plataforma antes de retenciones, con IVA. <b>Neto</b>: lo que llega al banco.</p>
           <div className="statement-scroll sheet-scroll" role="region" aria-label="Hoja del mes" tabIndex={0}><table className="data statement-table sheet-table" role="table">
             <thead role="rowgroup"><tr role="row">
@@ -584,7 +642,22 @@ function Teachers({ month, onMonthChange }: { month: string; onMonthChange: (mon
       </div>
 
       <section className="panel" aria-labelledby="teacher-payments-heading">
-        <h2 id="teacher-payments-heading">Pagos de {monthLabel}</h2>
+        <div className="panel-head-row">
+          <h2 id="teacher-payments-heading">Pagos de {monthLabel}</h2>
+          {payments?.length ? (
+            <button
+              type="button"
+              className="ghost small icon-label-btn no-print"
+              onClick={() => downloadCsv(
+                `slou-nomina-${month}.csv`,
+                ["Fecha", "Maestra", "Forma de pago", "Cuenta", "Monto (MXN)", "Nota"],
+                payments.map((x) => [x.date, x.teacher, METHOD[x.method] ?? x.method, x.paidFrom, (x.amountCents / 100).toFixed(2), x.note ?? ""]),
+              )}
+            >
+              <Download aria-hidden />Exportar CSV
+            </button>
+          ) : null}
+        </div>
         {p.error ? <p className="error">{p.error}</p> : !p.data ? <Loading /> : <TeacherPayments rows={p.data.payments} onEdit={setPayment}
           onVoid={(row) => voidRow(`/admin/finance/payments/${row.id}`, "Pago anulado", reload)} />}
       </section>
@@ -852,6 +925,7 @@ const MONTHS_ES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio
 export function TeacherForm({ teacher, tiers, today, onClose, onSaved }: { teacher?: Teacher; tiers: Tier[]; today: string; onClose: () => void; onSaved: () => void }) {
   const act = useAction();
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [personal, setPersonal] = useState(!!teacher?.tiers);
   const [startsOn, setStartsOn] = useState(teacher?.tiersFrom ?? today);
   const [payTiers, setPayTiers] = useState((teacher?.tiers ?? tiers).map((t) => ({ minPeople: String(t.minPeople), amount: String(t.rateCents / 100) })));
@@ -911,13 +985,23 @@ export function TeacherForm({ teacher, tiers, today, onClose, onSaved }: { teach
         <button type="submit" className="primary" disabled={busy}>{busy ? "Guardando…" : teacher ? "Guardar cambios" : "Agregar maestra"}</button>
         {teacher && <>
           <p className="muted hint">Solo se puede eliminar si no tiene clases, pagos, horarios ni accesos vinculados. Si tiene historial, desactívala.</p>
-          <button type="button" className="ghost" disabled={busy} onClick={() => {
-            if (!window.confirm(`¿Eliminar definitivamente a ${teacher.name}? Esta acción no se puede deshacer.`)) return;
-            setBusy(true);
-            void act(() => api(`/admin/finance/teachers/${teacher.id}`, { method: "DELETE" }), "Maestra eliminada", onSaved).finally(() => setBusy(false));
-          }}>Eliminar maestra</button>
+          <button type="button" className="ghost" disabled={busy} onClick={() => setConfirmDelete(true)}>Eliminar maestra</button>
         </>}
       </form>
+      {teacher && confirmDelete ? (
+        <ConfirmModal
+          title={`Eliminar a ${teacher.name}`}
+          body={`¿Eliminar definitivamente a ${teacher.name}? Esta acción no se puede deshacer.`}
+          confirmLabel="Sí, eliminar"
+          danger
+          busy={busy}
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={() => {
+            setBusy(true);
+            void act(() => api(`/admin/finance/teachers/${teacher.id}`, { method: "DELETE" }), "Maestra eliminada", () => { setConfirmDelete(false); onSaved(); }).finally(() => setBusy(false));
+          }}
+        />
+      ) : null}
     </Modal>
   );
 }
@@ -988,6 +1072,9 @@ function Income({ month }: { month: string }) {
   const voidRow = useVoid();
   const { data, error, reload } = useLoad<IncomeData>(`/admin/finance/income?month=${month}`);
   const [modal, setModal] = useState<null | { kind: "entry"; source?: Source } | { kind: "source"; source?: Source }>(null);
+  useEffect(() => {
+    if (data && consumeNewParam()) setModal({ kind: "entry" });
+  }, [data]);
   const bySource = useMemo(() => {
     const m = new Map<string, { cents: number; visits: number }>();
     data?.entries.filter((e) => !e.voidedAt).forEach((e) => {
@@ -1011,6 +1098,19 @@ function Income({ month }: { month: string }) {
       <div className="head-actions section-actions">
         <button className="primary" onClick={() => setModal({ kind: "entry" })}>Registrar ingreso</button>
         <button className="ghost small" onClick={() => setModal({ kind: "source" })}>Agregar plataforma u origen</button>
+        {data.entries.some((e) => !e.voidedAt) ? (
+          <button
+            type="button"
+            className="ghost small icon-label-btn no-print"
+            onClick={() => downloadCsv(
+              `slou-ingresos-${month}.csv`,
+              ["Fecha", "Origen", "Visitas", "Monto (MXN)", "Nota"],
+              data.entries.filter((e) => !e.voidedAt).map((e) => [e.receivedOn ?? "", e.source, e.visits ?? "", (e.amountCents / 100).toFixed(2), e.note ?? ""]),
+            )}
+          >
+            <Download aria-hidden />Exportar CSV
+          </button>
+        ) : null}
       </div>
       <div className="kpis">
         <div className="kpi feature"><span className="tag">Ingresos del mes</span><strong>{money(t.total)}</strong><span className="muted">Lo que cuenta el balance</span></div>
@@ -1243,6 +1343,7 @@ interface ExpensesData { totals: MonthTotals; fixed: { expectedCents: number; bo
 function Expenses({ month }: { month: string }) {
   const voidRow = useVoid();
   const [filter, setFilter] = useState({ categoryId: "", accountId: "" });
+  const [q, setQ] = useState("");
   // Movements can be narrowed by category and account; the server filters by catalog id.
   const query = new URLSearchParams({ month, ...(filter.categoryId ? { categoryId: filter.categoryId } : {}), ...(filter.accountId ? { accountId: filter.accountId } : {}) });
   const { data, error, reload } = useLoad<ExpensesData>(`/admin/finance/expenses?${query}`);
@@ -1254,13 +1355,18 @@ function Expenses({ month }: { month: string }) {
     | { kind: "edit"; row: ExpenseRow }
   >(null);
   const [vatFor, setVatFor] = useState<ExpenseRow | null>(null);
+  useEffect(() => {
+    if (data && consumeNewParam()) setModal({ kind: "expense" });
+  }, [data]);
   if (error) return <p className="error">{error}</p>;
   if (!data) return <Loading />;
   const fixedCategory = data.defaultCategory;
-  const filtered = !!(filter.categoryId || filter.accountId);
+  const searchTerm = q.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const matchesExpense = (e: ExpenseRow) => !searchTerm || `${e.concept} ${e.category} ${e.paidFrom} ${e.note ?? ""}`.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().includes(searchTerm);
+  const filtered = !!(filter.categoryId || filter.accountId || searchTerm);
   const recurring = data.recurring.filter((r) => r.active);
-  const live = data.entries.filter((e) => !e.voidedAt);
-  const voided = data.entries.filter((e) => !!e.voidedAt);
+  const live = data.entries.filter((e) => !e.voidedAt && matchesExpense(e));
+  const voided = data.entries.filter((e) => !!e.voidedAt && matchesExpense(e));
   const variable = live.filter((e) => e.kind === "variable");
   // Totals come from the server (never filtered); the movements below may be.
   const { totals: tt, fixed } = data;
@@ -1279,6 +1385,19 @@ function Expenses({ month }: { month: string }) {
     <>
       <div className="head-actions section-actions">
         <button className="primary" onClick={() => setModal({ kind: "expense" })}>Registrar gasto</button>
+        {live.length ? (
+          <button
+            type="button"
+            className="ghost small icon-label-btn no-print"
+            onClick={() => downloadCsv(
+              `slou-gastos-${month}.csv`,
+              ["Fecha", "Tipo", "Categoría", "Concepto", "Nota", "Cuenta", "Monto (MXN)", "IVA (MXN)"],
+              live.map((r) => [r.spentOn ?? "Sin confirmar", r.kind === "fixed" ? "Fijo" : "Variable", r.category, r.concept, r.note ?? "", r.paidFrom, (r.amountCents / 100).toFixed(2), r.vatCents != null ? (r.vatCents / 100).toFixed(2) : ""]),
+            )}
+          >
+            <Download aria-hidden />Exportar CSV
+          </button>
+        ) : null}
       </div>
       {!filtered ? (
         <>
@@ -1363,6 +1482,7 @@ function Expenses({ month }: { month: string }) {
       <section className="panel">
         <h2>Movimientos de {monthName(month, short)}</h2>
         <div className="filters row expense-filters">
+          <SearchField className="expense-search" placeholder="Buscar concepto, cuenta o nota…" label="Buscar gasto" value={q} onChange={setQ} />
           <select aria-label="Categoría" className="narrow" value={filter.categoryId} onChange={(e) => setFilter({ ...filter, categoryId: e.target.value })}>
             <option value="">Todas las categorías</option>
             {data.catalog.categories.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -1371,7 +1491,7 @@ function Expenses({ month }: { month: string }) {
             <option value="">Todas las cuentas</option>
             {data.catalog.accounts.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
-          {filtered ? <span className="muted">{live.length} {live.length === 1 ? "gasto" : "gastos"} · {money(shownTotal)} <button className="link" onClick={() => setFilter({ categoryId: "", accountId: "" })}>Quitar filtros</button></span> : null}
+          {filtered ? <span className="muted">{live.length} {live.length === 1 ? "gasto" : "gastos"} · {money(shownTotal)} <button className="link" onClick={() => { setFilter({ categoryId: "", accountId: "" }); setQ(""); }}>Quitar filtros</button></span> : null}
         </div>
         {live.length === 0 ? <p className="muted">{filtered ? "Ningún gasto con estos filtros este mes." : "Sin gastos registrados."}</p> : (
           <div className="table-wrap">

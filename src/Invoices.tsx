@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertCircle, ArrowUpRight, CheckCircle2, ChevronDown, Clock, Upload, X } from "lucide-react";
 import { api, mxn, pesos } from "./api";
 import { dayLabel, defaultDay, monthName, useAction, useLoad, useVoid } from "./Finance";
 import { invoiceMath, invoicePayment, pct, ratesFor, splitWithVat, subtotalFrom, type InvoiceKind } from "../worker/tax";
-import { Loading, Modal, useToast } from "./ui";
+import { consumeNewParam, Loading, Modal, useToast } from "./ui";
 
 // Finanzas → Facturas: a calculator per platform (each one works the invoice out
 // the way that platform pays), the month's taxes (RESICO, on what was collected),
@@ -156,6 +156,9 @@ export function Invoices({ month }: { month: string }) {
   const { data, error, reload } = useLoad<MonthData>(`/admin/invoices?month=${month}`);
   const p = useLoad<{ platforms: Platform[] }>(`/admin/finance/platforms?month=${month}`);
   const [modal, setModal] = useState<null | { kind: "new"; preset?: Partial<NewPreset> } | { kind: "open"; id: string } | { kind: "customer"; customer?: Customer } | { kind: "issuer" }>(null);
+  useEffect(() => {
+    if (data && consumeNewParam()) setModal({ kind: "new" });
+  }, [data]);
   if (error) return <p className="error">{error}</p>;
   if (!data) return <Loading />;
   const t = data.taxes;

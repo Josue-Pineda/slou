@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, dateOf, errorText, itemsSummary, mxn, PAYMENT_LABEL, timeOf, type Sale, type User } from "./api";
-import { Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
+import { ConfirmModal, Empty, Loading, Modal, staffNav, useToast, WorkBar } from "./ui";
 import { plural } from "./time";
 
 interface DayClose {
@@ -25,6 +25,7 @@ export default function Today({ user, onLogout }: { user: User; onLogout: () => 
   const [reason, setReason] = useState("");
   const [editing, setEditing] = useState<Sale | null>(null);
   const [refunding, setRefunding] = useState<string | null>(null);
+  const [confirmUsedRefund, setConfirmUsedRefund] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -56,7 +57,7 @@ export default function Today({ user, onLogout }: { user: User; onLogout: () => 
       load();
     } catch (e) {
       if (e instanceof ApiError && e.code === "package_already_used" && !confirmUsed) {
-        if (window.confirm("Ya tomó clases con este paquete. ¿Reembolsar el pago completo de todos modos? El paquete se cierra y conserva las clases que ya tomó.")) return doRefund(id, true);
+        setConfirmUsedRefund(id);
         return;
       }
       toast(errorText(e), "error");
@@ -136,6 +137,20 @@ export default function Today({ user, onLogout }: { user: User; onLogout: () => 
               toast(`Venta movida al ${new Date(`${newDate}T12:00:00`).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" })}`, "ok", { label: "Ver ese día", run: () => setDate(newDate) });
             } else toast("Venta corregida");
             load();
+          }}
+        />
+      ) : null}
+      {confirmUsedRefund ? (
+        <ConfirmModal
+          title="Paquete ya utilizado"
+          body="Ya tomó clases con este paquete. ¿Reembolsar el pago completo de todos modos? El paquete se cierra y conserva las clases que ya tomó."
+          confirmLabel="Sí, reembolsar"
+          danger
+          onClose={() => setConfirmUsedRefund(null)}
+          onConfirm={() => {
+            const id = confirmUsedRefund;
+            setConfirmUsedRefund(null);
+            return doRefund(id, true);
           }}
         />
       ) : null}

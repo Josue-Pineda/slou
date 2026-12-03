@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BadgePercent, TriangleAlert, UserRound } from "lucide-react";
 import { api, ApiError, errorText, type Member } from "./api";
-import { Loading, MemberSearch, Modal, useToast } from "./ui";
+import { ConfirmModal, Loading, MemberSearch, Modal, useToast } from "./ui";
 import { clock } from "./time";
 
 // One class at the counter: who reserved a place, how she pays, check-in, no-show,
@@ -28,6 +28,7 @@ export function Roster({ date, time, onClose, onChange }: { date: string; time: 
   const [firstOnly, setFirstOnly] = useState(false);
   const [d, setD] = useState<{ class: { name: string; teacher: string } | null; beds: number; bookings: Row[] } | null>(null);
   const [adding, setAdding] = useState<{ m: Member | null; via: string } | null>(null);
+  const [confirmWaitlist, setConfirmWaitlist] = useState(false);
   const load = useCallback(() => { api<typeof d>(`/staff/bookings/roster?date=${date}&time=${encodeURIComponent(time)}`).then(setD).catch((e) => toast(errorText(e), "error")); }, [date, time]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(load, [load]);
 
@@ -43,7 +44,7 @@ export function Roster({ date, time, onClose, onChange }: { date: string; time: 
       setAdding(null); load(); onChange();
     } catch (e) {
       const code = e instanceof ApiError ? e.code : "";
-      if (code === "class_full" && window.confirm("La clase está llena. ¿La pongo en lista de espera?")) return add(true);
+      if (code === "class_full") { setConfirmWaitlist(true); return; }
       toast(ERR[code] ?? errorText(e), "error");
     }
   };
@@ -99,6 +100,15 @@ export function Roster({ date, time, onClose, onChange }: { date: string; time: 
           ) : <button className="secondary full" onClick={() => setAdding({ m: null, via: "package" })}>+ Agregar clienta a esta clase</button>}
         </>
       )}
+      {confirmWaitlist ? (
+        <ConfirmModal
+          title="Clase llena"
+          body="La clase ya no tiene lugares disponibles. ¿Quieres anotarla en la lista de espera?"
+          confirmLabel="Poner en lista de espera"
+          onClose={() => setConfirmWaitlist(false)}
+          onConfirm={() => { setConfirmWaitlist(false); return add(true); }}
+        />
+      ) : null}
     </Modal>
   );
 }
