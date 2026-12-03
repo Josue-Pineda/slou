@@ -7,15 +7,17 @@ import { fromB64, verifyAttestation } from "./appattest";
 // code ask this: the web solves Turnstile, the iOS app proves itself with App
 // Attest. With neither configured (local, or production today) everyone passes.
 
-async function turnstileOk(secret: string, token: unknown, ip?: string) {
+async function turnstileOk(secret: string, token: unknown, expectedHostname: string, ip?: string) {
   if (typeof token !== "string" || !token) return false;
   const form = new FormData();
   form.append("secret", secret);
   form.append("response", token);
   if (ip) form.append("remoteip", ip);
   const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: form });
-  const data = await res.json<{ success?: boolean }>().catch(() => ({ success: false }));
-  return data.success === true;
+  const data = await res.json<{ success?: boolean; hostname?: string }>().catch(() => ({ success: false, hostname: undefined }));
+  if (data.success !== true) return false;
+  if (data.hostname && expectedHostname !== "localhost" && data.hostname !== expectedHostname) return false;
+  return true;
 }
 
 // The iOS app proves itself with App Attest instead of solving Turnstile: it
@@ -47,5 +49,5 @@ export async function isHuman(c: Context<AppEnv>, body: { turnstileToken?: unkno
   const { env } = c;
   if (body.playIntegrity) return integrityConfigured(env) && playIntegrityOk(env, body.playIntegrity);
   if (env.APPATTEST_APP_ID && body.appAttest) return appAttestOk(env, body.appAttest);
-  return !(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET) || turnstileOk(env.TURNSTILE_SECRET, body.turnstileToken, c.req.header("CF-Connecting-IP"));
+  return !(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET) || turnstileOk(env.TURNSTILE_SECRET, body.turnstileToken, new URL(c.req.url).hostname, c.req.header("CF-Connecting-IP"));
 }

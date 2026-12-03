@@ -5,14 +5,43 @@ import type { AppEnv, Role } from "./env";
 import { now, randomToken, sha256, toSessionUser, USER_COLUMNS, type UserRow } from "./db";
 
 const COOKIE = "slou_session";
-// null means no automatic server expiry; logout and password reset still revoke it.
+// null means no fixed creation-time expiry; admin sessions still expire after
+// ADMIN_IDLE_DAYS without activity, and logout/revocation/password reset drop any session.
 export const SESSION_DAYS = { customer: null, admin: null, staff: 1, teacher: 30 } as const;
+const ADMIN_IDLE_DAYS = 30;
+const TOUCH_INTERVAL_MS = 15 * 60_000;
 const PERMANENT = "9999-12-31T23:59:59.000Z";
+
 function sessionCookie(c: Context<AppEnv>, token: string, expires: Date) {
   // Native cookie stores can retain year 9999. Browsers clamp it to 400 days,
   // so authenticated requests renew the cookie without renewing the server token.
   const secure = new URL(c.req.url).protocol === "https:" ? "; Secure" : "";
   c.header("Set-Cookie", `${COOKIE}=${token}; Path=/; Expires=${expires.toUTCString()}; HttpOnly; SameSite=Lax${secure}`, { append: true });
+}
+
+// Human-friendly device label derived from User-Agent (avoids storing raw UA strings).
+export function describeDevice(ua: string | null | undefined): string {
+  if (!ua) return "Navegador";
+  if (/SLOU-iOS|CFNetwork/i.test(ua)) return "App iOS";
+  if (/okhttp|SLOU-Android/i.test(ua)) return "App Android";
+  const os = /iPhone/i.test(ua) ? "iPhone"
+    : /iPad/i.test(ua) ? "iPad"
+    : /Android/i.test(ua) ? "Android"
+    : /Macintosh|Mac OS X/i.test(ua) ? "Mac"
+    : /Windows/i.test(ua) ? "Windows"
+    : /Linux/i.test(ua) ? "Linux"
+    : "Dispositivo";
+  const browser = /Edg\//i.test(ua) ? "Edge"
+    : /CriOS|Chrome\//i.test(ua) && !/Edg\//i.test(ua) ? "Chrome"
+    : /Firefox|FxiOS/i.test(ua) ? "Firefox"
+    : /Safari\//i.test(ua) ? "Safari"
+    : "";
+  return browser ? `${os} · ${browser}` : os;
+}
+
+export async function currentSessionHash(c: Context<AppEnv>): Promise<string | null> {
+  const token = getCookie(c, COOKIE);
+  return token ? sha256(token) : null;
 }
 
 // Cached per isolate; jose refreshes the keys when Google rotates them.
@@ -40,8 +69,12 @@ export async function verifyGoogleCredential(credential: string, clientIds: stri
 export async function startSession(c: Context<AppEnv>, userId: string, days: number | null) {
   const token = randomToken();
   const expires = days === null ? new Date(PERMANENT) : new Date(Date.now() + days * 86_400_000);
-  await c.env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
-    .bind(await sha256(token), userId, expires.toISOString(), now()).run();
+  const stamp = now();
+  const device = describeDevice(c.req.header("User-Agent"));
+  const ip = c.req.header("CF-Connecting-IP") ?? null;
+  await c.env.DB.prepare(
+    "INSERT INTO sessions (token_hash, id, user_id, expires_at, created_at, user_agent, ip, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  ).bind(await sha256(token), crypto.randomUUID(), userId, expires.toISOString(), stamp, device, ip, stamp).run();
   sessionCookie(c, token, expires);
 }
 
@@ -69,13 +102,15 @@ export function requireRole(min: Role): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const token = getCookie(c, COOKIE);
     if (!token) return c.json({ error: "not_authenticated" }, 401);
+    const hash = await sha256(token);
     const row = await c.env.DB.prepare(
-      `SELECT s.created_at AS session_created_at, s.expires_at AS session_expires_at, ${USER_COLUMNS.split(", ").map((col) => `u.${col}`).join(", ")}
+      `SELECT s.id AS session_id, s.created_at AS session_created_at, s.expires_at AS session_expires_at, s.last_used_at AS session_last_used_at,
+              ${USER_COLUMNS.split(", ").map((col) => `u.${col}`).join(", ")}
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ? AND u.deleted_at IS NULL`,
     )
-      .bind(await sha256(token), now())
-      .first<UserRow & { session_created_at: string; session_expires_at: string }>();
+      .bind(hash, now())
+      .first<UserRow & { session_id: string | null; session_created_at: string; session_expires_at: string; session_last_used_at: string | null }>();
     if (!row) return c.json({ error: "not_authenticated" }, 401);
     const user = await toSessionUser(c.env, row);
     const days = SESSION_DAYS[user.role];
@@ -84,10 +119,28 @@ export function requireRole(min: Role): MiddlewareHandler<AppEnv> {
       await endSession(c);
       return c.json({ error: "not_authenticated" }, 401);
     }
+    if (user.role === "admin") {
+      const lastActivity = Date.parse(row.session_last_used_at ?? row.session_created_at);
+      if (!Number.isFinite(lastActivity) || Date.now() >= lastActivity + ADMIN_IDLE_DAYS * 86_400_000) {
+        await endSession(c);
+        return c.json({ error: "not_authenticated" }, 401);
+      }
+    }
+    const lastMs = row.session_last_used_at ? Date.parse(row.session_last_used_at) : 0;
+    const needsTouch = !row.session_id || !Number.isFinite(lastMs) || Date.now() - lastMs > TOUCH_INTERVAL_MS;
     if (days === null) {
-      if (row.session_expires_at !== PERMANENT) await c.env.DB.prepare("UPDATE sessions SET expires_at = ? WHERE token_hash = ?").bind(PERMANENT, await sha256(token)).run();
+      if (row.session_expires_at !== PERMANENT) {
+        await c.env.DB.prepare("UPDATE sessions SET expires_at = ?, last_used_at = ?, id = COALESCE(id, ?) WHERE token_hash = ?")
+          .bind(PERMANENT, now(), crypto.randomUUID(), hash).run();
+      } else if (needsTouch) {
+        await c.env.DB.prepare("UPDATE sessions SET last_used_at = ?, id = COALESCE(id, ?) WHERE token_hash = ?")
+          .bind(now(), crypto.randomUUID(), hash).run();
+      }
       // Browsers cap persistent cookies; refresh during use. The server token remains revocable without an automatic expiry.
       sessionCookie(c, token, new Date(PERMANENT));
+    } else if (needsTouch) {
+      await c.env.DB.prepare("UPDATE sessions SET last_used_at = ?, id = COALESCE(id, ?) WHERE token_hash = ?")
+        .bind(now(), crypto.randomUUID(), hash).run();
     }
     if (min === "teacher" ? user.role !== "teacher" : RANK[user.role] < RANK[min]) return c.json({ error: "forbidden" }, 403);
     c.set("user", user);

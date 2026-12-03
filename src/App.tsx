@@ -87,9 +87,10 @@ export default function App() {
     if (staffArea) return wrap(<Login staff teacher={path === "/maestros"} config={config} onLogin={entered} />);
     // Clients land on "Entrar" once a code or Apple is on; until then on the form, as before.
     const doors = config.login;
-    const signInFirst = path === "/entrar" || !!(doors?.email || doors?.phone || doors?.appleWebClientId);
-    if (signInFirst && !registering) return wrap(<Login config={config} onLogin={entered} onRegister={() => setRegistering(true)} />);
-    return wrap(<Register config={config} onRegistered={refresh} onSignIn={doors?.google || doors?.email || doors?.phone ? () => (signInFirst ? setRegistering(false) : location.assign("/entrar")) : undefined} />);
+    const hasVerifiedDoor = !!(doors?.email || doors?.phone || doors?.google || doors?.appleWebClientId);
+    const signInFirst = path === "/entrar" || hasVerifiedDoor;
+    if (signInFirst && !registering) return wrap(<Login config={config} onLogin={entered} onRegister={hasVerifiedDoor ? undefined : () => setRegistering(true)} />);
+    return wrap(<Register config={config} onRegistered={refresh} onSignIn={hasVerifiedDoor ? () => (signInFirst ? setRegistering(false) : location.assign("/entrar")) : undefined} />);
   }
 
   const logout = async () => {

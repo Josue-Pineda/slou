@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { KeyRound } from "lucide-react";
 import { api, errorText, type Config } from "./api";
 import { Logo } from "./Logo";
 import { loadGoogleScript } from "./StaffLogin";
+import { authenticatePasskey, passkeyCapabilities } from "./passkeys";
 
 // "Entrar": one screen for clients and staff. Only the doors the server has
-// switched on show (/config.login): a code by email or phone, Google, Apple.
-// Every door proves an email or a phone and opens the account it belongs to;
+// switched on show (/config.login): a code by email or phone, Google, Apple, or Passkeys.
+// Every door proves an email, phone, or passkey and opens the account it belongs to;
 // a new person completes her profile once (name, phone, privacy).
 
 declare global {
@@ -22,6 +24,8 @@ declare global {
 type Channel = "email" | "phone";
 interface Profile { email: string | null; emailVerified: boolean; phone: string | null; phoneVerified: boolean; firstName: string | null; lastName: string | null }
 type SignIn = { user?: unknown; needsProfile?: boolean; ticket?: string; profile?: Profile };
+
+const RESEND_COOLDOWN_SEC = 45;
 
 const script = (src: string) =>
   new Promise<void>((resolve, reject) => {
@@ -43,11 +47,22 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
   const [ticket, setTicket] = useState<{ ticket: string; profile: Profile } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const [devEmail, setDevEmail] = useState("");
+  const [pkCaps, setPkCaps] = useState({ supported: false, platform: false, conditional: false });
   const googleRef = useRef<HTMLDivElement>(null);
   const tsRef = useRef<HTMLDivElement>(null);
   const tsId = useRef<string | null>(null);
   const [tsToken, setTsToken] = useState("");
+  const pkAbort = useRef<AbortController | null>(null);
+  const autoVerified = useRef<string>("");
+
+  const resetTurnstile = () => {
+    setTsToken("");
+    if (tsId.current && window.turnstile) {
+      try { (window.turnstile as { reset?: (id: string) => void }).reset?.(tsId.current); } catch { /* noop */ }
+    }
+  };
 
   // A sign-in either opens the account or asks for the profile once.
   const after = (r: SignIn) => {
@@ -56,8 +71,34 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
   };
   const run = async (f: () => Promise<void>) => {
     setBusy(true); setError(null);
-    try { await f(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    try { await f(); } catch (e) { setError(errorText(e)); resetTurnstile(); } finally { setBusy(false); }
   };
+
+  // Detect WebAuthn Passkey capabilities on mount and arm Conditional UI autofill when supported.
+  useEffect(() => {
+    let active = true;
+    passkeyCapabilities().then((caps) => {
+      if (active) setPkCaps(caps);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (step !== "choose" || !pkCaps.conditional) return;
+    const ctrl = new AbortController();
+    pkAbort.current = ctrl;
+    authenticatePasskey(ctrl.signal, true)
+      .then((res) => { if (res.ok) onLogin(); else if (!res.cancelled && res.message) setError(res.message); })
+      .catch(() => { /* silent for conditional autofill */ });
+    return () => { ctrl.abort(); if (pkAbort.current === ctrl) pkAbort.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, pkCaps.conditional]);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = window.setTimeout(() => setCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [cooldown]);
 
   useEffect(() => {
     if (!doors?.google || !config.googleClientId || step !== "choose") return;
@@ -84,9 +125,36 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
   const send = () => run(async () => {
     const r = await api<{ devCode?: string }>("/auth/code/send", { method: "POST", body: { channel, to, turnstileToken: tsToken || undefined } });
     if (r.devCode) setCode(r.devCode); // local only: the server also prints it
+    autoVerified.current = "";
+    setCooldown(RESEND_COOLDOWN_SEC);
     setStep("code");
+    resetTurnstile();
   });
-  const verify = () => run(async () => after(await api<SignIn>("/auth/code/verify", { method: "POST", body: { channel, to, code, ...(resetPassword ? { newPassword: password } : {}) } })));
+
+  const verify = (digits = code) => run(async () => after(await api<SignIn>("/auth/code/verify", {
+    method: "POST",
+    body: { channel, to, code: digits, ...(resetPassword ? { newPassword: password } : {}) },
+  })));
+
+  const onCodeChange = (raw: string) => {
+    const digits = raw.replace(/\D/g, "").slice(0, 6);
+    setCode(digits);
+    // Auto-submit once all 6 digits are entered or pasted (except password reset, which also needs the new password).
+    if (digits.length === 6 && !resetPassword && !busy && autoVerified.current !== digits) {
+      autoVerified.current = digits;
+      void verify(digits);
+    }
+  };
+
+  const passkeyLogin = () => run(async () => {
+    // Abort any pending conditional autofill prompt before triggering explicit prompt.
+    pkAbort.current?.abort();
+    const ctrl = new AbortController();
+    pkAbort.current = ctrl;
+    const res = await authenticatePasskey(ctrl.signal, false);
+    if (res.ok) onLogin();
+    else if (!res.cancelled && res.message) setError(res.message);
+  });
 
   const apple = () => run(async () => {
     if (!window.AppleID) await script("https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/es_MX/appleid.auth.js");
@@ -108,13 +176,13 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
           <CompleteProfile ticket={ticket.ticket} profile={ticket.profile} studio={config.studioName} onDone={onLogin} onExpired={() => { setTicket(null); setStep("choose"); setError(errorText({ code: "ticket_expired" })); }} />
         ) : (
           <div className="pass-body login entrar">
-            <p className="tag">{teacher ? "Acceso de maestras y maestros" : staff ? "Front Desk" : "Entrar"}</p>
+            <p className="tag" id="signin-heading">{teacher ? "Acceso de maestras y maestros" : staff ? "Front Desk" : "Entrar"}</p>
             {step === "choose" ? (
               <>
                 {passwordMode ? (
                   <form className="code-form" onSubmit={(e) => { e.preventDefault(); run(async () => after(await api<SignIn>("/auth/password", { method: "POST", body: { email: to, password } }))); }}>
-                    <label>Correo<input id="password-email" name="email" spellCheck={false} type="email" autoComplete="username" required value={to} onChange={(e) => setTo(e.target.value)} /></label>
-                    <label>Contraseña<input id="current-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+                    <label htmlFor="password-email">Correo<input id="password-email" name="email" spellCheck={false} type="email" autoComplete="username webauthn" aria-describedby="signin-heading" required value={to} onChange={(e) => setTo(e.target.value)} /></label>
+                    <label htmlFor="current-password">Contraseña<input id="current-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
                     <label className="check"><input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} />Mostrar contraseña</label>
                     <button className="primary" disabled={busy}>{busy ? "Entrando…" : "Entrar con contraseña"}</button>
                     <button className="link" type="button" disabled={busy} onClick={() => { setPasswordMode(false); setResetPassword(true); setChannel("email"); setPassword(""); setError(null); }}>Crear o recuperar contraseña</button>
@@ -131,13 +199,18 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
                       </div>
                     ) : null}
                     {channel === "email"
-                      ? <input type="email" autoComplete="email" required placeholder="tu@correo.com" value={to} onChange={(e) => setTo(e.target.value)} />
-                      : <input type="tel" inputMode="tel" autoComplete="tel-national" required placeholder="Celular, 10 dígitos" value={to} onChange={(e) => setTo(e.target.value)} />}
+                      ? <input type="email" autoComplete="username webauthn" aria-label="Correo electrónico" aria-describedby="signin-heading" required placeholder="tu@correo.com" value={to} onChange={(e) => setTo(e.target.value)} />
+                      : <input type="tel" inputMode="tel" autoComplete="tel-national" aria-label="Celular" required placeholder="Celular, 10 dígitos" value={to} onChange={(e) => setTo(e.target.value)} />}
                     {config.turnstileSiteKey ? <div ref={tsRef} className="turnstile" /> : null}
                     <button type="submit" className="primary" disabled={busy || (!!config.turnstileSiteKey && !tsToken)}>
                       {busy ? "Enviando…" : channel === "email" ? "Enviarme un código" : `Enviarme un código ${phoneVia}`.trim()}
                     </button>
                   </form>
+                ) : null}
+                {pkCaps.supported ? (
+                  <button type="button" className="secondary passkey-btn" disabled={busy} onClick={passkeyLogin}>
+                    <KeyRound aria-hidden />Entrar con Passkey
+                  </button>
                 ) : null}
                 {doors?.password && !passwordMode ? <button className="link" disabled={busy} onClick={() => { setPasswordMode(true); setResetPassword(false); setError(null); }}>Usar correo y contraseña</button> : null}
                 {doors?.google && config.googleClientId ? <div ref={googleRef} className="google" /> : null}
@@ -155,17 +228,19 @@ export default function Login({ config, onLogin, staff, onRegister, teacher }: {
             ) : (
               <form className="code-form" onSubmit={(e) => { e.preventDefault(); verify(); }}>
                 <p className="muted">Te mandamos un código de 6 dígitos a <strong>{to}</strong>. Vence en 10 minutos.</p>
-                <input className="code-input" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required autoFocus placeholder="000000" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+                <input className="code-input" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required autoFocus placeholder="000000" value={code} onChange={(e) => onCodeChange(e.target.value)} />
                 {resetPassword ? <>
-                  <label>Nueva contraseña<input id="new-password" name="newPassword" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={15} maxLength={128} required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+                  <label htmlFor="new-password">Nueva contraseña<input id="new-password" name="newPassword" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={15} maxLength={128} required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
 
                   <label className="check"><input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} />Mostrar contraseña</label>
                   <p className="muted">Usa entre 15 y 128 caracteres. Puedes usar una frase larga.</p>
                 </> : null}
                 <button type="submit" className="primary" disabled={busy || code.length !== 6 || (resetPassword && ([...password].length < 15 || [...password].length > 128))}>{busy ? "Revisando…" : "Entrar"}</button>
                 <div className="links">
-                  <button type="button" className="link" onClick={send} disabled={busy}>Mandar otro código</button>
-                  <button type="button" className="link" onClick={() => { setStep("choose"); setCode(""); }}>Cambiar {channel === "email" ? "correo" : "celular"}</button>
+                  <button type="button" className="link" onClick={send} disabled={busy || cooldown > 0}>
+                    {cooldown > 0 ? `Reenviar en ${cooldown} s` : "Mandar otro código"}
+                  </button>
+                  <button type="button" className="link" onClick={() => { setStep("choose"); setCode(""); setCooldown(0); resetTurnstile(); }}>Cambiar {channel === "email" ? "correo" : "celular"}</button>
                 </div>
               </form>
             )}

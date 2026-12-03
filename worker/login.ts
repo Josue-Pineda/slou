@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { AppEnv } from "./env";
-import { devLoginEnabled, requireRole, SESSION_DAYS, startSession, verifyGoogleCredential } from "./auth";
+import { currentSessionHash, devLoginEnabled, requireRole, SESSION_DAYS, startSession, verifyGoogleCredential } from "./auth";
 import { now, randomToken, roleFor, sha256, toSessionUser, upsertGoogleUser, USER_COLUMNS, type UserRow } from "./db";
 import { isHuman } from "./human";
 import { emailCodeEnabled, sendEmailCode } from "./email";
@@ -330,13 +330,81 @@ export function registerLoginRoutes(app: Hono<AppEnv>) {
   });
 
   // Face ID passed on the phone: the token opens a new session.
+  // Rate-limited per IP; supports opt-in token rotation (rotate: true) while staying compatible with installed native binaries.
   app.post("/auth/device", async (c) => {
-    const { token } = await c.req.json<{ token?: string }>();
+    const db = c.env.DB;
+    const ip = c.req.header("CF-Connecting-IP") ?? "local";
+    const window = Math.floor(Date.now() / 900_000);
+    const bucket = `device-ip:${window}:${await sha256(ip)}`;
+    const count = await db.prepare(
+      `INSERT INTO password_attempts (bucket, attempts, expires_at) VALUES (?, 1, ?)
+       ON CONFLICT(bucket) DO UPDATE SET attempts = attempts + 1 RETURNING attempts`,
+    ).bind(bucket, later(30)).first<{ attempts: number }>();
+    if (!count || count.attempts > 30) return c.json({ error: "too_many_attempts" }, 429);
+
+    const { token, rotate } = await c.req.json<{ token?: string; rotate?: boolean }>();
     if (typeof token !== "string" || !token) return c.json({ error: "device_expired" }, 401);
-    const hit = await c.env.DB.prepare("UPDATE device_tokens SET last_used_at = ? WHERE token_hash = ? AND expires_at > ? RETURNING user_id")
-      .bind(now(), await sha256(token), now()).first<{ user_id: string }>();
-    const user = hit ? await c.env.DB.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ? AND deleted_at IS NULL`).bind(hit.user_id).first<UserRow>() : null;
-    if (!user) return c.json({ error: "device_expired" }, 401);
-    return session(c, user);
+    const stamp = now();
+    const tokenHash = await sha256(token);
+    await db.prepare("DELETE FROM device_tokens WHERE expires_at < ?").bind(stamp).run();
+    const hit = await db.prepare("UPDATE device_tokens SET last_used_at = ? WHERE token_hash = ? AND expires_at > ? RETURNING user_id, device_id")
+      .bind(stamp, tokenHash, stamp).first<{ user_id: string; device_id: string }>();
+    const user = hit ? await db.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ? AND deleted_at IS NULL`).bind(hit.user_id).first<UserRow>() : null;
+    if (!user || !hit) return c.json({ error: "device_expired" }, 401);
+
+    let nextToken: string | undefined;
+    if (rotate === true) {
+      nextToken = randomToken();
+      await db.prepare(
+        "UPDATE device_tokens SET token_hash = ?, expires_at = ?, last_used_at = ? WHERE user_id = ? AND device_id = ? AND token_hash = ?",
+      ).bind(await sha256(nextToken), later(DEVICE_DAYS * 24 * 60), stamp, hit.user_id, hit.device_id, tokenHash).run();
+    }
+    const sessionUser = await toSessionUser(c.env, user);
+    await startSession(c, user.id, SESSION_DAYS[sessionUser.role]);
+    return c.json(nextToken ? { user: sessionUser, token: nextToken, expiresInDays: DEVICE_DAYS } : { user: sessionUser });
+  });
+
+  // ---------- active sessions (inspect & revoke) ----------
+
+  app.get("/auth/sessions", requireRole("customer"), async (c) => {
+    const user = c.get("user");
+    const currentHash = await currentSessionHash(c);
+    const { results } = await c.env.DB.prepare(
+      `SELECT token_hash, id, user_agent, created_at, last_used_at
+       FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY COALESCE(last_used_at, created_at) DESC`,
+    ).bind(user.id, now()).all<{ token_hash: string; id: string | null; user_agent: string | null; created_at: string; last_used_at: string | null }>();
+
+    const sessions = [];
+    for (const r of results) {
+      let id = r.id;
+      if (!id) {
+        id = crypto.randomUUID();
+        await c.env.DB.prepare("UPDATE sessions SET id = ? WHERE token_hash = ?").bind(id, r.token_hash).run();
+      }
+      sessions.push({
+        id,
+        device: r.user_agent || "Navegador",
+        createdAt: r.created_at,
+        lastUsedAt: r.last_used_at ?? r.created_at,
+        current: r.token_hash === currentHash,
+      });
+    }
+    return c.json({ sessions });
+  });
+
+  app.delete("/auth/sessions/:id", requireRole("customer"), async (c) => {
+    const user = c.get("user");
+    const id = c.req.param("id");
+    const res = await c.env.DB.prepare("DELETE FROM sessions WHERE id = ? AND user_id = ?").bind(id, user.id).run();
+    if (!res.meta.changes) return c.json({ error: "not_found" }, 404);
+    return c.json({ ok: true });
+  });
+
+  app.post("/auth/sessions/revoke-others", requireRole("customer"), async (c) => {
+    const user = c.get("user");
+    const currentHash = await currentSessionHash(c);
+    if (!currentHash) return c.json({ error: "not_authenticated" }, 401);
+    const res = await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?").bind(user.id, currentHash).run();
+    return c.json({ ok: true, revoked: res.meta.changes ?? 0 });
   });
 }

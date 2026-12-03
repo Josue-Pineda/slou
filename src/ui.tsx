@@ -1,8 +1,9 @@
 import { createContext, type PointerEvent, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type Member, type User } from "./api";
-import { ArrowDown, ArrowUp, ArrowUpDown, Banknote, Bell, Check, ChevronDown, GripVertical, ChartColumn, ClipboardCheck, FileText, HandCoins, Landmark, LayoutGrid, LogOut, Menu, MessageCircle, Package, Plus, Receipt, RotateCcw, Search, Settings, ShieldCheck, ShoppingBag, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Banknote, Bell, Check, ChevronDown, GripVertical, ChartColumn, ClipboardCheck, FileText, HandCoins, KeyRound, Landmark, LayoutGrid, LogOut, Menu, MessageCircle, Package, Plus, Receipt, RotateCcw, Search, Settings, ShieldCheck, ShoppingBag, Smartphone, Trash2, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { Logo, LogoMark } from "./Logo";
 import { navigate } from "./nav";
+import { passkeyCapabilities, registerPasskey } from "./passkeys";
 import { enablePush, PUSH_WHY } from "./push";
 
 import { ReformerIcon, PilatesCalendarIcon } from "./PilatesIcons";
@@ -134,7 +135,7 @@ function Avatar({ u, size = 36 }: { u: User; size?: number }) {
 }
 
 // The circle at the top right: account, team (admin) and sign out.
-function ProfileMenu({ onLogout }: { onLogout?: () => void }) {
+function ProfileMenu({ onLogout, onSecurity }: { onLogout?: () => void; onSecurity?: () => void }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ firstName: signedIn?.firstName ?? "", lastName: signedIn?.lastName ?? "" });
@@ -182,6 +183,7 @@ function ProfileMenu({ onLogout }: { onLogout?: () => void }) {
           ) : (
             <>
               <button role="menuitem" className="pop-item" onClick={() => setEditing(true)}><UserRound aria-hidden />Editar mi nombre</button>
+              {onSecurity ? <button role="menuitem" className="pop-item" onClick={() => { setOpen(false); onSecurity(); }}><KeyRound aria-hidden />Seguridad y sesiones</button> : null}
               {u.role === "admin" ? <a role="menuitem" className="pop-item" href="/admin/equipo"><ShieldCheck aria-hidden />Equipo y accesos</a> : null}
               <button role="menuitem" className="pop-item" onClick={testPush}><Bell aria-hidden />Probar notificaciones aquí</button>
               {onLogout ? <button role="menuitem" className="pop-item danger-text" onClick={onLogout}><LogOut aria-hidden />Cerrar sesión</button> : null}
@@ -192,6 +194,150 @@ function ProfileMenu({ onLogout }: { onLogout?: () => void }) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+interface ActiveSessionRow { id: string; device: string; createdAt: string; lastUsedAt: string; current: boolean }
+interface PasskeyItem { id: string; name: string; deviceType: string; backedUp: boolean; createdAt: string; lastUsedAt: string | null }
+
+const shortWhen = (iso: string) => new Date(iso).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function SecurityModal({ onClose }: { onClose: () => void }) {
+  const toast = useToast();
+  const [sessions, setSessions] = useState<ActiveSessionRow[] | null>(null);
+  const [passkeys, setPasskeys] = useState<PasskeyItem[] | null>(null);
+  const [pkCaps, setPkCaps] = useState({ supported: false, platform: false, conditional: false });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setError(null);
+    Promise.all([
+      api<{ sessions: ActiveSessionRow[] }>("/auth/sessions"),
+      api<{ passkeys: PasskeyItem[] }>("/auth/passkeys"),
+    ])
+      .then(([s, p]) => { setSessions(s.sessions); setPasskeys(p.passkeys); })
+      .catch((e) => setError(errorText(e)));
+  }, []);
+
+  useEffect(() => {
+    load();
+    passkeyCapabilities().then(setPkCaps);
+  }, [load]);
+
+  const addPasskey = async () => {
+    setBusy("add-pk"); setError(null);
+    try {
+      const res = await registerPasskey();
+      if (res.ok) { toast(`Passkey guardada (${res.name})`); load(); }
+      else if (!res.cancelled && res.message) setError(res.message);
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(null); }
+  };
+
+  const removePasskey = async (id: string) => {
+    setBusy(`pk:${id}`); setError(null);
+    try {
+      await api(`/auth/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" });
+      toast("Passkey eliminada");
+      load();
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(null); }
+  };
+
+  const revokeSession = async (id: string) => {
+    setBusy(`s:${id}`); setError(null);
+    try {
+      await api(`/auth/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+      toast("Sesión cerrada");
+      load();
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(null); }
+  };
+
+  const revokeOthers = async () => {
+    setBusy("revoke-others"); setError(null);
+    try {
+      const r = await api<{ revoked: number }>("/auth/sessions/revoke-others", { method: "POST", body: {} });
+      toast(r.revoked ? `Se cerraron ${r.revoked} ${r.revoked === 1 ? "sesión" : "sesiones"}` : "No había otras sesiones activas");
+      load();
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(null); }
+  };
+
+  const otherCount = (sessions ?? []).filter((s) => !s.current).length;
+
+  return (
+    <Modal title="Seguridad y sesiones" onClose={onClose}>
+      <div className="security-modal">
+        {error ? <p className="error" role="alert">{error}</p> : null}
+        <section className="security-block">
+          <div className="security-block-head">
+            <div>
+              <h3>Passkeys (Face ID / huella)</h3>
+              <p className="muted small">Entra en un toque desde este dispositivo sin esperar código por correo.</p>
+            </div>
+            {pkCaps.supported ? (
+              <button type="button" className="primary small" disabled={busy !== null} onClick={addPasskey}>
+                {busy === "add-pk" ? "Guardando…" : "Agregar Passkey"}
+              </button>
+            ) : null}
+          </div>
+          {!pkCaps.supported ? <p className="muted small">Este navegador no soporta Passkeys en la dirección actual.</p> : null}
+          {!passkeys ? <Loading small /> : passkeys.length === 0 ? (
+            <p className="muted small">Aún no tienes Passkeys guardadas.</p>
+          ) : (
+            <ul className="security-list">
+              {passkeys.map((pk) => (
+                <li key={pk.id}>
+                  <span className="security-icon" aria-hidden><KeyRound /></span>
+                  <div className="security-info">
+                    <strong>{pk.name}</strong>
+                    <span className="muted small">
+                      {pk.backedUp ? "Sincronizada" : "Solo este dispositivo"} · agregada {shortWhen(pk.createdAt)}
+                      {pk.lastUsedAt ? ` · último uso ${shortWhen(pk.lastUsedAt)}` : ""}
+                    </span>
+                  </div>
+                  <button type="button" className="ghost small" aria-label={`Eliminar Passkey ${pk.name}`} disabled={busy !== null} onClick={() => removePasskey(pk.id)}>
+                    <Trash2 aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="security-block">
+          <div className="security-block-head">
+            <div>
+              <h3>Sesiones activas</h3>
+              <p className="muted small">Dispositivos con sesión abierta en tu cuenta.</p>
+            </div>
+            {otherCount > 0 ? (
+              <button type="button" className="secondary small" disabled={busy !== null} onClick={revokeOthers}>
+                {busy === "revoke-others" ? "Cerrando…" : `Cerrar otras (${otherCount})`}
+              </button>
+            ) : null}
+          </div>
+          {!sessions ? <Loading small /> : (
+            <ul className="security-list">
+              {sessions.map((s) => (
+                <li key={s.id}>
+                  <span className="security-icon" aria-hidden><Smartphone /></span>
+                  <div className="security-info">
+                    <strong>{s.device}{s.current ? <span className="chip">Este dispositivo</span> : null}</strong>
+                    <span className="muted small">Última actividad {shortWhen(s.lastUsedAt)} · inició {shortWhen(s.createdAt)}</span>
+                  </div>
+                  {!s.current ? (
+                    <button type="button" className="ghost small" disabled={busy !== null} onClick={() => revokeSession(s.id)}>Cerrar</button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </Modal>
   );
 }
 
@@ -408,6 +554,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
   const [order, saveOrder] = useNavOrder();
   const [editing, setEditing] = useState(false);
   const [palette, setPalette] = useState(false);
+  const [security, setSecurity] = useState(false);
   const toast = useToast();
   const sections = byOrder(SECTIONS.map((s) => ({ ...s, pages: nav.filter((n) => n.section === s.name) })).filter((s) => s.pages.length), order);
   useEffect(() => {
@@ -514,7 +661,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
             <Search aria-hidden />
           </button>
           <NewMenu />
-          <ProfileMenu onLogout={onLogout} />
+          <ProfileMenu onLogout={onLogout} onSecurity={() => setSecurity(true)} />
         </div>
       </header>
       <OfflineBanner />
@@ -555,6 +702,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
       ) : null}
       {editing ? <Modal title="Ordenar el menú" onClose={() => setEditing(false)}><NavOrderEditor items={sections} onDone={finishEdit} /></Modal> : null}
       {palette ? <QuickPalette nav={nav} onClose={() => setPalette(false)} /> : null}
+      {security ? <SecurityModal onClose={() => setSecurity(false)} /> : null}
     </>
   );
 }

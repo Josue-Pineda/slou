@@ -760,9 +760,27 @@ check("reception adds the missing phone and the link appears", fu_savedPhone.sta
 const fu_tplPut = await admin("PUT", "/admin/messages/templates/first_time_after_2", { body: "Hola {nombre}, ¿cómo te fue en {clase}?" });
 check("admin edits a message and the queue uses it", fu_tplPut.status === 200 && (await staff("GET", "/staff/messages/queue")).body.items.find((i) => i.userId === fu_lucia.userId)?.text === "Hola Lucía, ¿cómo te fue en Strength?");
 const fu_claimer = client();
-const fu_claim = await register(fu_claimer, { firstName: "Lucía", lastName: `F${run}`, phone: phone(8), email: fu_ftA });
-check("a Fitune contact registering with the same phone and email claims her row", fu_claim.status === 200 && fu_claim.body?.user?.id === fu_lucia.userId, fu_claim.body);
+const fu_unverified = await register(fu_claimer, { firstName: "Lucía", lastName: `F${run}`, phone: phone(8), email: fu_ftA });
+check("unverified /register cannot claim an imported Fitune contact", fu_unverified.status === 409 && !fu_unverified.body?.user, fu_unverified.body);
+const fu_code = await fu_claimer("POST", "/auth/code/send", { channel: "email", to: fu_ftA });
+const fu_ticket = await fu_claimer("POST", "/auth/code/verify", { channel: "email", to: fu_ftA, code: fu_code.body?.devCode });
+const fu_claim = await fu_claimer("POST", "/auth/complete", { ticket: fu_ticket.body?.ticket, firstName: "Lucía", lastName: `F${run}`, phone: phone(8), privacyAccepted: true, marketingOptIn: false });
+check("a Fitune contact proving her email via OTP claims her row securely", fu_claim.status === 200 && fu_claim.body?.user?.id === fu_lucia.userId, fu_claim.body);
 check("someone else cannot fu_claim it with only the phone", (await register(client(), { firstName: "X", phone: phone(9), email: `otra-${run}@slou.test` })).status === 409);
+
+// Active sessions management, security headers, device token rotation, and passkey challenge endpoints
+const secRes = await fetch(`${BASE}/api/config`);
+check("responses include HTTP security headers", secRes.headers.get("x-content-type-options") === "nosniff" && secRes.headers.get("x-frame-options") === "DENY" && secRes.headers.get("referrer-policy") === "strict-origin-when-cross-origin");
+const sessAdmin2 = client();
+await staffLogin(sessAdmin2, "admin@slou.test");
+const sessList = await admin("GET", "/auth/sessions");
+check("active sessions endpoint lists current and other sessions", sessList.status === 200 && sessList.body?.sessions?.some((s) => s.current) && sessList.body.sessions.some((s) => !s.current), sessList.body);
+const rev = await admin("POST", "/auth/sessions/revoke-others", {});
+check("revoking other sessions signs out the second admin device", rev.status === 200 && rev.body?.revoked >= 1 && (await sessAdmin2("GET", "/me")).status === 401, rev.body);
+const pkOpt = await anon("POST", "/auth/passkeys/login/options", {});
+check("passkey login options return challengeId and discoverable rpId", pkOpt.status === 200 && !!pkOpt.body?.challengeId && !!pkOpt.body?.options?.rpId, pkOpt.body);
+const pkMiss = await anon("POST", "/auth/passkeys/login/verify", { challengeId: pkOpt.body?.challengeId, response: { id: "nonexistent-cred-id" } });
+check("unknown passkey credential returns explicit 404 for Signal API", pkMiss.status === 404 && pkMiss.body?.error === "passkey_not_found", pkMiss.body);
 
 // ---------- installable app (iPad home screen) ----------
 const ip_manifest = await fetch(`${BASE}/manifest.webmanifest`).then((r) => r.json()).catch(() => null);
@@ -1507,11 +1525,13 @@ const fid = await faceId("POST", "/auth/device", { token: dev.body.token });
 check("the device token opens her account", fid.body?.user?.id === done.body.user.id && (await faceId("GET", "/me")).status === 200, fid.body);
 const dev2 = await nueva("POST", "/auth/device/register", { deviceId, name: "iPhone" });
 check("one token per device: a new one replaces the old", (await client()("POST", "/auth/device", { token: dev.body.token })).status === 401 && dev2.body?.token);
+const rot = await client()("POST", "/auth/device", { token: dev2.body.token, rotate: true });
+check("opt-in device token rotation invalidates the old token and returns a new one", rot.status === 200 && typeof rot.body?.token === "string" && rot.body.token !== dev2.body.token && (await client()("POST", "/auth/device", { token: dev2.body.token })).status === 401, rot.body);
 const dev3 = await faceId("POST", "/auth/device/register", { deviceId: `${deviceId}-2` });
 await faceId("POST", "/auth/device/forget", { deviceId: `${deviceId}-2` });
 check("switching Face ID off forgets that device", (await client()("POST", "/auth/device", { token: dev3.body?.token })).status === 401);
 await faceId("POST", "/auth/logout", { deviceId });
-check("signing out on the device revokes its token", (await client()("POST", "/auth/device", { token: dev2.body.token })).status === 401);
+check("signing out on the device revokes its token", (await client()("POST", "/auth/device", { token: rot.body.token })).status === 401);
 
 // ---------- online purchases (Stripe Checkout against a local fake API) ----------
 // .dev.vars points STRIPE_API_BASE here and signs webhooks with WHSEC (see .dev.vars.example).

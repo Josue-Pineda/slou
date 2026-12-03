@@ -22,6 +22,7 @@ import { registerBookingRoutes } from "./bookings";
 import { registerPushRoutes, sendReminders } from "./push";
 import { challengeCutoff, isHuman } from "./human";
 import { loginOptions, registerLoginRoutes } from "./login";
+import { registerPasskeyRoutes } from "./passkeys";
 import { registerFinanceRoutes } from "./finance";
 import { registerInvoiceRoutes } from "./invoices";
 import { registerCardFeeRoutes } from "./card-fees";
@@ -151,44 +152,17 @@ app.post("/register", async (c) => {
     ? (await c.env.DB.prepare("SELECT id FROM products WHERE id = ? AND category = 'smoothie' AND active = 1").bind(body.favoriteProductId).first<{ id: string }>())?.id ?? null
     : null;
 
-  // A phone or email that already has a card never logs into it from here;
-  // otherwise anyone who knows a customer's number could take her card.
+  // Never claim or adopt an existing customer row (including Fitune imports without
+  // phone) from the unverified form: existing accounts must prove ownership via email
+  // code or Google sign-in (/auth/code/* or /auth/google).
   const taken = await c.env.DB.prepare(
     `SELECT phone = ? AS samePhone FROM users
-     WHERE phone IS NOT NULL AND deleted_at IS NULL AND (phone = ? OR email = ?) LIMIT 1`,
+     WHERE deleted_at IS NULL AND google_sub IS NULL AND (phone = ? OR email = ?) LIMIT 1`,
   )
     .bind(phone, phone, email)
     .first<{ samePhone: number }>();
   if (taken) {
-    // A contact imported from Fitune (never registered here, no stamps yet) is
-    // the same person when both phone and email match: she claims that row
-    // instead of being told her number is taken.
-    const claimed = await c.env.DB.prepare(
-      `UPDATE users SET first_name = ?, last_name = ?, marketing_opt_in = ?, privacy_accepted_at = ?, birthday = ?,
-              favorite_product_id = ?, referral_source = ?
-       WHERE phone = ? AND email = ? AND deleted_at IS NULL AND external_source IS NOT NULL AND privacy_accepted_at IS NULL
-         AND NOT EXISTS (SELECT 1 FROM stamp_events e WHERE e.user_id = users.id)
-       RETURNING ${USER_COLUMNS}`,
-    )
-      .bind(firstName, lastName, body.marketingOptIn === true ? 1 : 0, now(), birthday, favorite, referral, phone, email)
-      .first<UserRow>();
-    if (!claimed) return c.json({ error: taken.samePhone ? "phone_taken" : "email_taken" }, 409);
-    await startSession(c, claimed.id, SESSION_DAYS.customer);
-    return c.json({ user: await toSessionUser(c.env, claimed) });
-  }
-  // Someone imported without a phone gets it now, on the same row (keeps her history).
-  const adopted = await c.env.DB.prepare(
-    `UPDATE users SET phone = ?, first_name = ?, last_name = ?, marketing_opt_in = ?, privacy_accepted_at = ?, birthday = ?,
-            favorite_product_id = ?, referral_source = ?
-     WHERE id = (SELECT id FROM users WHERE email = ? AND phone IS NULL AND google_sub IS NULL AND deleted_at IS NULL
-                   AND external_source IS NOT NULL LIMIT 1)
-     RETURNING ${USER_COLUMNS}`,
-  )
-    .bind(phone, firstName, lastName, body.marketingOptIn === true ? 1 : 0, now(), birthday, favorite, referral, email)
-    .first<UserRow>();
-  if (adopted) {
-    await startSession(c, adopted.id, SESSION_DAYS.customer);
-    return c.json({ user: await toSessionUser(c.env, adopted) });
+    return c.json({ error: taken.samePhone ? "phone_taken" : "email_taken" }, 409);
   }
   // DO NOTHING without a target covers both unique indexes if two sign-ups race.
   const row = await c.env.DB.prepare(
@@ -357,6 +331,7 @@ registerClassCatalogRoutes(app);
 registerPackageRuleRoutes(app);
 registerCommerceRoutes(app);
 registerLoginRoutes(app);
+registerPasskeyRoutes(app);
 registerProductRoutes(app);
 registerSaleRoutes(app);
 registerDashboardRoutes(app);
@@ -390,26 +365,35 @@ app.onError((err, c) => {
   return c.json({ error: "server_error" }, 500);
 });
 
+function withSecurityHeaders(res: Response): Response {
+  const headers = new Headers(res.headers);
+  if (!headers.has("X-Content-Type-Options")) headers.set("X-Content-Type-Options", "nosniff");
+  if (!headers.has("Referrer-Policy")) headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  if (!headers.has("X-Frame-Options")) headers.set("X-Frame-Options", "DENY");
+  if (!headers.has("Permissions-Policy")) headers.set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
-    if (env.MAINTENANCE_MODE === "1") return Response.json({ error: "maintenance", message: "Estamos realizando mantenimiento. Intenta de nuevo en unos minutos." }, {
+    if (env.MAINTENANCE_MODE === "1") return withSecurityHeaders(Response.json({ error: "maintenance", message: "Estamos realizando mantenimiento. Intenta de nuevo en unos minutos." }, {
       status: 503, headers: { "Retry-After": "60", "Cache-Control": "no-store" },
-    });
+    }));
     const url = new URL(request.url);
-    if (url.pathname === "/robots.txt") return robotsResponse(url.origin);
-    if (url.pathname === "/sitemap.xml") return sitemapResponse(url.origin);
+    if (url.pathname === "/robots.txt") return withSecurityHeaders(robotsResponse(url.origin));
+    if (url.pathname === "/sitemap.xml") return withSecurityHeaders(sitemapResponse(url.origin));
     if (url.pathname === "/sitio" || url.pathname.startsWith("/sitio/")) {
       const html = await siteHtmlResponse(request, env);
-      if (html) return html;
+      if (html) return withSecurityHeaders(html);
     }
     if (url.pathname === "/.well-known/assetlinks.json") {
       const certificates = (env.ANDROID_APP_LINK_SHA256 ?? "").split(",").map((s) => s.trim()).filter((s) => /^(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/.test(s));
-      if (!certificates.length) return new Response("[]", { status: 404, headers: { "Content-Type": "application/json" } });
-      return Response.json([{ relation: ["delegate_permission/common.handle_all_urls"], target: {
+      if (!certificates.length) return withSecurityHeaders(new Response("[]", { status: 404, headers: { "Content-Type": "application/json" } }));
+      return withSecurityHeaders(Response.json([{ relation: ["delegate_permission/common.handle_all_urls"], target: {
         namespace: "android_app", package_name: "mx.com.sloustudio.app", sha256_cert_fingerprints: certificates,
-      } }]);
+      } }]));
     }
-    return app.fetch(request, env, ctx);
+    return withSecurityHeaders(await app.fetch(request, env, ctx));
   },
   // Every 15 minutes: class reminders (Cron Triggers work on the free plan).
   async scheduled(_: ScheduledController, env: AppEnv["Bindings"], ctx: ExecutionContext) {
