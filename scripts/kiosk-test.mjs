@@ -91,8 +91,10 @@ const classTime = active.current.time;
 // Fitune and internal fields are deliberately omitted from the public tablet roster.
 const rosterStudent = active.bookings[0] ?? (await admin('POST', '/staff/bookings', { userId: users[1], date: today, time: classTime, via: 'courtesy' })).booking;
 const rosterData = await kiosk('GET', '/kiosk/roster');
-check('the kiosk session lists names and states for the current class only', rosterData.bookings.length > 0
-  && rosterData.bookings.every(b => Object.keys(b).sort().join(',') === 'id,name,status') && !rosterData.bookings.some(b => b.id === other.id));
+check('the kiosk session lists names, states and discrete milestone tags for the current class only', rosterData.bookings.length > 0
+  && rosterData.bookings.every(b => Object.keys(b).sort().join(',') === 'id,milestoneTag,name,status')
+  && rosterData.bookings.some(b => b.milestoneTag === '1ª clase')
+  && !rosterData.bookings.some(b => b.id === other.id));
 const mark = (id, status, expected = 200) => kiosk('POST', `/kiosk/bookings/${id}/attendance`, { status }, expected);
 await mark(other.id, 'attended', 409);
 await mark(rosterStudent.id, 'cancelled', 400);
