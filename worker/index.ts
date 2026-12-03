@@ -30,6 +30,7 @@ import { registerPlatformCheckinRoutes } from "./platform-checkins";
 import { registerFituneSalesRoutes } from "./fitune-sales";
 import { registerFituneCalendarRoutes } from "./fitune-calendar";
 import { registerSiteRoutes } from "./site";
+import { robotsResponse, siteHtmlResponse, sitemapResponse } from "./site-seo";
 import { registerHomeRoutes } from "./home";
 import { registerCommunityRoutes } from "./community";
 import { customProfilePhoto, registerClientProfileRoutes } from "./client-profile";
@@ -390,11 +391,18 @@ app.onError((err, c) => {
 });
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     if (env.MAINTENANCE_MODE === "1") return Response.json({ error: "maintenance", message: "Estamos realizando mantenimiento. Intenta de nuevo en unos minutos." }, {
       status: 503, headers: { "Retry-After": "60", "Cache-Control": "no-store" },
     });
-    if (new URL(request.url).pathname === "/.well-known/assetlinks.json") {
+    const url = new URL(request.url);
+    if (url.pathname === "/robots.txt") return robotsResponse(url.origin);
+    if (url.pathname === "/sitemap.xml") return sitemapResponse(url.origin);
+    if (url.pathname === "/sitio" || url.pathname.startsWith("/sitio/")) {
+      const html = await siteHtmlResponse(request, env);
+      if (html) return html;
+    }
+    if (url.pathname === "/.well-known/assetlinks.json") {
       const certificates = (env.ANDROID_APP_LINK_SHA256 ?? "").split(",").map((s) => s.trim()).filter((s) => /^(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/.test(s));
       if (!certificates.length) return new Response("[]", { status: 404, headers: { "Content-Type": "application/json" } });
       return Response.json([{ relation: ["delegate_permission/common.handle_all_urls"], target: {

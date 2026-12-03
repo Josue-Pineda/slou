@@ -5,9 +5,10 @@
   "compatibility_date": "2026-09-01",
   "assets": {
     // The React app is served as static assets (free, not counted against Worker requests).
-    // Only /api/* wakes the Worker.
+    // Only /api/*, public site SEO routes, and app-links wake the Worker.
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/.well-known/assetlinks.json"]
+    "run_worker_first": ["/api/*", "/.well-known/assetlinks.json", "/robots.txt", "/sitemap.xml", "/sitio", "/sitio/*"]
   },
   "d1_databases": [
     {

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "@fontsource/bagel-fat-one/latin-400.css";
 import "@fontsource/ibm-plex-mono/latin-500.css";
 import "@fontsource-variable/manrope/index.css";
-import "./styles.css";
+import "./base.css";
 
 const SITE_BASE = "/sitio";
 // The public website lives next to the app; it needs no session and loads its own chunk.

@@ -28,6 +28,7 @@ export function registerSiteRoutes(app: Hono<AppEnv>) {
     c.header("Cache-Control", "public, max-age=300");
     return c.json({
       beds: STUDIO_BEDS,
+      cancelHours: cfg.cancelHours,
       packages: results.map(({ sellOnline, ...p }) => ({ ...p, buyUrl: p.buyUrl ?? FITUNE_PRICING, checkout: online && sellOnline === 1 && p.priceCents >= 1000 })),
       booking: cfg.clientBooking ? { inApp: true, url: "/cuenta" } : { inApp: false, url: FITUNE_BOOKING },
     });
