@@ -129,7 +129,7 @@ function Queue({ isAdmin, goImport }: { isAdmin: boolean; goImport: () => void }
                   ) : (
                     <div className="pay-actions">
                       <span className="due-text small-note">Sin teléfono en Fitune</span>
-                      <input className="phone-input" inputMode="tel" placeholder="10 dígitos" value={phone[i.userId] ?? ""} onChange={(e) => setPhone({ ...phone, [i.userId]: e.target.value })} />
+                      <input className="phone-input" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="10 dígitos" value={phone[i.userId] ?? ""} onChange={(e) => setPhone({ ...phone, [i.userId]: e.target.value })} />
                       <button className="small" onClick={() => savePhone(i)}>Guardar</button>
                       <button className="link small" onClick={() => log(i, "skipped", text[i.triggerKey] ?? i.text).catch((e) => toast(errorText(e), "error"))}>Omitir</button>
                     </div>

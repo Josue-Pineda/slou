@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Minus, Plus, Search } from "lucide-react";
+import { ArrowDown, Minus, Plus, Search } from "lucide-react";
 import { api, ApiError, errorText, mxn, PAYMENT_LABEL, type Member, type Product, type Sale, type User } from "./api";
 import { Empty, Loading, MemberSearch, Modal, SearchField, staffNav, useToast, WorkBar } from "./ui";
 import { CustomerForm } from "./CustomerAdmin";
@@ -27,6 +27,8 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
   const savingStockNow = useRef(false);
   const stockTrigger = useRef<HTMLButtonElement | null>(null);
   const stockAttempts = useRef(new Map<string, { movementId: string; qty: number }>());
+  const ticketRef = useRef<HTMLElement | null>(null);
+  const [ticketInView, setTicketInView] = useState(false);
 
   const loadProducts = useCallback(() => {
     api<{ products: Product[] }>("/staff/products")
@@ -34,11 +36,19 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
       .catch((e) => setLoadError(errorText(e)));
   }, []);
   useEffect(loadProducts, [loadProducts]);
+  useEffect(() => {
+    const el = ticketRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([entry]) => setTicketInView(entry.isIntersecting), { threshold: 0.15 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [done]);
 
   const byId = useMemo(() => new Map((products ?? []).map((p) => [p.id, p])), [products]);
   const stockProduct = stockEntry ? byId.get(stockEntry.id) : undefined;
   const retryStock = stockEntry && stockAttempts.current.has(stockEntry.id);
   const lines = [...cart].map(([id, qty]) => ({ product: byId.get(id)!, qty })).filter((l) => l.product);
+  const itemCount = lines.reduce((n, l) => n + l.qty, 0);
   const total = lines.reduce((n, l) => n + l.product.priceCents * l.qty, 0);
   // One block per group, in alphabetical order, so a growing catalog stays easy to scan.
   const menuGroups = useMemo(() => {
@@ -221,7 +231,7 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
           })}
         </section>
 
-        <aside className="ticket" aria-label="Ticket">
+        <aside ref={ticketRef} className="ticket" aria-label="Ticket">
           <div className="ticket-block">
             <p className="tag">Clienta</p>
             {member ? (
@@ -290,6 +300,18 @@ export default function Staff({ user, onLogout }: { user: User; onLogout: () => 
           </div>
         </aside>
       </div>
+
+      {itemCount > 0 && !ticketInView ? (
+        <div className="cart-dock" role="region" aria-label="Resumen del ticket">
+          <div className="cart-dock-info">
+            <strong>{mxn(total)}</strong>
+            <span>{itemCount} {itemCount === 1 ? "artículo" : "artículos"}{member ? ` · ${member.name ?? "Clienta"}` : ""}</span>
+          </div>
+          <button type="button" className="cart-dock-go" onClick={() => ticketRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+            Ir a cobrar<ArrowDown className="btn-icon" aria-hidden />
+          </button>
+        </div>
+      ) : null}
 
       {stockEntry && stockProduct ? (
         <Modal title="Registrar entrada" onClose={() => { if (!savingStockNow.current) closeStockEntry(); }}>

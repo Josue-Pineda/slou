@@ -107,10 +107,13 @@ function HomeCharts({ i }: { i: HomeInsights }) {
   );
 }
 
-export function Alerts({ alerts, max, onDone }: { alerts: HomeAlert[]; max?: number; onDone?: () => void }) {
+export function Alerts({ alerts, max, collapsible, onDone }: { alerts: HomeAlert[]; max?: number; collapsible?: number; onDone?: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
-  const shown = max ? alerts.slice(0, max) : alerts;
+  const [expanded, setExpanded] = useState(false);
+  const limit = max ?? (collapsible && !expanded ? collapsible : undefined);
+  const shown = limit ? alerts.slice(0, limit) : alerts;
+  const hiddenCount = collapsible && !max ? Math.max(0, alerts.length - collapsible) : 0;
   const run = async (a: HomeAlert) => {
     setBusy(a.post!);
     try {
@@ -125,18 +128,25 @@ export function Alerts({ alerts, max, onDone }: { alerts: HomeAlert[]; max?: num
   };
   if (!shown.length) return null;
   return (
-    <ul className="alerts" aria-label="Avisos">
-      {shown.map((a, i) => (
-        <li key={i} className={`alert-row ${a.tone}`}>
-          <span>{a.text}</span>
-          {a.post ? (
-            <button className="small" disabled={busy === a.post} onClick={() => run(a)}>{a.action}</button>
-          ) : (
-            <a className="button small" href={a.href}>{a.action}</a>
-          )}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="alerts" aria-label="Avisos">
+        {shown.map((a, i) => (
+          <li key={i} className={`alert-row ${a.tone}`}>
+            <span>{a.text}</span>
+            {a.post ? (
+              <button className="small" disabled={busy === a.post} onClick={() => run(a)}>{a.action}</button>
+            ) : (
+              <a className="button small" href={a.href}>{a.action}</a>
+            )}
+          </li>
+        ))}
+      </ul>
+      {hiddenCount > 0 ? (
+        <button type="button" className="secondary small alerts-toggle" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+          {expanded ? "Mostrar menos avisos" : `Ver todos los avisos (${alerts.length})`}
+        </button>
+      ) : null}
+    </>
   );
 }
 
@@ -245,7 +255,7 @@ export default function Home({ user, onLogout }: { user: User; onLogout: () => v
         <div className="home-grid">
           <div className="home-main">
             {d.alerts.length ? <h2 className="tag section-title urgent-head">Acciones urgentes · {d.alerts.length}</h2> : null}
-            <Alerts alerts={d.alerts} onDone={load} />
+            <Alerts alerts={d.alerts} collapsible={3} onDone={load} />
             {!d.alerts.length ? <p className="all-clear"><CircleCheck className="inline-icon" aria-hidden /> Todo al día: no hay pendientes.</p> : null}
             <Shortcuts />
 

@@ -398,6 +398,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
   const pages = sections.find((s) => s.name === current?.section)?.pages ?? [];
   const inBar = sections.length > BAR_MAX ? sections.slice(0, BAR_MAX - 1) : sections;
   const inMore = sections.length > BAR_MAX && !inBar.some((s) => s.name === here);
+  useBodyScrollLock(more);
   useEffect(() => {
     if (!more) return;
     const esc = (e: KeyboardEvent) => e.key === "Escape" && closeSheet();
@@ -478,6 +479,7 @@ export function WorkBar({ title, nav, onLogout, floating }: { title: string; use
           <ProfileMenu onLogout={onLogout} />
         </div>
       </header>
+      <OfflineBanner />
 
       <nav className="bottom-nav" aria-label={`Menú de ${title}`}>
         {inBar.map((s) => sectionLink(s, "bottom-link"))}
@@ -613,20 +615,56 @@ export function MemberSearch({ onPick, autoFocus = false }: { onPick: (m: Member
   );
 }
 
+// Ref-counted body scroll lock so stacked modals/sheets never unlock prematurely
+// and scrolling a tall form on iOS never drags the page underneath.
+let scrollLocks = 0;
+function useBodyScrollLock(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    scrollLocks += 1;
+    document.documentElement.classList.add("scroll-locked");
+    return () => {
+      scrollLocks = Math.max(0, scrollLocks - 1);
+      if (scrollLocks === 0) document.documentElement.classList.remove("scroll-locked");
+    };
+  }, [active]);
+}
+
+function OfflineBanner() {
+  const [offline, setOffline] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
+  useEffect(() => {
+    const onOff = () => setOffline(true);
+    const onOn = () => setOffline(false);
+    window.addEventListener("offline", onOff);
+    window.addEventListener("online", onOn);
+    return () => {
+      window.removeEventListener("offline", onOff);
+      window.removeEventListener("online", onOn);
+    };
+  }, []);
+  if (!offline) return null;
+  return <p className="offline-banner" role="status" aria-live="polite">Sin conexión a internet. Lo que ya escribiste sigue aquí; vuelve a intentar cuando regrese la señal.</p>;
+}
+
 // ---------- modal ----------
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const [closing, close] = useExit(onClose);
+  useBodyScrollLock(true);
   useEffect(() => {
+    const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      if (prev?.isConnected) prev.focus({ preventScroll: true });
+    };
   }, [close]);
   return (
     <div className={closing ? "modal-backdrop closing" : "modal-backdrop"} onClick={close}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="icon-btn" aria-label="Cerrar" title="Cerrar" onClick={close}><X aria-hidden /></button>
+          <button type="button" className="icon-btn" aria-label="Cerrar" title="Cerrar" onClick={close}><X aria-hidden /></button>
         </div>
         {children}
       </div>
@@ -659,7 +697,8 @@ export function SearchField({ value, onChange, placeholder, label, className, au
   return (
     <label className={`search-field${className ? ` ${className}` : ""}`}>
       <Search aria-hidden />
-      <input type="search" autoFocus={autoFocus} placeholder={placeholder} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
+      <input type="search" enterKeyHint="search" autoFocus={autoFocus} placeholder={placeholder} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
+      {value ? <button type="button" className="icon-btn search-clear" aria-label="Limpiar búsqueda" onClick={() => onChange("")}><X aria-hidden /></button> : null}
     </label>
   );
 }

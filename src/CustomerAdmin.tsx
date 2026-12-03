@@ -48,7 +48,7 @@ export function CustomerForm({ id, initial, onClose, onSaved }: { id?: string; i
           <label><span className="tag">Apellido</span><input required value={form.lastName} onChange={set("lastName")} /></label>
         </div>
         <div className="form-row">
-          <label><span className="tag">Teléfono</span><input required inputMode="tel" placeholder="10 dígitos" value={form.phone} onChange={set("phone")} /></label>
+          <label><span className="tag">Teléfono</span><input type="tel" required inputMode="tel" autoComplete="tel-national" placeholder="10 dígitos" value={form.phone} onChange={set("phone")} /></label>
           <label><span className="tag">Correo</span><input required type="email" value={form.email} onChange={set("email")} /></label>
         </div>
         <label className="check"><input type="checkbox" checked={form.marketingOptIn} onChange={set("marketingOptIn")} /> Acepta recibir promociones</label>

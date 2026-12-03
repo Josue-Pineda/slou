@@ -975,10 +975,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 .work > :not(.topbar, .sidebar, .bottom-nav) { margin-block: 0 !important; }
 
 /* Type scale: 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 30, 32 px (scripts/ui-audit.js
-   checks it). An h3 without its own size took the browser's 1.17em (18.7 px), and a
-   plain textarea took the browser's 13.33px monospace default. */
+   checks it). An h3 without its own size took the browser's 1.17em (18.7 px), and
+   textarea stays at 16px so iOS Safari never auto-zooms on focus. */
 :where(.work, .modal) h3 { font-size: 1.125rem; }
-:where(.work, .modal) textarea { font-size: 0.9375rem; }
+:where(.work, .modal) textarea { font-size: 1rem; }
 
 .fitune-calendar-review { margin-block: 14px; }
 .fitune-calendar-review > div:not([hidden]) { margin-top: 12px; }
@@ -1226,4 +1226,76 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
 .work .day-pick[aria-busy="true"] strong { opacity: 0.55; transition: opacity 0.15s ease; }
 @media (prefers-reduced-motion: reduce) {
   .work .day-pick[aria-busy="true"] strong { transition: none; }
+}
+
+/* ---------- Mobile best practices (Blocks A & B: ergonomics, sheets, cart dock, offline) ---------- */
+html { scroll-padding-top: 88px; }
+html.scroll-locked, html.scroll-locked body { overflow: hidden; }
+:where(.work, .modal) :where(button, a, input, select, textarea, summary, [role="button"]) { touch-action: manipulation; }
+:where(.work, .modal) :is(h1, h2, h3) { text-wrap: balance; }
+:where(.work, .modal) :is(p, .alert-row > span) { text-wrap: pretty; }
+.modal, .sheet { overscroll-behavior: contain; }
+
+/* Clear button inside SearchField */
+.work .search-field { position: relative; }
+.work .search-field:has(.search-clear) input { padding-right: 44px; }
+.work .search-clear { position: absolute; right: 4px; width: 36px; height: 36px; min-height: 36px; background: transparent; color: var(--muted); }
+.work .search-clear svg { width: 16px; height: 16px; }
+
+/* Offline banner */
+.work .offline-banner {
+  margin: 0; padding: 10px 14px; border-radius: var(--r-md);
+  background: #fbe9e5; border: 1px solid #e7c2b9; color: #7e2513;
+  font-size: 0.875rem; font-weight: 600;
+}
+
+/* Collapsible alerts toggle on Home */
+.work .alerts-toggle { align-self: flex-start; }
+
+/* Mobile floating cart dock in Nueva venta (/staff) */
+.work .cart-dock { display: none; }
+
+@media (pointer: coarse) {
+  .work .icon-btn.tiny { position: relative; }
+  .work .icon-btn.tiny::after { content: ""; position: absolute; inset: -8px; }
+  .work :is(.recent-row-actions, .expense-actions, .teacher-payment-actions) :is(button, a) { min-height: 44px; }
+}
+
+@media (max-width: 767px) {
+  html {
+    scroll-padding-top: calc(112px + env(safe-area-inset-top, 0px));
+    scroll-padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px));
+  }
+  /* Bottom-sheet modal ergonomics: sticky header with grab handle so Close stays always reachable. */
+  .modal { padding-top: 0; }
+  .modal-head {
+    position: sticky; top: 0; z-index: 3;
+    background: var(--card);
+    padding: 16px 0 10px;
+    margin: 0;
+    border-bottom: 1px solid var(--hair);
+  }
+  .modal-head::before {
+    content: "";
+    position: absolute;
+    top: 7px; left: 50%; transform: translateX(-50%);
+    width: 36px; height: 4px; border-radius: 999px;
+    background: var(--edge-strong);
+  }
+  .nav-editor-actions { position: static; padding: 6px 0 2px; }
+  .work .cart-dock {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    position: fixed; left: 16px; right: 16px; bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+    z-index: 28; padding: 10px 12px 10px 18px;
+    border-radius: 999px; background: var(--ink); color: var(--card);
+    box-shadow: 0 12px 28px rgb(40 35 19 / 30%);
+  }
+  .work .cart-dock-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .work .cart-dock-info strong { font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--card); }
+  .work .cart-dock-info span { font-size: 0.75rem; color: rgb(255 253 249 / 78%); }
+  .work .cart-dock-go {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px;
+    border: 0; border-radius: 999px; background: var(--brand-primary); color: var(--ink);
+    font-weight: 700; font-size: 0.875rem; white-space: nowrap;
+  }
 }
