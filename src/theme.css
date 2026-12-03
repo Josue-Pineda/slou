@@ -1085,7 +1085,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
   :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr:not(.group):not([data-single-cell="1"]):last-child {
     border-bottom: 0;
   }
-  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr.subtotal {
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr:not(.group):not([data-single-cell="1"]).subtotal {
     background: #ede3d6;
     border-top: 2px solid #9d856c;
   }
@@ -1124,12 +1124,29 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
   :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr.subtotal td.num {
     font-weight: 800;
   }
-  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody td[data-empty="1"] {
+  :is(.work, .modal) table.data[data-mobile-cards="1"] tbody tr:not(.group):not([data-single-cell="1"]) > td[data-empty="1"] {
     display: none;
   }
   :is(.work, .modal) table.data[data-mobile-cards="1"] tbody td[data-actions="1"] {
     grid-column: 1 / -1;
     padding-top: 6px;
+  }
+  /* 4-column tables with 3 trailing numeric columns (e.g. Plataformas del mes:
+     Check-ins | Bruto | Neto): keep all 3 metrics on one aligned horizontal row. */
+  :is(.work, .modal) table.data[data-mobile-cards="1"][data-num-row="3"] tbody tr:not(.group):not([data-single-cell="1"]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 6px;
+    padding: 12px 6px;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"][data-num-row="3"] tbody tr:not(.group):not([data-single-cell="1"]) > td.num {
+    font-size: 0.8125rem;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"][data-num-row="3"] tbody tr:not(.group):not([data-single-cell="1"]).subtotal > td.num {
+    font-weight: 700;
+  }
+  :is(.work, .modal) table.data[data-mobile-cards="1"][data-num-row="3"] tbody tr:not(.group):not([data-single-cell="1"]) > td[data-empty="1"] {
+    display: block;
+    visibility: hidden;
   }
   /* 2-column tables (e.g. Flujo de caja, Balance del mes): keep label left, figure right on one row. */
   :is(.work, .modal) table.data[data-mobile-cards="1"][data-cols="2"] tbody tr:not(.group):not([data-single-cell="1"]) {

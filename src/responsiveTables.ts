@@ -34,6 +34,15 @@ function annotate(table: HTMLTableElement) {
   if (table.dataset.mobileCards !== "1") table.dataset.mobileCards = "1";
   const cols = String(headers.length);
   if (table.dataset.cols !== cols) table.dataset.cols = cols;
+  const numRow3 = Boolean(
+    headerRow && headerRow.cells.length === 4 &&
+    [1, 2, 3].every((idx) => headerRow.cells[idx].classList.contains("num")),
+  );
+  if (numRow3) {
+    if (table.dataset.numRow !== "3") table.dataset.numRow = "3";
+  } else if (table.dataset.numRow) {
+    delete table.dataset.numRow;
+  }
 
   for (const tbody of Array.from(table.tBodies)) {
     for (const row of Array.from(tbody.rows)) {
