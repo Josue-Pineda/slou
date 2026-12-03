@@ -74,7 +74,7 @@ fun AccountScreen(model: AppViewModel, onBuy: () -> Unit, extraSettings: @Compos
             LinkRow("Horario de la semana", trailing = Lucide.ExternalLink) { uri.openUri(ApiConfig.page("sitio/horario")) }
         }
 
-        NotificationSettings()
+        NotificationSettings(model.schedule?.reminderHours)
 
         Tag("Seguridad y privacidad", Modifier.padding(top = 4.dp))
         Panel(Modifier.riseIn(2)) {

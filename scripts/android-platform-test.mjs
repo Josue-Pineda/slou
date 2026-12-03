@@ -53,7 +53,9 @@ try {
   const reminder = { title: 'Tu clase', body: 'Libera tu lugar si no puedes ir.', tab: 'clases', bookingId: 'booking-a' };
   check('unconfigured FCM reports no delivery', (await fcmTo({ DB: env.DB }, 'user-a', reminder)).configured === false);
   check('FCM counts successful delivery', (await fcmTo(env, 'user-a', reminder)).sent === 1);
-  check('data-only payload carries owner and booking with no automatic notification', !payload.message.notification && payload.message.data.userId === 'user-a' && payload.message.data.bookingId === 'booking-a');
+  check('data-only payload carries owner, kind and booking with no automatic notification', !payload.message.notification && payload.message.data.userId === 'user-a' && payload.message.data.bookingId === 'booking-a' && payload.message.data.kind === 'reminder' && payload.message.android.collapse_key === 'reminder-booking-a');
+  await fcmTo(env, 'user-a', { ...reminder, kind: 'promotion' });
+  check('promotion push uses a distinct kind and collapse_key from the class reminder', payload.message.data.kind === 'promotion' && payload.message.android.collapse_key === 'promotion-booking-a');
   deliveryStatus = 400; errorCode = 'INVALID_ARGUMENT'; await fcmTo(env, 'user-a', reminder);
   check('payload errors preserve the token', deleted === 0);
   deliveryStatus = 404; errorCode = 'UNREGISTERED'; const r = await fcmTo(env, 'user-a', reminder);

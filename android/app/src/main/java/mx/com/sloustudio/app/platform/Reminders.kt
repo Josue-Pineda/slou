@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -55,17 +56,39 @@ object Reminders {
     var busy by mutableStateOf(false); private set
     var status by mutableStateOf<String?>(null); private set
     var openClasses by mutableStateOf(false)
+    /** Contextual prompt shown once right after the client's first booking. */
+    var offerAfterBooking by mutableStateOf(false)
     private const val CHANNEL = "class_reminders"
+    private const val TOKEN_REFRESH_MS = 24 * 3_600_000L
     private val owner get() = prefs.getString("owner", null)
     private val deviceId get() = prefs.getString("device", null) ?: UUID.randomUUID().toString().also {
         prefs.edit().putString("device", it).apply()
+    }
+
+    /** True once per install while notifications are still off, to offer opt-in right after booking. */
+    val shouldOfferAfterBooking: Boolean
+        get() = !enabled && !prefs.getBoolean("prompted_booking", false)
+
+    fun markBookingPrompted() {
+        offerAfterBooking = false
+        prefs.edit().putBoolean("prompted_booking", true).apply()
+    }
+
+    /**
+     * Separate deduplication keys by event kind so a waitlist promotion ("promotion:<id>")
+     * never silences the upcoming class reminder ("reminder:<id>") for the same booking.
+     */
+    internal fun deliveryKey(kind: String?, id: String): String {
+        if (id == "test") return "test"
+        val cleanKind = kind?.takeIf { it.isNotBlank() } ?: "reminder"
+        return "$cleanKind:$id"
     }
 
     fun init(context: Context) {
         this.context = context.applicationContext
         enabled = prefs.getBoolean("enabled", false)
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Recordatorios de clase", NotificationManager.IMPORTANCE_DEFAULT)
+            NotificationChannel(CHANNEL, "Recordatorios de clase", NotificationManager.IMPORTANCE_DEFAULT),
         )
     }
 
@@ -76,19 +99,32 @@ object Reminders {
     suspend fun bindUser(userId: String?) {
         if (owner != null && owner != userId) disable()
         prefs.edit().putString("owner", userId).apply()
-        if (enabled && permitted()) runCatching { register() }.onFailure { status = "No se pudo actualizar el registro de notificaciones. Intenta de nuevo." }
+        if (enabled && permitted()) runCatching { register(force = false) }.onFailure { status = "No se pudo actualizar el registro de notificaciones. Intenta de nuevo." }
     }
 
     @Serializable private data class TokenBody(val token: String, val deviceId: String)
     @Serializable private data class Registered(val configured: Boolean)
     @Serializable private data class TestResult(val fcm: Boolean = false, val androidSent: Int = 0, val androidFailed: Int = 0)
 
-    private suspend fun register() = mutex.withLock {
-        if (owner == null) return@withLock
+    private suspend fun register(force: Boolean = false) = mutex.withLock {
+        val currentOwner = owner ?: return@withLock
         // Token addressing is retained for compatibility with the HTTP v1 token API.
         @Suppress("DEPRECATION")
         val token = FirebaseMessaging.getInstance().token.awaitResult()
+        val nowMs = System.currentTimeMillis()
+        if (!force &&
+            prefs.getString("last_token", null) == token &&
+            prefs.getString("last_token_owner", null) == currentOwner &&
+            nowMs - prefs.getLong("last_token_at", 0L) < TOKEN_REFRESH_MS
+        ) {
+            return@withLock
+        }
         val r = Api.postFor<Registered, TokenBody>("/me/push/android", TokenBody(token, deviceId))
+        prefs.edit()
+            .putString("last_token", token)
+            .putString("last_token_owner", currentOwner)
+            .putLong("last_token_at", nowMs)
+            .apply()
         status = if (r.configured) null else "Este teléfono está registrado. Falta activar los envíos del estudio."
     }
 
@@ -97,8 +133,10 @@ object Reminders {
         if (!permitted()) { status = "Activa las notificaciones de SLOU en Ajustes de Android."; return }
         busy = true; status = null
         try {
-            register()
-            prefs.edit().putBoolean("enabled", true).apply(); enabled = true
+            register(force = true)
+            prefs.edit().putBoolean("enabled", true).putBoolean("prompted_booking", true).apply()
+            enabled = true
+            offerAfterBooking = false
             update(Api.get("/me/schedule"))
         } catch (_: Exception) { status = "No se pudieron activar los recordatorios. Revisa tu conexión e intenta de nuevo." }
         finally { busy = false }
@@ -106,13 +144,22 @@ object Reminders {
 
     suspend fun disable() {
         enabled = false
-        prefs.edit().putBoolean("enabled", false).apply()
+        prefs.edit()
+            .putBoolean("enabled", false)
+            .remove("last_token")
+            .remove("last_token_owner")
+            .remove("last_token_at")
+            .apply()
         cancelAlarms()
         NotificationManagerCompat.from(context).cancelAll()
         mutex.withLock {
             withTimeoutOrNull(4000) { runCatching { Api.post("/me/push/android/off", mapOf("deviceId" to deviceId)) } }
-            @Suppress("DEPRECATION")
-            FirebaseMessaging.getInstance().deleteToken()
+            withTimeoutOrNull(3000) {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    FirebaseMessaging.getInstance().deleteToken().awaitResult()
+                }
+            }
         }
         status = null
     }
@@ -122,7 +169,7 @@ object Reminders {
         prefs.edit().remove("owner").apply()
     }
 
-    fun tokenChanged() { if (enabled) scope.launch { runCatching { register() } } }
+    fun tokenChanged() { if (enabled) scope.launch { runCatching { register(force = true) } } }
 
     suspend fun test() {
         if (busy) return
@@ -138,7 +185,7 @@ object Reminders {
         finally { busy = false }
     }
 
-    fun localTest() = show("SLOU", "Las notificaciones de SLOU funcionan en este celular ✓", "test", owner)
+    fun localTest() = show("SLOU", "Las notificaciones de SLOU funcionan en este celular ✓", "test", "test", owner)
 
     private fun alarm(id: String) = PendingIntent.getBroadcast(context, 0,
         Intent(context, ReminderReceiver::class.java).setAction("slou.reminder.$id").putExtra("bookingId", id),
@@ -155,11 +202,12 @@ object Reminders {
         if (!enabled || !permitted()) return
         val hours = schedule.reminderHours ?: return // The server owns the timing rule.
         val ids = mutableSetOf<String>()
+        val delivered = prefs.getStringSet("delivered", emptySet())!!
         schedule.bookings.filter { it.status == "booked" }.forEach { b ->
             val now = System.currentTimeMillis()
             val at = maxOf(now + 1000, reminderAt(b.date, b.time, hours))
-            val delivered = prefs.getStringSet("delivered", emptySet())!!
-            if (reminderAt(b.date, b.time, 0) > now && b.id !in delivered) {
+            val key = deliveryKey("reminder", b.id)
+            if (reminderAt(b.date, b.time, 0) > now && key !in delivered && b.id !in delivered) {
                 context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(b.id))
                 ids.add(b.id)
             }
@@ -171,12 +219,13 @@ object Reminders {
         val userId = data["userId"] ?: return
         if (!enabled || userId != owner) return
         val id = data["bookingId"]
+        val kind = data["kind"] ?: if (id == null) "test" else "reminder"
         // Check cancellations before showing a queued push or local fallback.
         if (id != null) {
             val s = runCatching { Api.get<Schedule>("/me/schedule") }.getOrNull() ?: return
             if (s.bookings.none { it.id == id && it.status == "booked" && reminderAt(it.date, it.time, 0) > System.currentTimeMillis() }) return
         }
-        show(data["title"] ?: "SLOU", data["body"] ?: "Revisa tus próximas clases.", id ?: "test", userId)
+        show(data["title"] ?: "SLOU", data["body"] ?: "Revisa tus próximas clases.", kind, id ?: "test", userId)
     }
 
     suspend fun localReminder(id: String) {
@@ -186,25 +235,26 @@ object Reminders {
         val b = s.bookings.firstOrNull { it.id == id && it.status == "booked" } ?: return
         val starts = LocalDateTime.parse("${b.date}T${b.time}").atZone(ZoneId.of("America/Mexico_City")).toInstant().toEpochMilli()
         if (starts <= System.currentTimeMillis()) return
-        show("Tu clase es a las ${mx.com.sloustudio.app.data.Fmt.time(b.time)}", "Si ya no puedes ir, cancela en la app para liberar tu lugar.", id, user)
+        show("Tu clase es a las ${mx.com.sloustudio.app.data.Fmt.time(b.time)}", "Si ya no puedes ir, cancela en la app para liberar tu lugar.", "reminder", id, user)
     }
 
-    private fun show(title: String, body: String, id: String, userId: String?) {
+    private fun show(title: String, body: String, kind: String?, id: String, userId: String?) {
         if (!enabled || userId == null || userId != owner || !permitted()) return
+        val key = deliveryKey(kind, id)
         val delivered = prefs.getStringSet("delivered", emptySet())!!.toMutableSet()
-        if (id != "test" && id in delivered) return
-        if (id != "test") {
-            delivered.add(id)
+        if (key != "test" && (key in delivered || (kind == "reminder" && id in delivered))) return
+        if (key != "test") {
+            delivered.add(key)
             prefs.edit().putStringSet("delivered", delivered.toList().takeLast(100).toSet()).apply()
         }
-        // The same booking uses one notification and one alert across FCM/local delivery.
+        // Distinct tags per kind let a waitlist promotion and a class reminder both appear cleanly.
         val intent = Intent(context, MainActivity::class.java).putExtra("SLOU_NOTIFICATION", true)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val tap = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(true).build()
-        NotificationManagerCompat.from(context).notify(id, 1, notification)
+        NotificationManagerCompat.from(context).notify(key, 1, notification)
     }
 }
 
@@ -214,7 +264,16 @@ fun reminderAt(date: String, time: String, hours: Int): Long =
 class SlouMessagingService : FirebaseMessagingService() {
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onNewToken(token: String) { Reminders.tokenChanged() }
-    override fun onMessageReceived(message: RemoteMessage) { Reminders.scope.launch { Reminders.deliver(message.data) } }
+
+    // Runs on Firebase's background executor: block up to 8s so Doze/Android keeps the
+    // wakelock alive while deliver() revalidates the booking over the network.
+    override fun onMessageReceived(message: RemoteMessage) {
+        runBlocking {
+            withTimeoutOrNull(8_000) {
+                runCatching { Reminders.deliver(message.data) }
+            }
+        }
+    }
 }
 
 class ReminderReceiver : BroadcastReceiver() {

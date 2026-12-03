@@ -89,6 +89,7 @@ import mx.com.sloustudio.app.data.Api
 import mx.com.sloustudio.app.data.ApiError
 import mx.com.sloustudio.app.data.Fmt
 import mx.com.sloustudio.app.data.Schedule
+import mx.com.sloustudio.app.platform.Reminders
 import mx.com.sloustudio.app.platform.StudioLinks
 import mx.com.sloustudio.app.session.AppViewModel
 import mx.com.sloustudio.app.ui.components.ErrorText
@@ -346,6 +347,7 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
             Api.post("/me/bookings", BookBody(k.date, k.time, waitlist = k.free == 0))
             model.refreshSchedule()
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            if (Reminders.shouldOfferAfterBooking) Reminders.offerAfterBooking = true
             dismiss()
         } catch (e: ApiError) {
             if (e.code == "no_credits") noCredits = true else error = e.message

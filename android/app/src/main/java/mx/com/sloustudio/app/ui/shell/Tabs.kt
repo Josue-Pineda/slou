@@ -48,6 +48,7 @@ import com.composables.icons.lucide.Users
 import mx.com.sloustudio.app.platform.BiometricToggle
 import mx.com.sloustudio.app.session.AppViewModel
 import mx.com.sloustudio.app.ui.account.AccountScreen
+import mx.com.sloustudio.app.ui.account.NotificationOffer
 import mx.com.sloustudio.app.ui.book.BookScreen
 import mx.com.sloustudio.app.ui.buy.BuyPackagesScreen
 import mx.com.sloustudio.app.ui.community.CommunityScreen
@@ -91,13 +92,6 @@ private fun staffTabs(admin: Boolean) = buildList {
 
 @Composable
 fun SignedIn(model: AppViewModel) {
-    LaunchedEffect(Reminders.openClasses) {
-        if (Reminders.openClasses && !model.isStaff) {
-            model.tab = "reservar"; model.showMine = true
-            model.refreshSchedule()
-            Reminders.openClasses = false
-        }
-    }
     val tabs = if (model.isStaff) staffTabs(model.isAdmin) else clientTabs
     // model.tab is the source of truth, so Inicio's shortcuts and a tapped
     // notification can switch tabs, as on iOS.
@@ -106,6 +100,16 @@ fun SignedIn(model: AppViewModel) {
     var buying by rememberSaveable { mutableStateOf(false) }
     var clients by rememberSaveable { mutableStateOf(false) }
     val tabState = rememberSaveableStateHolder()
+    LaunchedEffect(Reminders.openClasses) {
+        if (Reminders.openClasses && !model.isStaff) {
+            buying = false
+            ranking = false
+            clients = false
+            model.tab = "reservar"; model.showMine = true
+            model.refreshSchedule()
+            Reminders.openClasses = false
+        }
+    }
     LaunchedEffect(model.accountLinkPending) {
         if (model.accountLinkPending) {
             model.accountLinkPending = false
@@ -162,6 +166,7 @@ fun SignedIn(model: AppViewModel) {
                 "clientas" -> ClientsScreen(model)
                 else -> Scrolling { StaffPlaceholder(tabs.first { it.id == tab }.label, model, showKiosk = tab == "agenda") }
             }
+            if (!model.isStaff) NotificationOffer(model.schedule?.reminderHours)
         }
     }
 }

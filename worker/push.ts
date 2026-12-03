@@ -38,7 +38,7 @@ async function vapidHeader(env: Env, endpoint: string) {
 // Reminds her on every device: Web Push, APNs and Android FCM.
 export async function pushTo(env: Env, userId: string, bookingId?: string) {
   const web = await webPushTo(env, userId);
-  const reminder = bookingId ? await reminderFor(env, userId, bookingId) : { title: "SLOU", body: "Las notificaciones de SLOU funcionan en este celular ✓", tab: "clases" };
+  const reminder = bookingId ? await reminderFor(env, userId, bookingId) : { title: "SLOU", body: "Las notificaciones de SLOU funcionan en este celular ✓", tab: "clases", kind: "test" as const };
   const ios = await apnsTo(env, userId, reminder);
   const android = await fcmTo(env, userId, reminder);
   return { sent: web.sent + ios.sent + android.sent, failed: web.failed + ios.failed + android.failed,
@@ -56,7 +56,7 @@ export async function pushPromotion(env: Env, userId: string, bookingId: string)
 async function promotionFor(env: Env, userId: string, bookingId?: string) {
   const b = await env.DB.prepare(`SELECT id, class_date AS date, class_time AS time FROM bookings WHERE user_id = ?1 AND status = 'booked' AND promoted_at IS NOT NULL AND (?2 IS NULL OR id = ?2) AND (?2 IS NOT NULL OR promotion_notified_at IS NULL OR julianday(promotion_notified_at) > julianday('now', '-5 minutes')) AND class_date || ' ' || class_time > ?3 ORDER BY promoted_at DESC LIMIT 1`)
     .bind(userId, bookingId ?? null, localStamp(env)).first<{id: string; date: string; time: string}>();
-  return b ? { title: "Ya tienes lugar", body: `Tu reserva del ${b.date} a las ${b.time} está confirmada.`, bookingId: b.id, url: "/cuenta?tab=clases", tab: "clases" } : null;
+  return b ? { title: "Ya tienes lugar", body: `Tu reserva del ${b.date} a las ${b.time} está confirmada.`, bookingId: b.id, kind: "promotion" as const, url: "/cuenta?tab=clases", tab: "clases" } : null;
 }
 
 // Sends an empty push to each of her browsers; dead subscriptions are removed.
@@ -117,12 +117,13 @@ async function reminderFor(env: Env, userId: string, bookingId?: string) {
      WHERE b.user_id = ? AND (? IS NULL OR b.id = ?) AND b.status = 'booked' AND (b.class_date || ' ' || b.class_time) > ? AND (b.class_date || ' ' || b.class_time) <= ?
      ORDER BY b.class_date, b.class_time LIMIT 1`,
   ).bind(userId, bookingId ?? null, bookingId ?? null, localStamp(env), localStamp(env, bookingId ? 24 * 60 : 180)).first<{ id: string; date: string; time: string; name: string }>();
-  if (!b) return { title: "SLOU", body: "Las notificaciones de SLOU funcionan en este celular ✓", url: "/cuenta?tab=clases", tab: "clases" };
+  if (!b) return { title: "SLOU", body: "Las notificaciones de SLOU funcionan en este celular ✓", kind: "test" as const, url: "/cuenta?tab=clases", tab: "clases" };
   const h = Number(b.time.slice(0, 2));
   return {
     title: `Tu clase de ${b.name} es a las ${h % 12 || 12}:${b.time.slice(3)} ${h < 12 ? "am" : "pm"}`,
     body: "Tu lugar está reservado. Si ya no puedes ir, cancela en la app para liberar tu lugar.",
     bookingId: b.id,
+    kind: "reminder" as const,
     url: "/cuenta?tab=clases", tab: "clases",
   };
 }
