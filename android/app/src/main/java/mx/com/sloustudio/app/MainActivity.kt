@@ -1,16 +1,21 @@
 package mx.com.sloustudio.app
 
-import android.os.Bundle
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import java.util.Locale
+import android.graphics.Color
+import android.os.Bundle
+import android.util.Log
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,18 +23,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
-import android.util.Log
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import kotlinx.coroutines.launch
 import mx.com.sloustudio.app.platform.Biometric
 import mx.com.sloustudio.app.session.AppViewModel
 import mx.com.sloustudio.app.session.AppViewModel.Phase
-import mx.com.sloustudio.app.ui.shell.SignedIn
+import mx.com.sloustudio.app.ui.components.LinkButton
+import mx.com.sloustudio.app.ui.components.PrimaryButton
 import mx.com.sloustudio.app.ui.kiosk.KioskScreen
+import mx.com.sloustudio.app.ui.shell.SignedIn
 import mx.com.sloustudio.app.ui.theme.Slou
 import mx.com.sloustudio.app.ui.theme.SlouTheme
+import mx.com.sloustudio.app.ui.welcome.OfflineScreen
 import mx.com.sloustudio.app.ui.welcome.SignedOut
 import mx.com.sloustudio.app.ui.welcome.SplashScreen
+import java.util.Locale
 
 // A FragmentActivity because BiometricPrompt (fingerprint/face sign-in) needs one.
 class MainActivity : FragmentActivity() {
@@ -44,8 +57,18 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
+        splash.setKeepOnScreenCondition { model.phase == Phase.LOADING }
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Lock compact phones to portrait while keeping tablets (>= 600 dp) free for landscape kiosk use.
+        if (resources.configuration.smallestScreenWidthDp < 600) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+        )
+        runCatching { FirebaseCrashlytics.getInstance().isCrashlyticsCollectionEnabled = !BuildConfig.DEBUG }
         Biometric.init(this)
         // Debug builds take launch hooks for unattended checks against a local
         // server with dev login (see README): adb shell am start … -e SLOU_DEV_LOGIN admin@slou.test
@@ -63,6 +86,7 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(Unit) { if (model.phase == Phase.LOADING) model.start(hooks) }
                 when (model.phase) {
                     Phase.LOADING -> SplashScreen()
+                    Phase.OFFLINE -> OfflineScreen(model.error, onRetry = { model.start() })
                     Phase.SIGNED_OUT -> SignedOut(model, screen)
                     Phase.KIOSK -> KioskScreen(model)
                     Phase.SIGNED_IN -> {
@@ -108,27 +132,38 @@ class MainActivity : FragmentActivity() {
             onDismissRequest = { model.offerBiometric = false },
             containerColor = Slou.surface,
             title = { Text("¿Entrar con huella o rostro la próxima vez?", style = MaterialTheme.typography.titleMedium, color = Slou.ink) },
-            text = { Text("En este teléfono podrás volver a entrar con huella o rostro después de cerrar sesión. Actívalo solo si el teléfono es tuyo.", color = Slou.bodyText) },
-            confirmButton = {
-                TextButton(onClick = {
-                    model.offerBiometric = false
-                    scope.launch {
-                        try { Biometric.enroll(this@MainActivity, userId) } catch (e: Exception) {
-                            if (e is kotlinx.coroutines.CancellationException) throw e
-                            Log.w("SLOU", "biometric enroll failed", e)
-                            error = "No se pudo activar la huella o el rostro. Intenta desde Cuenta más tarde."
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "En este teléfono podrás volver a entrar con huella o rostro después de cerrar sesión. Actívalo solo si el teléfono es tuyo.",
+                        color = Slou.bodyText,
+                    )
+                    PrimaryButton("Sí, usarla", onClick = {
+                        model.offerBiometric = false
+                        scope.launch {
+                            try { Biometric.enroll(this@MainActivity, userId) } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                Log.w("SLOU", "biometric enroll failed", e)
+                                error = "No se pudo activar la huella o el rostro. Intenta desde Cuenta más tarde."
+                            }
                         }
-                    }
-                }) { Text("Sí, usarla", color = Slou.ink) }
+                    })
+                    LinkButton("Ahora no", { model.offerBiometric = false }, Modifier.align(Alignment.CenterHorizontally), chevron = false)
+                }
             },
-            dismissButton = { TextButton(onClick = { model.offerBiometric = false }) { Text("Ahora no", color = Slou.ink) } },
+            confirmButton = {},
         )
         error?.let { message ->
             AlertDialog(
                 onDismissRequest = { error = null },
                 containerColor = Slou.surface,
-                text = { Text(message, color = Slou.bodyText) },
-                confirmButton = { TextButton(onClick = { error = null }) { Text("OK", color = Slou.ink) } },
+                text = {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(message, color = Slou.bodyText)
+                        PrimaryButton("Entendido", onClick = { error = null })
+                    }
+                },
+                confirmButton = {},
             )
         }
     }

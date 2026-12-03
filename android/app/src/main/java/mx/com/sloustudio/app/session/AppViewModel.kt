@@ -11,6 +11,9 @@ import mx.com.sloustudio.app.data.Api
 import mx.com.sloustudio.app.data.ApiError
 import mx.com.sloustudio.app.data.CodeSent
 import mx.com.sloustudio.app.data.Me
+import mx.com.sloustudio.app.data.MyStats
+import mx.com.sloustudio.app.data.Post
+import mx.com.sloustudio.app.data.PostList
 import mx.com.sloustudio.app.data.Schedule
 import mx.com.sloustudio.app.data.SignInResult
 import mx.com.sloustudio.app.platform.Reminders
@@ -20,11 +23,13 @@ import mx.com.sloustudio.app.ui.staff.SaleState
 // Who is signed in and the data every tab shares (ios/SLOU/AppModel.swift).
 // One place loads it so the tabs stay in sync after a booking or a cancellation.
 class AppViewModel : ViewModel() {
-    enum class Phase { LOADING, SIGNED_OUT, SIGNED_IN, KIOSK }
+    enum class Phase { LOADING, OFFLINE, SIGNED_OUT, SIGNED_IN, KIOSK }
 
     var phase by mutableStateOf(Phase.LOADING); private set
     var me by mutableStateOf<Me?>(null); private set
     var schedule by mutableStateOf<Schedule?>(null); private set
+    var latestPost by mutableStateOf<Post?>(null); private set
+    var myStats by mutableStateOf<MyStats?>(null); private set
     var accountLinkPending by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var tab by mutableStateOf<String?>(null)
@@ -79,13 +84,20 @@ class AppViewModel : ViewModel() {
                 offerBiometric = Biometric.available && !Biometric.saved
             }
             Reminders.bindUser(if (isStaff) null else me?.user?.id)
+            error = null
             phase = Phase.SIGNED_IN
-            if (!isStaff) refreshSchedule()
+            if (!isStaff) {
+                refreshSchedule()
+                refreshHomeExtras()
+            }
         } catch (e: ApiError) {
-            if (e.status == 401 || e.status == 403) phase = Phase.SIGNED_OUT
-            else {
+            if (e.status == 401 || e.status == 403) {
+                error = null
+                phase = Phase.SIGNED_OUT
+            } else {
                 error = e.message
-                phase = if (me == null) Phase.SIGNED_OUT else Phase.SIGNED_IN
+                // Preserve an existing session cookie on cold-start network errors instead of dropping to Welcome.
+                phase = if (me == null) Phase.OFFLINE else Phase.SIGNED_IN
             }
         }
     }
@@ -96,6 +108,11 @@ class AppViewModel : ViewModel() {
             schedule?.let { Reminders.update(it) }
             error = null
         } catch (e: ApiError) { error = e.message }
+    }
+
+    suspend fun refreshHomeExtras() {
+        latestPost = runCatching { Api.get<PostList>("/community/posts") }.getOrNull()?.posts?.firstOrNull() ?: latestPost
+        myStats = runCatching { Api.get<MyStats>("/me/stats") }.getOrNull() ?: myStats
     }
 
     /** A door (code, Google, profile completed) just opened a session: offer the fingerprint, then load. */
@@ -151,7 +168,7 @@ class AppViewModel : ViewModel() {
     }
 
     private fun clearAccount() {
-        me = null; schedule = null; tab = null
+        me = null; schedule = null; latestPost = null; myStats = null; tab = null
         showMine = false; error = null; offerBiometric = false; offerAfterLogin = false
         sale = SaleState(viewModelScope)
     }
@@ -176,5 +193,6 @@ class AppViewModel : ViewModel() {
     suspend fun refresh() {
         runCatching { refreshProfile() }
         refreshSchedule()
+        if (!isStaff) refreshHomeExtras()
     }
 }

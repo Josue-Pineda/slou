@@ -33,11 +33,26 @@ function fromB64Url(str: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+// Convert colon-separated SHA-256 cert fingerprints into Android Credential Manager origins.
+export function androidPasskeyOrigins(fingerprints?: string): string[] {
+  if (!fingerprints) return [];
+  const out: string[] = [];
+  for (const raw of fingerprints.split(",")) {
+    const clean = raw.trim();
+    if (!/^(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/.test(clean)) continue;
+    const bytes = new Uint8Array(clean.split(":").map((h) => parseInt(h, 16)));
+    out.push(`android:apk-key-hash:${toB64Url(bytes)}`);
+  }
+  return out;
+}
+
 function rpFor(c: Context<AppEnv>) {
   const url = new URL(c.req.url);
+  const androidOrigins = androidPasskeyOrigins(c.env.ANDROID_APP_LINK_SHA256);
   return {
     rpID: url.hostname,
     origin: url.origin,
+    origins: [url.origin, ...androidOrigins],
     rpName: c.env.STUDIO_NAME ? `${c.env.STUDIO_NAME} Studio` : "SLOU Studio",
   };
 }
@@ -136,13 +151,13 @@ export function registerPasskeyRoutes(app: Hono<AppEnv>) {
     ).bind(body.challengeId, user.id, now()).first<{ challenge: string; rp_id: string; user_verification: string }>();
     if (!ch) return c.json({ error: "challenge_expired" }, 410);
 
-    const { origin } = rpFor(c);
+    const { origins } = rpFor(c);
     let verification;
     try {
       verification = await verifyRegistrationResponse({
         response: body.response,
         expectedChallenge: ch.challenge,
-        expectedOrigin: origin,
+        expectedOrigin: origins,
         expectedRPID: ch.rp_id,
         requireUserVerification: ch.user_verification === "required",
       });
@@ -222,13 +237,13 @@ export function registerPasskeyRoutes(app: Hono<AppEnv>) {
     ).bind(body.challengeId, now()).first<{ challenge: string; rp_id: string; user_verification: string }>();
     if (!ch) return c.json({ error: "challenge_expired" }, 410);
 
-    const { origin } = rpFor(c);
+    const { origins } = rpFor(c);
     let verification;
     try {
       verification = await verifyAuthenticationResponse({
         response: body.response,
         expectedChallenge: ch.challenge,
-        expectedOrigin: origin,
+        expectedOrigin: origins,
         expectedRPID: ch.rp_id,
         credential: {
           id: cred.id,

@@ -1,5 +1,6 @@
 package mx.com.sloustudio.app.ui.shell
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
@@ -117,13 +118,17 @@ fun SignedIn(model: AppViewModel) {
         }
     }
     if (buying) {
+        BackHandler { buying = false }
         BuyPackagesScreen(model, onClose = { buying = false })
         return
     }
     if (ranking) {
+        BackHandler { ranking = false }
         VisitRankingScreen(onClose = { ranking = false })
         return
     }
+    BackHandler(enabled = clients) { clients = false }
+    BackHandler(enabled = !clients && tab != tabs.first().id) { model.tab = tabs.first().id }
     val buy = { buying = true }
     Scaffold(
         containerColor = Slou.page,
@@ -148,10 +153,10 @@ fun SignedIn(model: AppViewModel) {
         // so a keyboard over Comunidad does not leave a gap.
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             if (clients) ClientsScreen(model, onClose = { clients = false }) else when (tab) {
-                "inicio" -> HomeScreen(model, onBuy = buy, onRanking = { ranking = true })
+                "inicio" -> tabState.SaveableStateProvider("inicio") { HomeScreen(model, onBuy = buy, onRanking = { ranking = true }) }
                 "reservar" -> tabState.SaveableStateProvider("reservar") { BookScreen(model, onBuy = buy) }
-                "comunidad" -> CommunityScreen(model)
-                "cuenta" -> AccountScreen(model, onBuy = buy, extraSettings = { BiometricToggle(model.me?.user?.id) })
+                "comunidad" -> tabState.SaveableStateProvider("comunidad") { CommunityScreen(model) }
+                "cuenta" -> tabState.SaveableStateProvider("cuenta") { AccountScreen(model, onBuy = buy) }
                 "resumen" -> SummaryScreen(model, onClients = { clients = true })
                 "venta" -> SaleScreen(model.sale)
                 "clientas" -> ClientsScreen(model)
@@ -175,7 +180,7 @@ private fun StaffPlaceholder(title: String, model: AppViewModel, showKiosk: Bool
     SectionTitle(title)
     if (showKiosk) KioskSetup(model) else Panel(Modifier.riseIn(0)) {
         Text("Hola, ${model.me?.user?.firstName ?: model.me?.user?.name ?: ""}", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
-        Text("Esta sección llega en la fase 3 de la app Android.", style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText)
+        Text("La administración completa se consulta en la web o en la app de iOS. Aquí puedes activar el kiosco desde Agenda.", style = MaterialTheme.typography.bodyMedium, color = Slou.bodyText)
     }
     Panel(Modifier.riseIn(1)) { BiometricToggle(model.me?.user?.id) }
     PrimaryButton("Salir", tint = Slou.brand, onClick = model::signOut, modifier = Modifier.riseIn(2))

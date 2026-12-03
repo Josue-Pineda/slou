@@ -85,7 +85,9 @@ try {
   check('replaying an integrity challenge fails', !await playIntegrityOk(integrityEnv, { challengeId: 'id', token: 'opaque-token' }));
   const certHex = Array(32).fill('AB').join(':');
   const asset = await worker.fetch(new Request('https://slou.test/.well-known/assetlinks.json'), { ANDROID_APP_LINK_SHA256: certHex }, {});
-  check('assetlinks advertises only the configured app certificate', asset.status === 200 && (await asset.json())[0].target.sha256_cert_fingerprints[0] === certHex);
+  const assetJson = await asset.json();
+  check('assetlinks advertises only the configured app certificate', asset.status === 200 && assetJson[0].target.sha256_cert_fingerprints[0] === certHex);
+  check('assetlinks authorizes App Links and Android Passkeys', assetJson[0].relation.includes('delegate_permission/common.handle_all_urls') && assetJson[0].relation.includes('delegate_permission/common.get_login_creds'));
   const config = await worker.fetch(new Request('https://slou.test/api/config'), { ...integrityEnv, APPATTEST_APP_ID: 'TEAM.mx.com.sloustudio.app' }, {});
   const cfg = await config.json();
   check('Android Integrity and iOS App Attest coexist in config', cfg.androidSignup === 'integrity' && cfg.appSignup === 'attest');

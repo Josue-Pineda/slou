@@ -162,3 +162,29 @@ data class ForSale(val enabled: Boolean, val url: String? = null, val packages: 
 }
 
 @Serializable data class CheckoutLink(val url: String)
+
+// ---------- security: active sessions & passkeys ----------
+
+@Serializable
+data class AuthSession(
+    val id: String,
+    val device: String = "Dispositivo",
+    val current: Boolean = false,
+    val createdAt: String = "",
+    val lastUsedAt: String? = null,
+    val expiresAt: String? = null,
+)
+
+@Serializable data class AuthSessionsResponse(val sessions: List<AuthSession>)
+
+@Serializable
+data class PasskeyInfo(
+    val id: String,
+    val name: String,
+    val deviceType: String = "singleDevice",
+    val backedUp: Boolean = false,
+    val createdAt: String,
+    val lastUsedAt: String? = null,
+)
+
+@Serializable data class PasskeyListResponse(val rpId: String = "", val passkeys: List<PasskeyInfo>)

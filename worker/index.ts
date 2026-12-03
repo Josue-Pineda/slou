@@ -389,9 +389,10 @@ export default {
     if (url.pathname === "/.well-known/assetlinks.json") {
       const certificates = (env.ANDROID_APP_LINK_SHA256 ?? "").split(",").map((s) => s.trim()).filter((s) => /^(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/.test(s));
       if (!certificates.length) return withSecurityHeaders(new Response("[]", { status: 404, headers: { "Content-Type": "application/json" } }));
-      return withSecurityHeaders(Response.json([{ relation: ["delegate_permission/common.handle_all_urls"], target: {
-        namespace: "android_app", package_name: "mx.com.sloustudio.app", sha256_cert_fingerprints: certificates,
-      } }]));
+      return withSecurityHeaders(Response.json([{
+        relation: ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
+        target: { namespace: "android_app", package_name: "mx.com.sloustudio.app", sha256_cert_fingerprints: certificates },
+      }]));
     }
     return withSecurityHeaders(await app.fetch(request, env, ctx));
   },

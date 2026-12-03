@@ -1,6 +1,7 @@
 package mx.com.sloustudio.app.ui.kiosk
 
 import android.net.Uri
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,9 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,9 +33,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.Lucide
+import mx.com.sloustudio.app.platform.fragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -68,7 +78,13 @@ fun KioskSetup(model: AppViewModel) {
 @Composable
 fun KioskScreen(model: AppViewModel) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val activity = LocalContext.current.fragmentActivity()
     var showingRoster by remember { mutableStateOf(false) }
+    // Keep the studio tablet awake while the kiosk check-in screen is open.
+    DisposableEffect(activity) {
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) showingRoster = false }
         lifecycle.addObserver(observer)
@@ -83,6 +99,7 @@ fun KioskScreen(model: AppViewModel) {
 private fun StudentCheckIn(model: AppViewModel, onRoster: () -> Unit) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
+    val haptics = LocalHapticFeedback.current
     var info by remember { mutableStateOf<KioskInfo?>(null) }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<KioskResults.Booking>?>(null) }
@@ -102,21 +119,21 @@ private fun StudentCheckIn(model: AppViewModel, onRoster: () -> Unit) {
         error = null
         try { info = Api.get("/kiosk") } catch (e: ApiError) { failed(e) }
     }
-    fun submit(action: suspend (Int) -> Unit) {
+    fun submit(clearIme: Boolean = true, action: suspend (Int) -> Unit) {
         if (busy) return
         val request = ++revision
         busy = true; error = null
-        focus.clearFocus()
+        if (clearIme) focus.clearFocus()
         scope.launch {
             try { action(request) }
             catch (e: ApiError) { if (request == revision) failed(e) }
             finally { busy = false }
         }
     }
-    fun search() {
+    fun search(clearIme: Boolean = true) {
         val term = query.trim()
         if (term.length < 2) return
-        submit { request ->
+        submit(clearIme = clearIme) { request ->
             results = null
             val answer = Api.get<KioskResults>("/kiosk/search?q=${Uri.encode(term)}")
             if (request == revision) results = answer.bookings
@@ -124,6 +141,13 @@ private fun StudentCheckIn(model: AppViewModel, onRoster: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { load() }
+    // Debounced live search on the tablet so clients see matches as soon as they type 2+ letters.
+    LaunchedEffect(query, info, expired, selected, done) {
+        val term = query.trim()
+        if (info == null || expired || selected != null || done || term.length < 2) return@LaunchedEffect
+        delay(300)
+        if (!busy && query.trim() == term) search(clearIme = false)
+    }
     LaunchedEffect(query, selected?.id, done) {
         if (query.isNotEmpty() || selected != null || done) {
             delay(if (done) 8_000 else 60_000)
@@ -154,6 +178,9 @@ private fun StudentCheckIn(model: AppViewModel, onRoster: () -> Unit) {
                     if (error != null) SecondaryButton("Reintentar", onClick = { scope.launch { load() } })
                 }
                 done -> {
+                    Box(Modifier.size(56.dp).background(Slou.practice, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Lucide.CircleCheck, contentDescription = null, tint = Slou.ok, modifier = Modifier.size(30.dp))
+                    }
                     SectionTitle("¡Ya registramos tu llegada!")
                     Text("Disfruta tu clase.", color = Slou.bodyText)
                     PrimaryButton("Siguiente clienta", ::reset)
@@ -167,7 +194,11 @@ private fun StudentCheckIn(model: AppViewModel, onRoster: () -> Unit) {
                     else PrimaryButton(if (busy) "Registrando…" else "Sí, soy yo. Registrar llegada", onClick = {
                         submit { request ->
                             Api.post("/kiosk/bookings/${Uri.encode(booking.id)}/checkin", emptyMap<String, String>())
-                            if (request == revision) { reset(); done = true }
+                            if (request == revision) {
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                reset()
+                                done = true
+                            }
                         }
                     }, enabled = !busy)
                     LinkButton(if (booking.status == "attended") "Siguiente clienta" else "Buscar otro nombre", ::reset, enabled = !busy)
@@ -175,8 +206,8 @@ private fun StudentCheckIn(model: AppViewModel, onRoster: () -> Unit) {
                 else -> {
                     SectionTitle("Tu clase empieza aquí")
                     Text("Busca tu nombre y confirma tu clase de hoy.", color = Slou.bodyText)
-                    Field(query, { value -> query = value.take(80); revision++; results = null; error = null }, "Nombre y apellido", onSearch = ::search)
-                    PrimaryButton(if (busy) "Buscando…" else "Buscar", ::search, enabled = !busy && query.trim().length >= 2)
+                    Field(query, { value -> query = value.take(80); revision++; results = null; error = null }, "Nombre y apellido", onSearch = { search() })
+                    PrimaryButton(if (busy) "Buscando…" else "Buscar", { search() }, enabled = !busy && query.trim().length >= 2)
                     if (results?.isEmpty() == true) Text("No encontramos una reserva de hoy con ese nombre. Acércate a recepción para ayudarte.", color = Slou.bodyText)
                     results?.forEach { result ->
                         Column(

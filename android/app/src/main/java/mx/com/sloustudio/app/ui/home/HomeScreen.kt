@@ -58,16 +58,19 @@ import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Flame
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MapPin
+import com.composables.icons.lucide.MessageCircle
 import com.composables.icons.lucide.PersonStanding
 import com.composables.icons.lucide.ShoppingBag
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Trophy
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.launch
-import mx.com.sloustudio.app.data.Api
 import mx.com.sloustudio.app.data.Fmt
 import mx.com.sloustudio.app.data.MyStats
 import mx.com.sloustudio.app.data.Post
-import mx.com.sloustudio.app.data.PostList
+import mx.com.sloustudio.app.platform.StudioLinks
 import mx.com.sloustudio.app.session.AppViewModel
 import mx.com.sloustudio.app.ui.components.Logo
 import mx.com.sloustudio.app.ui.components.ErrorText
@@ -75,6 +78,7 @@ import mx.com.sloustudio.app.ui.components.PrimaryButton
 import mx.com.sloustudio.app.ui.components.Panel
 import mx.com.sloustudio.app.ui.components.ProfileAvatar
 import mx.com.sloustudio.app.ui.components.PilatesIcons
+import mx.com.sloustudio.app.ui.components.SkeletonList
 import mx.com.sloustudio.app.ui.components.Tag
 import mx.com.sloustudio.app.ui.components.pressable
 import mx.com.sloustudio.app.ui.components.riseIn
@@ -89,19 +93,15 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(model: AppViewModel, onBuy: () -> Unit, onRanking: () -> Unit) {
-    var latest by remember { mutableStateOf<Post?>(null) }
-    var stats by remember { mutableStateOf<MyStats?>(null) }
+    val uri = LocalUriHandler.current
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val latest = model.latestPost
+    val stats = model.myStats
 
-    suspend fun loadLatest() {
-        latest = runCatching { Api.get<PostList>("/community/posts") }.getOrNull()?.posts?.firstOrNull()
-    }
-
-    LaunchedEffect(Unit) { loadLatest() }
     // A booking or a cancellation changes the week and the numbers.
     LaunchedEffect(model.schedule?.bookings?.size) {
-        stats = runCatching { Api.get<MyStats>("/me/stats") }.getOrNull()
+        model.refreshHomeExtras()
     }
 
     PullToRefreshBox(
@@ -110,7 +110,6 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit, onRanking: () -> Unit) {
             scope.launch {
                 refreshing = true
                 model.refresh()
-                loadLatest()
                 refreshing = false
             }
         },
@@ -127,7 +126,6 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit, onRanking: () -> Unit) {
                         scope.launch {
                             refreshing = true
                             model.refresh()
-                            loadLatest()
                             refreshing = false
                         }
                     })
@@ -150,31 +148,40 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit, onRanking: () -> Unit) {
                 } ?: Logo(height = 20.dp)
             }
 
-            PackagePanel(model, onBuy, Modifier.riseIn(0))
-            NextClassCard(model, Modifier.riseIn(1))
-            stats?.let { StreakCard(it, Modifier.riseIn(2)) }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuickAction("Reservar", PilatesIcons.Booking, Modifier.weight(1f), Slou.ink, Slou.surface) { model.tab = "reservar"; model.showMine = false }
-                QuickAction("Comprar", Lucide.ShoppingBag, Modifier.weight(1f), Slou.practice, Slou.ink, onBuy)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Image(painterResource(R.drawable.studio), "El estudio SLOU y sus equipos de Reformer",
-                    Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Crop)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("SLOU Studio", style = MaterialTheme.typography.titleLarge, color = Slou.ink)
-                        Text("Reformer Pilates", style = MaterialTheme.typography.bodyMedium, color = Slou.muted)
+            if (model.schedule == null && model.error == null) {
+                SkeletonList(rows = 4)
+            } else {
+                PackagePanel(model, onBuy, Modifier.riseIn(0))
+                NextClassCard(model, Modifier.riseIn(1))
+                // Hide streak card for brand-new clients with zero classes and no bookings yet.
+                stats?.takeIf { it.total > 0 || model.nextBooking != null }?.let { StreakCard(it, Modifier.riseIn(2)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    QuickAction("Reservar", PilatesIcons.Booking, Modifier.weight(1f), Slou.ink, Slou.surface) { model.tab = "reservar"; model.showMine = false }
+                    QuickAction("Comprar", Lucide.ShoppingBag, Modifier.weight(1f), Slou.practice, Slou.ink, onBuy)
+                }
+                Column(
+                    Modifier.fillMaxWidth().background(Slou.surface, Slou.cardShape).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Image(
+                        painterResource(R.drawable.studio), "El estudio SLOU y sus equipos de Reformer",
+                        Modifier.fillMaxWidth().height(148.dp).clip(Slou.tileShape), contentScale = ContentScale.Crop,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("SLOU Studio · Reformer Pilates", style = MaterialTheme.typography.titleMedium, color = Slou.ink)
+                        Text(StudioLinks.ADDRESS, style = MaterialTheme.typography.bodySmall, color = Slou.muted)
                     }
-                    androidx.compose.material3.IconButton(onClick = { model.tab = "reservar"; model.showMine = false }) {
-                        Icon(Lucide.ChevronRight, "Explorar horarios", tint = Slou.ink)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LinkButton("Cómo llegar", { uri.openUri(StudioLinks.MAPS_URL) }, icon = Lucide.MapPin)
+                        LinkButton("WhatsApp", { uri.openUri(StudioLinks.WHATSAPP_URL) }, icon = Lucide.MessageCircle)
                     }
                 }
+
+                VisitRankingCard(onRanking)
+                stats?.takeIf { it.total > 0 }?.let { StatsGrid(it, Modifier.riseIn(4)) }
+
+                latest?.let { p -> LatestPost(p, Modifier.riseIn(5)) { model.tab = "comunidad" } }
             }
-
-            VisitRankingCard(onRanking)
-            stats?.takeIf { it.total > 0 }?.let { StatsGrid(it, Modifier.riseIn(4)) }
-
-            latest?.let { p -> LatestPost(p, Modifier.riseIn(5)) { model.tab = "comunidad" } }
         }
     }
 }
@@ -182,8 +189,9 @@ fun HomeScreen(model: AppViewModel, onBuy: () -> Unit, onRanking: () -> Unit) {
 /** Her next class as the hero of the screen: ink card, time and reservation. */
 @Composable
 private fun NextClassCard(model: AppViewModel, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val b = model.nextBooking
-    val k = b?.let { b -> model.schedule?.classes?.firstOrNull { it.date == b.date && it.time == b.time } }
+    val k = b?.let { booking -> model.schedule?.classes?.firstOrNull { it.date == booking.date && it.time == booking.time } }
     Column(
         modifier.fillMaxWidth().background(Slou.ink, Slou.cardShape).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -200,7 +208,15 @@ private fun NextClassCard(model: AppViewModel, modifier: Modifier = Modifier) {
             }
             Text("${k?.name ?: "Pilates"} · ${Fmt.long(b.date)}", style = MaterialTheme.typography.titleMedium, color = Slou.surface)
             k?.teacher?.let { Text("con $it", style = MaterialTheme.typography.bodyLarge, color = Slou.surface.copy(alpha = 0.75f)) }
-            CardLink("Ver mis reservas") { model.tab = "reservar"; model.showMine = true }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                CardLink("Ver mis reservas") { model.tab = "reservar"; model.showMine = true }
+                LinkButton(
+                    "Calendario",
+                    { StudioLinks.addClassToCalendar(context, k?.name ?: "Pilates", k?.teacher, b.date, b.time) },
+                    color = Slou.surface,
+                    icon = Lucide.CalendarPlus,
+                )
+            }
         } else {
             Text("No tienes clases reservadas.", style = MaterialTheme.typography.titleMedium, color = Slou.surface)
             CardLink("Reservar una clase") { model.tab = "reservar"; model.showMine = false }

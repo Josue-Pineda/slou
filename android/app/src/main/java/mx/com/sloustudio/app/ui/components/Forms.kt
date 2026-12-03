@@ -30,6 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -87,8 +90,16 @@ fun Field(
     capitalize: Boolean = true,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     onSearch: (() -> Unit)? = null,
+    contentType: ContentType? = null,
+    imeAction: ImeAction? = null,
+    onDone: (() -> Unit)? = null,
 ) {
     var revealPassword by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val resolvedIme = imeAction ?: when {
+        onSearch != null -> ImeAction.Search
+        onDone != null -> ImeAction.Done
+        else -> ImeAction.Default
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -102,9 +113,12 @@ fun Field(
             keyboardType = keyboard,
             capitalization = if (capitalize && keyboard == KeyboardType.Text) KeyboardCapitalization.Words else KeyboardCapitalization.None,
             autoCorrectEnabled = false,
-            imeAction = if (onSearch == null) ImeAction.Default else ImeAction.Search,
+            imeAction = resolvedIme,
         ),
-        keyboardActions = KeyboardActions(onSearch = onSearch?.let { search -> { search() } }),
+        keyboardActions = KeyboardActions(
+            onSearch = onSearch?.let { search -> { search() } },
+            onDone = onDone?.let { done -> { done() } },
+        ),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Slou.ink,
             unfocusedBorderColor = Slou.ink.copy(alpha = 0.15f),
@@ -114,7 +128,9 @@ fun Field(
             focusedContainerColor = Slou.surface,
             unfocusedContainerColor = Slou.surface,
         ),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (contentType != null) Modifier.semantics { this.contentType = contentType } else Modifier),
     )
 }
 

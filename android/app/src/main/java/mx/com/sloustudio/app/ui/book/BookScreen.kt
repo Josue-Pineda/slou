@@ -4,6 +4,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.SwitchDefaults
+import com.composables.icons.lucide.CalendarPlus
 import com.composables.icons.lucide.CalendarX
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronRight
@@ -64,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -87,6 +89,7 @@ import mx.com.sloustudio.app.data.Api
 import mx.com.sloustudio.app.data.ApiError
 import mx.com.sloustudio.app.data.Fmt
 import mx.com.sloustudio.app.data.Schedule
+import mx.com.sloustudio.app.platform.StudioLinks
 import mx.com.sloustudio.app.session.AppViewModel
 import mx.com.sloustudio.app.ui.components.ErrorText
 import mx.com.sloustudio.app.ui.components.PillSwitch
@@ -155,7 +158,13 @@ private fun Classes(model: AppViewModel, onBuy: () -> Unit) {
     var period by rememberSaveable { mutableStateOf("") }
     var available by rememberSaveable { mutableStateOf(false) }
     var day by rememberSaveable { mutableStateOf<String?>(null) }
-    val selected = day?.takeIf { it in days } ?: days.firstOrNull()
+    val firstActiveDay = remember(s.classes, days) {
+        days.firstOrNull { d -> s.classes.any { it.date == d && (!it.started || it.mine != null) } } ?: days.firstOrNull()
+    }
+    val selected = day?.takeIf { it in days } ?: firstActiveDay
+    val bookedDays = remember(s.bookings) { s.bookings.filter { it.status == "booked" || it.status == "waitlist" }.map { it.date }.toSet() }
+    val openDays = remember(s.classes) { s.classes.filter { !it.started && it.free > 0 }.map { it.date }.toSet() }
+    val haptics = LocalHapticFeedback.current
     var picked by remember { mutableStateOf<Schedule.Klass?>(null) }
     var showFilters by remember { mutableStateOf(false) }
     val activeFilters = listOf(teacher.isNotEmpty(), classType.isNotEmpty(), period.isNotEmpty(), available).count { it }
@@ -183,7 +192,12 @@ private fun Classes(model: AppViewModel, onBuy: () -> Unit) {
                 }
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(days, key = { it }) { d -> DayChip(d, on = d == selected) { day = d } }
+                items(days, key = { it }) { d ->
+                    DayChip(d, on = d == selected, hasBooking = d in bookedDays, hasOpen = d in openDays) {
+                        if (day != d) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        day = d
+                    }
+                }
             }
         }
         val classes = s.classes.filter { it.date == selected && (!it.started || it.mine != null) && (teacher.isEmpty() || (it.teacherId ?: it.teacher) == teacher) && (classType.isEmpty() || (it.classTypeId ?: it.name) == classType) && (period.isEmpty() || if (period == "morning") it.time < "12:00" else it.time >= "12:00") && (!available || (!it.started && it.free > 0)) }
@@ -251,10 +265,10 @@ private fun FilterMenu(label: String, selected: String, options: List<Pair<Strin
 }
 
 @Composable
-private fun DayChip(iso: String, on: Boolean, onClick: () -> Unit) {
+private fun DayChip(iso: String, on: Boolean, hasBooking: Boolean = false, hasOpen: Boolean = false, onClick: () -> Unit) {
     Column(
         Modifier
-            .sizeIn(minWidth = 56.dp, minHeight = 62.dp)
+            .sizeIn(minWidth = 56.dp, minHeight = 66.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(if (on) Slou.ink else Slou.surface)
             .semantics { selected = on }
@@ -266,6 +280,12 @@ private fun DayChip(iso: String, on: Boolean, onClick: () -> Unit) {
         val color = if (on) Slou.surface else Slou.ink
         Text(Fmt.weekday(iso), style = MaterialTheme.typography.labelMedium, color = color)
         Text(Fmt.dayNumber(iso), style = MaterialTheme.typography.titleLarge, color = color)
+        val dotColor = when {
+            hasBooking -> if (on) Slou.brand else Slou.ok
+            hasOpen -> if (on) Slou.surface.copy(alpha = 0.45f) else Slou.brand
+            else -> androidx.compose.ui.graphics.Color.Transparent
+        }
+        Box(Modifier.size(5.dp).background(dotColor, CircleShape))
     }
 }
 
@@ -425,6 +445,8 @@ private fun BookSheet(model: AppViewModel, k: Schedule.Klass, onClose: () -> Uni
 @Composable
 private fun MyClasses(model: AppViewModel, onBuy: () -> Unit) {
     val s = model.schedule ?: return
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf<Schedule.Booking?>(null) }
     var detail by remember { mutableStateOf<Schedule.Klass?>(null) }
@@ -437,6 +459,7 @@ private fun MyClasses(model: AppViewModel, onBuy: () -> Unit) {
     suspend fun cancel(b: Schedule.Booking) {
         try {
             Api.post<Map<String, String>>("/me/bookings/${b.id}/cancel", null)
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             message = "Clase cancelada."; failed = false
             model.refreshSchedule()
         } catch (e: ApiError) {
@@ -475,8 +498,15 @@ private fun MyClasses(model: AppViewModel, onBuy: () -> Unit) {
                     style = MaterialTheme.typography.bodyLarge, color = Slou.bodyText, modifier = Modifier.padding(top = 4.dp),
                 )
                 HorizontalDivider(Modifier.padding(top = 12.dp), color = Slou.ink.copy(alpha = 0.08f))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (klass != null) LinkButton("Ver clase", { detail = klass })
+                    if (b.status == "booked") {
+                        LinkButton(
+                            "Calendario",
+                            { StudioLinks.addClassToCalendar(context, klass?.name ?: "Pilates", klass?.teacher, b.date, b.time) },
+                            icon = Lucide.CalendarPlus,
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     LinkButton("Cancelar", { confirm = b }, color = Slou.danger, chevron = false)
                 }

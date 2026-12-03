@@ -50,6 +50,7 @@ object Biometric {
     private const val TOKEN = "token"
     private const val IV = "iv"
     private const val OWNER = "owner"
+    private const val ROTATABLE = "rotatable"
 
     private lateinit var appContext: Context
     private val prefs by lazy { appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
@@ -75,6 +76,8 @@ object Biometric {
         get() = prefs.getString(DEVICE_ID, null) ?: UUID.randomUUID().toString().also { prefs.edit().putString(DEVICE_ID, it).apply() }
 
     @Serializable private data class Issued(val token: String)
+    @Serializable private data class DeviceExchange(val token: String, val rotate: Boolean = false)
+    @Serializable private data class DeviceSignedIn(val token: String? = null)
 
     /**
      * After she says yes: the server issues a token for this device and her
@@ -105,6 +108,7 @@ object Biometric {
             .putString(TOKEN, Base64.encodeToString(sealed, Base64.NO_WRAP))
             .putString(IV, Base64.encodeToString(ok.iv, Base64.NO_WRAP))
             .putString(OWNER, userId)
+            .putBoolean(ROTATABLE, Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
             .apply()
         return true
     }
@@ -121,10 +125,14 @@ object Biometric {
      * Her finger or face passed: trade the token for a session. False if she
      * cancels. A token the server no longer knows, or a key a new enrollment
      * invalidated, is dropped and the ApiError (401) is thrown.
+     * Newly enrolled keys (API 30+) request a rotated token and reseal it inside
+     * the brief strong-biometric window without showing a second prompt.
      */
     suspend fun signIn(activity: FragmentActivity): Boolean {
         val sealed = prefs.getString(TOKEN, null) ?: return false
         val iv = prefs.getString(IV, null) ?: return false
+        val owner = prefs.getString(OWNER, null)
+        val canRotate = prefs.getBoolean(ROTATABLE, false) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
         val cipher = try {
             Cipher.getInstance(TRANSFORMATION).apply {
                 init(Cipher.DECRYPT_MODE, key(fresh = false), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
@@ -144,7 +152,21 @@ object Biometric {
             throw ApiError(401, "device_expired")
         }
         try {
-            Api.post("/auth/device", mapOf("token" to token))
+            val res = Api.postFor<DeviceSignedIn, DeviceExchange>("/auth/device", DeviceExchange(token = token, rotate = canRotate))
+            if (canRotate && !res.token.isNullOrEmpty()) {
+                val resealed = runCatching {
+                    val enc = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key(fresh = false)) }
+                    Pair(Base64.encodeToString(enc.doFinal(res.token.toByteArray()), Base64.NO_WRAP), Base64.encodeToString(enc.iv, Base64.NO_WRAP))
+                }.getOrNull()
+                if (resealed != null) {
+                    prefs.edit().putString(TOKEN, resealed.first).putString(IV, resealed.second).apply {
+                        if (owner != null) putString(OWNER, owner)
+                    }.apply()
+                } else {
+                    // Server rotated the token but local reseal missed the window; drop stale ciphertext.
+                    remove()
+                }
+            }
             return true
         } catch (e: ApiError) {
             if (e.status == 401) remove()
@@ -154,7 +176,7 @@ object Biometric {
 
     /** Drops the token and its key from this phone. */
     fun remove() {
-        prefs.edit().remove(TOKEN).remove(IV).remove(OWNER).apply()
+        prefs.edit().remove(TOKEN).remove(IV).remove(OWNER).remove(ROTATABLE).apply()
         runCatching { keyStore().deleteEntry(KEY_ALIAS) }
     }
 
@@ -176,8 +198,8 @@ object Biometric {
             .setUserAuthenticationRequired(true)
             .setInvalidatedByBiometricEnrollment(true)
             .apply {
-                // Every use asks for a strong biometric (no device PIN instead).
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+                // Strong biometric only (no device PIN fallback), with a 15-second window so a rotated token can be resealed immediately.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setUserAuthenticationParameters(15, KeyProperties.AUTH_BIOMETRIC_STRONG)
             }
             .build()
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run { init(spec); generateKey() }

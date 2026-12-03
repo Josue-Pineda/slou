@@ -66,6 +66,10 @@ object ApiErrors {
         "too_many_codes" to "Has pedido varios códigos. Espera unos minutos antes de pedir otro.",
         "send_failed" to "No pudimos enviar el código. Intenta de nuevo en un momento.",
         "channel_off" to "Esta opción de acceso no está disponible por ahora.",
+        "invalid_passkey" to "No se pudo leer la Passkey. Intenta de nuevo.",
+        "challenge_expired" to "La verificación venció. Intenta de nuevo.",
+        "passkey_verify_failed" to "No se pudo verificar tu Passkey. Intenta de nuevo.",
+        "passkey_not_found" to "Esa Passkey ya no está registrada en SLOU.",
         "offline" to "Sin conexión. Revisa tu internet.",
     )
 }

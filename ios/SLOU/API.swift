@@ -83,6 +83,10 @@ struct APIError: LocalizedError {
         "too_many_codes": "Has pedido varios códigos. Espera unos minutos antes de pedir otro.",
         "send_failed": "No pudimos enviar el código. Intenta de nuevo en un momento.",
         "channel_off": "Esta opción de acceso no está disponible por ahora.",
+        "invalid_passkey": "No se pudo leer la Passkey. Intenta de nuevo.",
+        "challenge_expired": "La verificación venció. Intenta de nuevo.",
+        "passkey_verify_failed": "No se pudo verificar tu Passkey. Intenta de nuevo.",
+        "passkey_not_found": "Esa Passkey ya no está registrada en SLOU.",
         "offline": "Sin conexión. Revisa tu internet.",
     ]
 }
