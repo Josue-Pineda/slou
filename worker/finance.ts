@@ -766,7 +766,7 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
   app.put("/admin/finance/schedule/display-hours", admin, async (c) => {
     const body = await c.req.json<{ hours?: unknown }>().catch(() => null);
     const hours = body?.hours;
-    if (!Array.isArray(hours) || hours.length > 300 || hours.some((hour) => typeof hour !== "string" || !/^1[2-6]:[0-5]\d$/.test(hour))) {
+    if (!Array.isArray(hours) || hours.length > 300 || hours.some((hour) => typeof hour !== "string" || !/^(?:06|1[2-6]|21):[0-5]\d$/.test(hour))) {
       return bad(c, "invalid_time");
     }
     const displayHours = [...new Set<string>(hours)].sort();

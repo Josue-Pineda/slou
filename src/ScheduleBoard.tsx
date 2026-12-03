@@ -20,8 +20,8 @@ type Picked = { kind: "slot"; id: string } | { kind: "teacher"; id: string } | n
 
 const DAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const COLORS = ["#e8d5c0", "#d6e4d2", "#d9dcef", "#f1d6d6", "#efe3bf", "#d4e6ea", "#e6d7ea", "#e2e2d6"];
-const REGULAR_HOURS = ["07:00", "08:00", "09:00", "10:00", "11:00", "17:00", "18:00", "19:00", "20:00", "21:00"];
-const MIDDAY_HOURS = ["12:00", "13:00", "14:00", "15:00", "16:00"];
+const REGULAR_HOURS = ["07:00", "08:00", "09:00", "10:00", "11:00", "17:00", "18:00", "19:00", "20:00"];
+const OPTIONAL_HOURS = ["06:00", "12:00", "13:00", "14:00", "15:00", "16:00", "21:00"];
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 const dayBefore = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
@@ -244,8 +244,8 @@ function DisplayHours({ hours, onClose, onSave }: { hours: string[]; onClose: ()
   const [selected, setSelected] = useState(hours);
   const [time, setTime] = useState("");
   const [busy, setBusy] = useState(false);
-  const options = [...new Set([...MIDDAY_HOURS, ...selected])].sort();
-  const valid = /^1[2-6]:[0-5]\d$/.test(time);
+  const options = [...new Set([...OPTIONAL_HOURS, ...selected])].sort();
+  const valid = /^(?:06|1[2-6]|21):[0-5]\d$/.test(time);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -263,8 +263,8 @@ function DisplayHours({ hours, onClose, onSave }: { hours: string[]; onClose: ()
 
   return <Modal title="Personalizar horas" onClose={onClose}>
     <form className="product-form" onSubmit={save}>
-      <p className="muted hint">Activa las filas que quieras usar entre las 12 y las 4 p. m. Las clases programadas siempre se muestran.</p>
-      <div className="board-hours-options" role="group" aria-label="Horas visibles de mediodía">
+      <p className="muted hint">Activa las filas opcionales que quieras usar (6 am, de 12 a 4 pm o 9 pm). Las clases programadas siempre se muestran.</p>
+      <div className="board-hours-options" role="group" aria-label="Horas opcionales visibles">
         {options.map((hour) => <label className="check" key={hour}>
           <input type="checkbox" checked={selected.includes(hour)} onChange={(e) => {
             const checked = e.target.checked;
@@ -274,7 +274,7 @@ function DisplayHours({ hours, onClose, onSave }: { hours: string[]; onClose: ()
         </label>)}
       </div>
       <div className="board-hours-add">
-        <label><span className="tag">Otra hora</span><input type="time" min="12:00" max="16:59" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+        <label><span className="tag">Otra hora</span><input type="time" min="06:00" max="21:59" value={time} onChange={(e) => setTime(e.target.value)} /></label>
         <button type="button" className="secondary" disabled={!valid || busy} onClick={() => {
           setSelected((current) => [...new Set([...current, time])]);
           setTime("");

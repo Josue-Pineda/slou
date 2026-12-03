@@ -522,12 +522,13 @@ const weekday = ((new Date(`${todayIso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
 const slotTime = "00:00"; // The earliest slot is past except during the first minute of the day.
 check("reception cannot edit the timetable", (await staff("POST", "/admin/finance/schedule", { teacherId: meli, weekdays: [weekday], time: slotTime })).status === 403);
 const displayHoursPath = "/admin/finance/schedule/display-hours";
-check("midday rows are optional by default", (await admin("GET", "/admin/finance/schedule")).body?.displayHours?.length === 0);
+check("optional schedule rows are off by default", (await admin("GET", "/admin/finance/schedule")).body?.displayHours?.length === 0);
 check("reception cannot change the studio's visible hours", (await staff("PUT", displayHoursPath, { hours: ["12:30"] })).status === 403);
-await admin("PUT", displayHoursPath, { hours: ["16:30", "12:00", "16:30"] });
-check("the timetable returns the studio's selected midday rows", (await admin("GET", "/admin/finance/schedule")).body?.displayHours?.join(",") === "12:00,16:30");
-check("visible midday hours reject early times", (await admin("PUT", displayHoursPath, { hours: ["05:00"] })).body?.error === "invalid_time");
-check("rejecting a time preserves the selected rows", (await admin("GET", "/admin/finance/schedule")).body?.displayHours?.join(",") === "12:00,16:30");
+await admin("PUT", displayHoursPath, { hours: ["21:00", "16:30", "12:00", "06:00", "16:30"] });
+check("the timetable returns the studio's selected optional rows", (await admin("GET", "/admin/finance/schedule")).body?.displayHours?.join(",") === "06:00,12:00,16:30,21:00");
+check("visible optional hours reject early times", (await admin("PUT", displayHoursPath, { hours: ["05:00"] })).body?.error === "invalid_time");
+check("visible optional hours reject late times", (await admin("PUT", displayHoursPath, { hours: ["22:00"] })).body?.error === "invalid_time");
+check("rejecting a time preserves the selected rows", (await admin("GET", "/admin/finance/schedule")).body?.displayHours?.join(",") === "06:00,12:00,16:30,21:00");
 check("clearing the hours restores the defaults", (await admin("PUT", displayHoursPath, { hours: [] })).body?.displayHours?.length === 0);
 const sch = await admin("POST", "/admin/finance/schedule", { teacherId: meli, weekdays: [weekday, weekday === 7 ? 1 : weekday + 1], time: slotTime });
 check("timetable slot added for two days at once", sch.status === 200, sch.body);
