@@ -75,8 +75,8 @@ await req('PATCH', `/admin/finance/teachers/${t.id}`, { tiersFrom: inMonth, tier
 for (const date of [beforeMonth, inMonth]) {
   await req('POST', '/staff/classes/extra', { date, time: '00:42', teacherId: fixed.id });
 }
-const quote = (selectedMonth, week, edits = [], status = 200) => {
-  const params = new URLSearchParams({ projection: selectedMonth, week, edits: JSON.stringify(edits) });
+const quote = (selectedMonth, week, edits = [], status = 200, extraParams = {}) => {
+  const params = new URLSearchParams({ projection: selectedMonth, week, edits: JSON.stringify(edits), ...extraParams });
   return req('GET', `/admin/finance/payroll?${params}`, undefined, status);
 };
 const original = await quote(month, inMonth);
@@ -94,15 +94,51 @@ check('removal and adding a class with dated attendance tiers update both totals
 const swap = await quote(month, inMonth, [{ id: planned[1].id, teacherId: t.id, people: 0 }]);
 check('reassigning a class uses the replacement teacher’s rule for that date',
   swap.days.flatMap((d) => d.items).find((i) => i.id === planned[1].id)?.cents === 51000);
+const moved = await quote(month, inMonth, [{ id: planned[1].id, teacherId: t.id, people: 3, date: inMonth, time: '00:44' }]);
+const movedSlot = moved.days.flatMap((d) => d.items).find((i) => i.id === planned[1].id);
+check('planned classes can move freely to another time in the week',
+  movedSlot?.time === '00:44' && movedSlot?.cents === 62000 && movedSlot?.movedFrom?.time === '00:42');
+const swappedCells = await quote(month, inMonth, [
+  { id: planned[0].id, teacherId: fixed.id, people: null, date: inMonth, time: '00:42' },
+  { id: planned[1].id, teacherId: t.id, people: 3, date: beforeMonth, time: '00:42' },
+]);
+check('two planned classes can swap cells atomically in the same week',
+  swappedCells.days.flatMap((d) => d.items).find((i) => i.id === planned[0].id)?.date === inMonth &&
+  swappedCells.days.flatMap((d) => d.items).find((i) => i.id === planned[1].id)?.date === beforeMonth);
+const replacedCell = await quote(month, inMonth, [
+  { id: planned[1].id, teacherId: null, people: 0 },
+  { id: `extra:${inMonth}:00:42`, date: inMonth, time: '00:42', teacherId: t.id, people: 3 },
+]);
+check('removing a planned class frees its cell for a new simulated class',
+  replacedCell.days.flatMap((d) => d.items).find((i) => i.id === `extra:${inMonth}:00:42`)?.cents === 62000);
+const defaultZero = await quote(month, inMonth, [{ id: planned[1].id, teacherId: t.id, people: null }], 200, { defaultPeople: '0' });
+const defaultFull = await quote(month, inMonth, [{ id: planned[1].id, teacherId: t.id, people: null }], 200, { defaultPeople: '6' });
+check('global defaultPeople controls simulated attendance for non-custom classes',
+  defaultZero.days.flatMap((d) => d.items).find((i) => i.id === planned[1].id)?.cents === 51000 &&
+  defaultFull.days.flatMap((d) => d.items).find((i) => i.id === planned[1].id)?.cents === 62000);
+const simRates = [{ teacherId: t.id, scheme: 'per_class_flat', rateCents: 44400 }];
+const withRate = await quote(month, inMonth, [{ id: planned[1].id, teacherId: t.id, people: null }], 200, { rates: JSON.stringify(simRates) });
+check('simulated teacher pay overrides reprice without touching real teacher rules',
+  withRate.days.flatMap((d) => d.items).find((i) => i.id === planned[1].id)?.cents === 44400 &&
+  withRate.teachers.find((x) => x.id === t.id)?.simulatedPay === true &&
+  (await req('GET', '/admin/finance/teachers')).teachers.find((x) => x.id === t.id)?.scheme === 'per_class_tiered');
 await quote(month, inMonth, [{ id: planned[1].id, teacherId: t.id, people: 7 }], 400);
 await quote(month, inMonth, [{ id: `extra:${inMonth}:00:42`, date: inMonth, time: '00:42', teacherId: t.id, people: 1 }], 400);
+
+// Even when a class on today was already recorded in real payroll (or extras exist),
+// the simulator stays purely schedule-driven and every class remains editable.
+await req('POST', '/staff/classes/extra', { date: today, time: '00:45', teacherId: t.id });
+await record(t.id, today, 4, { time: '00:45' });
 const current = await quote(today.slice(0, 7), today);
 const currentItems = current.days.flatMap((d) => d.items);
-check('recorded adjustments and cancelled classes stay in their actual state',
-  currentItems.find((i) => i.id === cancelled.id)?.state === 'cancelled' &&
-  currentItems.some((i) => i.state === 'extra' && i.cents === 2700) &&
-  currentItems.find((i) => i.id === special.id)?.state === 'recorded');
-await quote(today.slice(0, 7), today, [{ id: special.id, teacherId: null, people: 0 }], 400);
+const todaySlot = currentItems.find((i) => i.date === today && i.time === '00:45');
+check('simulator ignores recorded classes and extras so past classes are never locked',
+  currentItems.every((i) => i.state === 'planned') &&
+  !currentItems.some((i) => i.cents === 2700) &&
+  !!todaySlot);
+const editedToday = await quote(today.slice(0, 7), today, [{ id: todaySlot.id, teacherId: fixed.id, people: 6 }]);
+check('a class that already passed and was recorded can still be reassigned freely in simulation',
+  editedToday.days.flatMap((d) => d.items).find((i) => i.id === todaySlot.id)?.teacherId === fixed.id);
 assert.deepEqual(await quote(month, inMonth), original);
 assert.deepEqual(await req('GET', `/admin/finance/payments?month=${today.slice(0, 7)}`), paymentsBefore);
 check('simulations leave the real calendar and payments intact', true);
@@ -114,7 +150,15 @@ const loaded = await req('GET', `/admin/finance/payroll?scenarios=${saved.id}`);
 assert.deepEqual(loaded.edits, scenarioFields.edits);
 check('named scenarios retain their opened month and every saved edit',
   loaded.name === 'Cobertura de abril' && loaded.date === inMonth && loaded.view === 'month');
-assert.equal((await req('GET', '/admin/finance/payroll?scenarios=')).scenarios.length, 2);
+const withRatesSaved = await req('POST', '/admin/finance/payroll', {
+  name: 'Tarifa plana simulada', date: inMonth, view: 'week',
+  edits: { [original.start]: [{ id: planned[1].id, teacherId: t.id, people: null }] },
+  rates: simRates, defaultPeople: 4,
+});
+const loadedRates = await req('GET', `/admin/finance/payroll?scenarios=${withRatesSaved.id}`);
+check('saved scenarios persist simulated teacher pay overrides and defaultPeople',
+  loadedRates.defaultPeople === 4 && loadedRates.rates?.[0]?.rateCents === 44400);
+assert.equal((await req('GET', '/admin/finance/payroll?scenarios=')).scenarios.length, 3);
 await req('POST', '/admin/finance/payroll', { ...scenarioFields, name: 'COBERTURA DE ABRIL' }, 409);
 const updated = await req('POST', '/admin/finance/payroll', { ...scenarioFields, name: 'Cobertura y clase adicional', id: saved.id, version: saved.version });
 check('a scenario can be updated and a stale save cannot overwrite it',
@@ -124,9 +168,10 @@ const compared = await compare();
 assert.deepEqual(compared.baseline, original.totals);
 assert.deepEqual(compared.scenarios.find((s) => s.id === updated.id).totals, edited.totals);
 assert.deepEqual(compared.scenarios.find((s) => s.id === simple.id).totals, original.totals);
+assert.deepEqual(compared.scenarios.find((s) => s.id === withRatesSaved.id).totals, withRate.totals);
 assert.deepEqual(await quote(month, inMonth), original);
 assert.deepEqual(await req('GET', `/admin/finance/payments?month=${today.slice(0, 7)}`), paymentsBefore);
-check('comparison reprices saved scenarios on the same agenda without changing payroll', true);
+check('comparison reprices saved scenarios including simulated rates without changing payroll', true);
 
 const originalBreakdown = compared.scenarios.find((s) => s.id === simple.id).teachers;
 const editedBreakdown = compared.scenarios.find((s) => s.id === updated.id).teachers;
@@ -137,12 +182,9 @@ check('comparisons group priced classes by teacher and keep weekly and monthly b
   fixedBefore.weekCents === 56000 && fixedBefore.monthCents === 0 &&
   fixedAfter.weekCents === 56000 && fixedAfter.monthCents === 56000 &&
   !originalBreakdown.some((teacher) => teacher.id === t.id) && coverAfter.weekCents === 62000 && coverAfter.monthCents === 62000);
-const historical = await compare(today.slice(0, 7), today);
-const recordedCost = historical.scenarios.find((s) => s.id === simple.id).teachers.find((teacher) => teacher.id === t.id);
-check('teacher totals reconcile with the scenario and include recorded amounts and extras',
+check('teacher totals reconcile with every compared scenario',
   compared.scenarios.every((scenario) => ['weekCents', 'monthCents'].every((period) =>
-    scenario.teachers.reduce((sum, teacher) => sum + teacher[period], 0) === scenario.totals[period])) &&
-  recordedCost.weekCents === currentItems.filter((item) => item.teacherId === t.id).reduce((sum, item) => sum + item.cents, 0));
+    scenario.teachers.reduce((sum, teacher) => sum + teacher[period], 0) === scenario.totals[period])));
 
 await req('POST', '/staff/classes/extra', { date: inMonth, time: '00:43', teacherId: fixed.id });
 const conflicts = await compare();

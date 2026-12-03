@@ -42,7 +42,7 @@ const FORM_BUTTONS = ["Revisar calendario de Fitune", "Personalizar horas", "Reg
 // Openers found by selector, when text varies or a label is reused by an inline form.
 // A platform card in Ingresos opens its income form, whose "Cambiar tarifa" opens the rates form.
 const OPENERS = [".line-open", '.line-open[data-kind="general"]', '.line-open[data-kind="fitune"]', ".source-grid .panel.source", ".tile-restock",
-  '[data-invoice-state="open"]', '[data-invoice-state="paid"][data-payment-method="PPD"]', ".projection-day[data-selected] button.projection-slot", ".projection-library-open",
+  '[data-invoice-state="open"]', '[data-invoice-state="paid"][data-payment-method="PPD"]', "button.projection-slot", ".projection-rate-btn", ".projection-library-open",
   ".expense-edit-btn", ".expense-confirm-btn", ".recurring-adjust-btn"];
 // Buttons inside an opened sheet that open a second form (nothing is saved by clicking them).
 // Fitune's sheet: its card fee rates and the bank statement box (nothing is saved until "Guardar").
@@ -470,7 +470,7 @@ function auditDocument(win, root = null) {
   }
   // button: action buttons in the work area must read as buttons (visible border,
   // distinct fill against their parent backdrop, or elevation), never flat text.
-  const NON_PILL_BTN = ".link, .icon-btn, .line-open, .side-toggle, .side-caret, .nav-sort-btn, .avatar-btn, .bottom-link, .pop-item, .amount-edit, .tile, .panel, .week-class, .board-slot, .board-gear, .projection-slot, .projection-date, .projection-add-day";
+  const NON_PILL_BTN = ".link, .icon-btn, .line-open, .side-toggle, .side-caret, .nav-sort-btn, .avatar-btn, .bottom-link, .pop-item, .amount-edit, .tile, .panel, .week-class, .board-slot, .board-gear, .projection-slot, .projection-cell-add, .projection-teacher-pill, .projection-bin, .projection-date, .projection-add-day";
   for (const el of all) {
     if (el.tagName !== "BUTTON" || !el.closest(".work, .modal") || el.matches(NON_PILL_BTN) || el.closest(".seg, .stepper")) continue;
     const s = win.getComputedStyle(el);

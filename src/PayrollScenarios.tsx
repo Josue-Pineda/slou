@@ -2,12 +2,16 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, errorText, mxn } from "./api";
 import { plural } from "./time";
 import { Loading, Modal } from "./ui";
-import type { PayrollEdit, PayrollTeacherQuote } from "../worker/payroll-projection";
+import type { PayrollEdit, PayrollRateOverride, PayrollTeacherQuote } from "../worker/payroll-projection";
 
 const endpoint = "/admin/finance/payroll";
 export type ScenarioSummary = { id: string; name: string; date: string; view: "week" | "month"; version: number; updatedAt: string };
-export type PayrollScenario = ScenarioSummary & { edits: Record<string, PayrollEdit[]> };
-type ScenarioDraft = Pick<PayrollScenario, "date" | "view" | "edits">;
+export type PayrollScenario = ScenarioSummary & {
+  edits: Record<string, PayrollEdit[]>;
+  rates?: PayrollRateOverride[];
+  defaultPeople?: number;
+};
+type ScenarioDraft = Pick<PayrollScenario, "date" | "view" | "edits" | "rates" | "defaultPeople">;
 type Cost = { weekCents: number; monthCents: number };
 type TeacherCost = Omit<PayrollTeacherQuote, "inMonth">;
 type ComparisonItem = { id: string; name: string; version: number; totals: Cost; skipped: number; teachers: TeacherCost[] };
@@ -125,8 +129,8 @@ export function PayrollScenarioLibrary({ currentId, onOpen, onNew, onCompare, on
   </Modal>;
 }
 
-export function ComparePayrollScenarios({ month, start, weeks, weekLabel, monthLabel, currentId, onClose }: {
-  month: string; start: string; weeks: string[]; weekLabel: string; monthLabel: string; currentId?: string; onClose: () => void;
+export function ComparePayrollScenarios({ month, start, weeks, weekLabel, monthLabel, defaultPeople, currentId, onClose }: {
+  month: string; start: string; weeks: string[]; weekLabel: string; monthLabel: string; defaultPeople: number; currentId?: string; onClose: () => void;
 }) {
   const [data, setData] = useState<QuotedWeek[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -138,7 +142,7 @@ export function ComparePayrollScenarios({ month, start, weeks, weekLabel, monthL
     setData(null);
     setError(null);
     Promise.all(weeks.map((week) => {
-      const params = new URLSearchParams({ projection: month, week, compare: "1" });
+      const params = new URLSearchParams({ projection: month, week, compare: "1", defaultPeople: String(defaultPeople) });
       return api<QuotedWeek>(`${endpoint}?${params}`);
     })).then((result) => {
       if (!current) return;
@@ -149,7 +153,7 @@ export function ComparePayrollScenarios({ month, start, weeks, weekLabel, monthL
       } else setData(result);
     }).catch((e) => { if (current) setError(errorText(e)); });
     return () => { current = false; };
-  }, [month, weeks, reload]);
+  }, [month, weeks, defaultPeople, reload]);
 
   const week = data?.find((entry) => entry.start === start);
   const baseline = { weekCents: week?.baseline.weekCents ?? 0, monthCents: data?.reduce((sum, entry) => sum + entry.baseline.monthCents, 0) ?? 0 };
@@ -157,7 +161,7 @@ export function ComparePayrollScenarios({ month, start, weeks, weekLabel, monthL
   const base = scenarios.find((row) => row.id === selection.base) ?? scenarios[0];
   const other = scenarios.find((row) => row.id === selection.other && row.id !== base?.id) ?? scenarios.find((row) => row.id !== base?.id);
   return <Modal title="Comparar escenarios" onClose={onClose}>
-    <p className="muted">Semana del {weekLabel} · {monthLabel}. Los montos se calculan con la agenda y las tarifas vigentes.</p>
+    <p className="muted">Semana del {weekLabel} · {monthLabel}. Cada escenario usa sus cambios de horario, tarifas y asistencia simulada.</p>
     {error ? <>
       <p className="error" role="alert">{error}</p>
       <button type="button" className="secondary" onClick={() => setReload((n) => n + 1)}>Reintentar</button>
@@ -188,7 +192,7 @@ export function ComparePayrollScenarios({ month, start, weeks, weekLabel, monthL
         <ScenarioPair base={base} other={other} />
         <TeacherBreakdown base={base.teachers} other={other.teachers} />
       </> : <ul className="projection-scenario-list">
-        <ComparisonRow name="Agenda actual" cost={baseline} />
+        <ComparisonRow name="Horario actual" cost={baseline} />
         {scenarios.map((scenario) => <ComparisonRow key={scenario.id} name={scenario.name} cost={scenario.totals} baseline={baseline} skipped={scenario.skipped} />)}
       </ul>}
     </>}

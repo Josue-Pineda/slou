@@ -11,7 +11,7 @@ import { invoiceMath, ratesFor, splitWithVat, type InvoiceKind } from "./tax";
 import { paidVisits, personVisits, visitCaps } from "./platform-cap";
 import { paymentFees } from "./card-fees";
 import { ATTENDANCE_PAY_SQL, weeklyClassPay } from "./teacher-pay";
-import { comparePayrollScenarios, isPayrollDate, payrollProjection } from "./payroll-projection";
+import { comparePayrollScenarios, isPayrollDate, parseDefaultPeople, payrollProjection } from "./payroll-projection";
 import { payrollScenariosForWeek, readPayrollScenarios, savePayrollScenario } from "./payroll-scenarios";
 
 // Studio bookkeeping (admin-only): teachers and their pay, income by platform,
@@ -938,10 +938,21 @@ export function registerFinanceRoutes(app: Hono<AppEnv>) {
       if (!mon.startsWith(projection) && !sun.startsWith(projection)) return bad(c, "invalid_date");
       c.header("Cache-Control", "no-store");
       if (c.req.query("compare") === "1") {
+        const defaultPeople = parseDefaultPeople(c.req.query("defaultPeople"));
+        if (defaultPeople === null) return bad(c, "invalid_payroll_scenario");
         const saved = await payrollScenariosForWeek(db, c.get("user").id, mon);
-        return c.json(await comparePayrollScenarios(c.env, projection, mon, sun, saved));
+        return c.json(await comparePayrollScenarios(c.env, projection, mon, sun, saved, defaultPeople));
       }
-      const result = await payrollProjection(c.env, projection, mon, sun, c.req.query("edits"), c.req.query("allowStale") === "1");
+      const result = await payrollProjection(
+        c.env,
+        projection,
+        mon,
+        sun,
+        c.req.query("edits"),
+        c.req.query("allowStale") === "1",
+        c.req.query("rates"),
+        c.req.query("defaultPeople"),
+      );
       return result ? c.json(result) : bad(c, "invalid_payroll_scenario");
     }
     return c.json(await payrollWeekBoard(db, today, selectedWeek));
