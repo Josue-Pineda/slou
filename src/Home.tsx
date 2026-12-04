@@ -143,7 +143,7 @@ export function Alerts({ alerts, max, collapsible, onDone }: { alerts: HomeAlert
       </ul>
       {hiddenCount > 0 ? (
         <button type="button" className="secondary small alerts-toggle" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-          {expanded ? "Mostrar menos avisos" : `Ver todos los avisos (${alerts.length})`}
+          {expanded ? "Mostrar menos avisos" : `Ver todos los avisos (${hiddenCount} más)`}
         </button>
       ) : null}
     </>
